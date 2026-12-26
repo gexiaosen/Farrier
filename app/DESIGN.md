@@ -49,7 +49,7 @@ Farrier 的界面遵循 lucent-ui 0.3.0-draft 的设计语言，但保持原生�
 - **Opaque/nearly opaque Content surfaces**：内容卡（Hero、说明、进度、更新记录、空态、设置卡等）使用 `surface.content`（`cSurface`，直接不透明）；小控件/标签用 `surface.raised`（`cSurfaceSoft`）。详情 Hero 与空态卡使用 `surface.content @ 0.94` 的近不透明底——这是「近不透明」允许的下限，下面没有嵌套玻璃。
 - **Translucent Control/overlay surfaces**：仅侧栏使用 `surface.overlay`（`cOverlay`，浅色 0.72 半透明），并且只有这一层；控件状态使用 `control.hover/pressed/disabledFill/disabledText`；选中行使用品牌角色 `brand.fill/onFill`（浅色暖棕 `#8C431A`、深色暖沙 `#F0B183`，均通过对比度审计；不再用 core 近黑 selection.fill）；行 hover 是独立绝对定位半透明层，只在未选中时显示，选中行悬浮不再叠灰；浮层菜单/提示由 MyGo 原生 popover 绘制，消费映射后的 `ui.Theme`。
 - **Reduce Transparency substitutions**：`a.material(solid, translucent)` 读取 `ctx.Preferences().ReduceTransparency`；开启时侧栏回退为不透明 `cOverlay` 实色，不再透出 Air。
-- **Places where nesting glass is explicitly avoided**：内容卡内不再包任何半透明面板；列表行 hover 用半透明色叠加但不新建材质层；更新说明 `markdown.View` 直接画在 Content 卡上；品牌 emblem/tile 是不透明渐变方块，不是玻璃。
+- **Places where nesting glass is explicitly avoided**：内容卡内不再包任何半透明面板；列表行 hover 用半透明色叠加但不新建材质层；更新说明 `markdown.View` 直接画在 Content 卡上（HTML 先转换为 Markdown，纯文本用 `ui.Text`，仅 URL 显示为带「查看更新说明」按钮的链接卡）；品牌 emblem/tile 是不透明渐变方块，不是玻璃。
 
 ## 5. Component inventory
 
@@ -65,7 +65,7 @@ Farrier 的界面遵循 lucent-ui 0.3.0-draft 的设计语言，但保持原生�
 | Toast / dialog | 原生 `ctx.Toast`（检查完成、已复制 Bundle ID、已复制诊断信息、已清理缓存等）；原生 `ui.AlertDialog` 用于 ad-hoc「仍然继续安装」破坏性确认；popover 菜单与提示气泡走 MyGo 原生 | 信息 / 确认 | `TestSortMenu`、`TestRowContextMenu`、`TestContinueAfterAdhocIdentityRefusal`、`TestSettingsStorageCard` | FDB-01..03 | pass（结构）；视觉 golden unverified |
 | Loading / empty / error | `app/theme.go` `Spinner` 映射；`app/view.go` `banner`、`emptyDetail`、`bigEmptyCard`；`app/detail.go` `progressArea`/`stepChip`/`progressSteps` + ad-hoc 失败「继续安装…」 | 初始未检查 / 检查中 / 空 tab / 搜索无匹配 / 无数据库 / 升级中 / 升级失败 / ad-hoc 可继续失败 / 硬失败 / 权限异常引导 / 自检就绪 | 文案与符号并存；`TestCheckUpdates`、`TestNoDatabase`、`TestSettingsPageOnboarding`、`TestUpgradeAllOneFails`、`TestContinueAfterAdhocIdentityRefusal`、`TestOtherFailuresDoNotOfferContinue` | STA-01..11 | pass（结构/状态切换）；视觉 golden unverified |
 
-状态图库（headless `ui.Tester` CPU 栅格化，非桌面截图、非桌面操控）：[`docs/ui/gallery/`](../docs/ui/gallery/)（13 张，见 `docs/ui/golden-manifest.json`）。生成命令：
+状态图库（headless `ui.Tester` CPU 栅格化，非桌面截图、非桌面操控）：[`docs/ui/gallery/`](../docs/ui/gallery/)（16 张，见 `docs/ui/golden-manifest.json`）。生成命令：
 
 ```sh
 cd app && FARRIER_GALLERY_DIR=../docs/ui/gallery go test -count=1 -run TestGallery .
@@ -93,8 +93,8 @@ cd app && FARRIER_GALLERY_DIR=../docs/ui/gallery go test -count=1 -run TestGalle
 |---|---|---|
 | Token resolution + audit | `python3 /Users/eason/.agents/skills/lucent-ui/scripts/resolve_tokens.py --overrides app/lucent.overrides.json --check` → `PASS: override is compatible; sha256=f604…f290`；`audit.py --self-check` → `PASS: 733 static checks; minimum contrast 4.54:1 (light.control.disabledText)`；`resolve_tokens.py` 重复输出与仓库文件逐字节一致 | **pass**（静态令牌审计；不代表视觉/无障碍认证） |
 | Generated drift | `python3 scripts/gen_lucent_go.py --check` → `PASS: … matches tokens`；CI `ci.yml` 已加同命令 | **pass** |
-| Platform compile/typecheck | `gofmt -l cmd internal app recipes` 干净；`go vet ./...`；`(cd app && go tool mygo vet .)`（MyGo 原生 lint：禁止 view body 内读信号、禁止 Hover 内绑定函数等）；`go test -count=1 ./...`（`app` 27 个无窗口测试 + 1 个可选状态图库渲染测试；另含 `internal/appicon`、`internal/settings`、`verify` 放行、`engine` 设置/缓存/备份清理单测、`update` 清理单测）；三端交叉编译 | **pass** |
-| Visual goldens | 状态图库 13 张由 `ui.Tester.Image()`（CPU 栅格化、固定时钟）生成并人工目检，含通铺标题栏、无品牌头侧栏（48 DIP 顶部留白）、品牌色选中行、定宽版本列、ad-hoc 继续安装与确认弹窗、存储与清理（临时文件 + 备份占用）；未建立跨机器像素 golden 对照与阈值；hover 指针态无桌面截图，运行时目检 unverified | **unverified**（图库为评审证据，不是像素认证） |
+| Platform compile/typecheck | `gofmt -l cmd internal app recipes` 干净；`go vet ./...`；`(cd app && go tool mygo vet .)`（MyGo 原生 lint：禁止 view body 内读信号、禁止 Hover 内绑定函数等）；`go test -count=1 ./...`（`app` 28 个无窗口测试 + 1 个可选状态图库渲染测试；另含 `internal/changelog`（HTML/Markdown/纯文本/URL 归一化）、`internal/appicon`、`internal/settings`、`verify` 放行、`engine` 设置/缓存/备份清理单测、`update` 清理单测）；三端交叉编译 | **pass** |
+| Visual goldens | 状态图库 16 张由 `ui.Tester.Image()`（CPU 栅格化、固定时钟）生成并人工目检，含通铺标题栏、无品牌头侧栏（48 DIP 顶部留白）、品牌色选中行、定宽版本列、ad-hoc 继续安装与确认弹窗、存储与清理（临时文件 + 备份占用）、HTML 更新说明渲染、网页更新说明链接卡、纯文本换行；未建立跨机器像素 golden 对照与阈值；hover 指针态无桌面截图，运行时目检 unverified | **unverified**（图库为评审证据，不是像素认证） |
 | Keyboard + screen reader | 键盘：方向键列表导航、`Cmd+R`、`Cmd+Shift+U` 有无窗口测试；VoiceOver/NVDA 实机朗读未测 | **unverified**（键盘结构 pass，读屏实机 unverified） |
 | 200% text/zoom + RTL/long text | 未做缩放/长英文/RTL 实机验证 | **unverified** |
 | Reduce Motion/Transparency | 无窗口测试覆盖 `ReduceMotion:true`、`Dark:true`、`ReduceTransparency:true` 的信息与操作可达；真机系统开关未人工确认 | **pass（无窗口） / 真机 unverified** |
@@ -119,3 +119,4 @@ cd app && FARRIER_GALLERY_DIR=../docs/ui/gallery go test -count=1 -run TestGalle
   - 业务逻辑：`internal/engine` 追加 `History`/`HistoryAll`（M9）、`Settings/SaveSettings/CacheUsage/CleanCache/DoctorAt`（本轮）；`verify`/`update`/`engine`/`cli` 增加显式 `AllowUnverifiedIdentity` 传递；升级、跳过、校验、helper 替换主路径不变。
 - **Regenerated files**：`app/tokens.resolved.json`、`app/lucent_tokens_gen.go`（sha256 `f604→…`；生成文件，不手改）。
 - **Evidence invalidated by this upgrade**：旧 `app/view_test.go` 的界面断言全部重写（fakeBackend 补 `History`/`HistoryAll`）；旧截图/旧视觉证据作废；本轮未发版（版本号、tag、Release 均未动）。
+- 更新说明归一化（2026-12-26）：新增 `internal/changelog.Prepare`：Markdown 原样渲染（保留软换行），HTML 片段/完整文档（含 `<meta>`/`<style>`、内联 `font-weight:500` 小标题）经 `x/net/html` 解析后转为 Markdown；纯文本走 `ui.Text` 保留换行；仅 URL 渲染为网页链接卡并可打开浏览器；混合 Markdown + HTML 块由 `markdown.Options.HTML` 回调就地转换。`farrier info` 文本输出同步把 HTML 日志转成 Markdown。

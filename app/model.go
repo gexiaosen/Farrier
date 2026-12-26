@@ -199,6 +199,10 @@ func newApp(b backend) *app {
 		forceAsk:      ui.NewSignal(false),
 		forceTarget:   ui.NewSignal(""),
 		iconCache:     map[string]*ui.Bitmap{},
+		md: markdownOptions{
+			PreserveLineBreaks: true,
+			HTML:               renderHTMLNotes,
+		},
 	}
 	if b == nil {
 		return a

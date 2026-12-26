@@ -4,12 +4,14 @@ package main
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 
+	"github.com/gexiaosen/farrier/internal/changelog"
 	"github.com/gexiaosen/farrier/internal/model"
 	"github.com/gexiaosen/farrier/internal/store"
 )
@@ -332,17 +334,59 @@ func (a *app) stepChip(id, label string, rank int) {
 	})
 }
 
+// renderHTMLNotes renders an HTML block embedded in Markdown notes by
+// converting it to Markdown first, so mixed Markdown + HTML release notes
+// look the same as pure Markdown ones.
+func renderHTMLNotes(raw string) {
+	md := changelog.HTMLToMarkdown(raw)
+	if strings.TrimSpace(md) == "" {
+		return
+	}
+	opts := markdownOptions{PreserveLineBreaks: true}
+	markdown.View(md, &opts)
+}
+
 func (a *app) notesCard(r row) {
+	kind, body := changelog.Prepare(r.Notes)
 	ui.Column().Style(styleCardQuiet).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Icon(icoDoc).Style(s.Width(15), s.Height(15), s.TextColor(cInkSecondary))
 			ui.Text("更新说明").Style(styleSection)
 		})
-		if r.Notes != "" {
-			markdown.View(r.Notes, &a.md)
-		} else {
+		switch kind {
+		case changelog.KindMarkdown, changelog.KindHTML:
+			// Markdown and HTML both arrive here as Markdown: HTML fragments
+			// and whole HTML documents are converted first, so raw tags and
+			// <style> sheets never show up as text.
+			markdown.View(body, &a.md)
+		case changelog.KindText:
+			ui.Text(body).Style(s.Of(s.FontSize(lucentType.Body), s.TextColor(cInkPrimary)))
+		case changelog.KindURL:
+			a.notesURL(body)
+		default:
 			ui.Text(noNotesText(r)).Style(styleCaption)
 		}
+	})
+}
+
+// notesURL is the release-notes shape used by Sparkle feeds that link to a
+// web page instead of embedding notes: show the page link with an action
+// that opens it in the default browser.
+func (a *app) notesURL(url string) {
+	ui.Row().Style(s.Of(
+		s.Width(s.Fill), s.Gap(10), s.Align(s.Center), s.Padding(10, 12),
+		s.Radius(lucentRadius.Small), s.Background(cSurfaceSoft), s.BorderWidth(1), s.BorderColor(cHairline),
+	)).Children(func() {
+		ui.Icon(icoExternal).Style(s.Width(15), s.Height(15), s.TextColor(cInkSecondary))
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+			ui.Text("这个版本的更新说明发布在网页上").Style(styleCaption)
+			ui.Text(url).Style(s.Of(styleMeta, s.SingleLine(true)))
+		})
+		ui.Button("查看更新说明").Style(btnSecondary, s.Height(30)).OnClick(func() {
+			if a.ctx != nil {
+				a.ctx.OpenURL(url)
+			}
+		})
 	})
 }
 

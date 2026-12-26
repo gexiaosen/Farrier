@@ -113,6 +113,30 @@
       "appearance": "light",
       "state": "custom cache directory /Volumes/External/FarrierCache (24.6 MB)",
       "status": "unverified"
+    },
+    {
+      "id": "GAL-14",
+      "file": "gallery/14-notes-html.jpg",
+      "screen": "detail",
+      "appearance": "light",
+      "state": "HTML release notes rendered as bold headings and bullet lists (no raw tags/CSS)",
+      "status": "unverified"
+    },
+    {
+      "id": "GAL-15",
+      "file": "gallery/15-notes-url-link.jpg",
+      "screen": "detail",
+      "appearance": "light",
+      "state": "URL-only release notes: link card with Open Release Notes button",
+      "status": "unverified"
+    },
+    {
+      "id": "GAL-16",
+      "file": "gallery/16-notes-plain-text.jpg",
+      "screen": "detail",
+      "appearance": "light",
+      "state": "plain-text release notes preserving two lines",
+      "status": "unverified"
     }
   ],
   "stateAssertions": {
@@ -145,7 +169,8 @@
       "TestSettingsClickAppOpensDetail",
       "TestSettingsBackupsToggleAndClean",
       "TestAppIconFromBundleWithFallback",
-      "TestBuildRowsCarriesBundlePath"
+      "TestBuildRowsCarriesBundlePath",
+      "TestNotesFormats"
     ]
   }
 }

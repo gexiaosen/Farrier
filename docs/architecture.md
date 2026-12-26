@@ -256,3 +256,6 @@ Idle → Checking → UpdateAvailable → Downloading → Verifying → Ready
 - P0 不支持 `.pkg` 安装包
 - 不做服务端、账号、遥测、云同步
 - 不做依赖解析，不替代 brew / winget
+## 更新日志归一化
+
+各更新源给到的 `release notes` 形态不同：GitHub Release body 多为 Markdown，Sparkle `<description>` 可能是带内联样式的 HTML 片段（甚至整份含 `<meta>/<style>` 的 HTML 文档），也有纯文本或只有 `releaseNotesLink` URL。`internal/changelog.Prepare` 负责分类：Markdown 原样交给 `markdown.View`（保留软换行，文档内 HTML 块由 `markdown.Options.HTML` 回调就地转 Markdown）；HTML 片段/整份文档用 `x/net/html` 解析后转换成 Markdown（跳过 script/style/meta，保留标题、列表、表格、代码块、details，过滤 javascript:/data: 链接）；纯文本用 `ui.Text` 保留换行；仅 URL 显示为链接卡并用系统浏览器打开。`farrier info` 文本输出同样把 HTML 日志转成 Markdown，JSON 仍保留原始 `latest_notes`。

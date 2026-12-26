@@ -121,6 +121,8 @@
 - [x] 设置页可点击任意 App 行跳转详情（含当前已选中行）；「临时文件」卡升级为「存储与清理」：保留旧版本备份开关（`settings.json: keep_backups`，默认关，升级选项透传 `engine.UpgradeOptions.KeepBackups` 与 CLI `--keep-backup`）、旧版本备份占用与「清理备份」；`engine.BackupUsage/CleanBackups/removeBackup`、`update.Prepared.Cleanup`；升级/校验失败/下载解包失败不再残留 downloads/staging
 - [x] 测试与图库：`app` 无窗口测试 27 个（新增 `TestSettingsClickAppOpensDetail`、`TestSettingsBackupsToggleAndClean`）、`engine` 备份清理单测、`update` Prepare 清理断言；13 张图库重渲染（存储与清理卡含备份占用）
 - [x] 验证：gofmt / `go vet ./...` / `(cd app && go tool mygo vet .)` / `go test -count=1 ./...` / 三端交叉编译 / 图库 13 张重渲染 / universal 构建并重装打开 `/Applications/Farrier.app`
+- [x] 更新日志兼容（多格式）：新增 `internal/changelog`：Markdown（保留软换行，含 HTML 块经 `markdown.Options.HTML` 回调转换）、HTML 片段/完整文档（去 `<meta>/<style>/<script>`，保留加粗小标题、列表、表格、代码块、details，转成 Markdown）、纯文本（保留换行）、仅 URL（链接卡 + 浏览器打开按钮）；`farrier info` 文本输出同步转换 HTML 日志；新增 `x/net/html` 依赖
+- [x] 更新日志测试与图库：`internal/changelog` 4 个单测、`app` 新增 `TestNotesFormats`（5 个子测试），app 无窗口测试 28 个；图库增至 16 张（GAL-14 HTML 日志、GAL-15 URL 卡片、GAL-16 纯文本）
 - [ ] 检查失败复查：CLI 复跑 21 个源仅 Telegram 更新源 `osx.telegram.org/updates/versions.xml` 15s 超时 1 项失败，其余 4 个为瞬态网络错误已恢复
 - [ ] 未发版：`app/mygo.json` 版本仍 0.1.0，未 tag / push / 发 Release
 

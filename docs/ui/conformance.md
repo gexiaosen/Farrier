@@ -9,7 +9,7 @@
 | Level | 含义 | 本项目状态 | 依据 |
 |---|---|---|---|
 | L0 Token-ready | 令牌与项目差异可解析、可审计、生成物无漂移 | **pass** | resolver `--check` PASS；`audit.py --self-check` PASS（733 项静态检查，最低组合对比度 4.54:1）；`gen_lucent_go.py --check` PASS；CI 已加漂移检查 |
-| L1 Component-complete | 共享组件契约已实现且有状态矩阵/键盘/读屏/编译证据 | **部分 pass** | 状态矩阵与键盘/菜单/设置/继续安装交互有无窗口测试（27 个）；MyGo 原生读屏（VoiceOver）实机朗读未测 → unverified |
+| L1 Component-complete | 共享组件契约已实现且有状态矩阵/键盘/读屏/编译证据 | **部分 pass** | 状态矩阵与键盘/菜单/设置/继续安装交互有无窗口测试（28 个）；MyGo 原生读屏（VoiceOver）实机朗读未测 → unverified |
 | L2 Cross-project | 同一 core 在两种产品形态上验证 | **unverified** | 仅 Farrier 单项目接入；未做第二产品或跨项目 golden 对照 |
 | L3 Production | 真机无障碍 + Release 设备动效 + 生产 golden | **unverified** | 未采集 VoiceOver、真机 Reduce Motion/Transparency 人工确认、Release 帧轨迹 |
 
@@ -32,7 +32,7 @@ cd app && FARRIER_GALLERY_DIR=../docs/ui/gallery go test -count=1 -run TestGalle
 | 生成物漂移 | `python3 scripts/gen_lucent_go.py --check` → `PASS: … matches tokens`；`app/lucent_tokens_gen.go` 首行标注生成来源与 sha256 | pass |
 | 平台编译 / 类型检查 | gofmt / `go vet ./...` / `go tool mygo vet .` / 三端交叉编译（darwin·windows·linux）全部通过 | pass |
 | 核心渲染不变量 | 每个测试末尾断言 `tt.Untracked() == 0`：不存在「视图外读一次信号」的失效绑定 | pass |
-| 初始 / 选中 / 详情 | `TestViewShowsUpdates`（更新数、版本行、来源、体积、更新说明、更新记录卡）；`TestAppIconFromBundleWithFallback`（bundle `.icns` → 128px 位图缓存，缺图标/空路径回退首字母）、`TestBuildRowsCarriesBundlePath`（行携带安装路径）；真实图标渲染见 GAL-01..13；侧栏品牌头已移除，顶部 48 DIP 留白避让红绿灯；红绿灯 16/16 DIP 由 `mygo.WindowOptions.TrafficLightPosition` 交给 MyGo（无窗口测试不可见，实机目检 unverified）；详情版本列固定 168 DIP ×2 + 16 DIP 箭头，切换 App 不跳动（视觉见 GAL-01..04） | pass（图标/结构）；红绿灯与 hover 指针态实机 unverified |
+| 初始 / 选中 / 详情 | `TestViewShowsUpdates`（更新数、版本行、来源、体积、更新说明、更新记录卡）、`TestNotesFormats`（HTML 片段/HTML 文档/纯文本/URL 链接/混合 Markdown+HTML 五种更新日志）；另 `internal/changelog` 单测覆盖 HTML 结构转换（列表/嵌套列表/表格/代码块/details/安全链接）与类型识别；`TestAppIconFromBundleWithFallback`（bundle `.icns` → 128px 位图缓存，缺图标/空路径回退首字母）、`TestBuildRowsCarriesBundlePath`（行携带安装路径）；真实图标渲染见 GAL-01..16；侧栏品牌头已移除，顶部 48 DIP 留白避让红绿灯；红绿灯 16/16 DIP 由 `mygo.WindowOptions.TrafficLightPosition` 交给 MyGo（无窗口测试不可见，实机目检 unverified）；详情版本列固定 168 DIP ×2 + 16 DIP 箭头，切换 App 不跳动（视觉见 GAL-01..04） | pass（图标/结构）；红绿灯与 hover 指针态实机 unverified |
 | 跳过 / 取消跳过 / 空 tab | `TestSelectSkipAndClear`（列表、摘要、空态文案） | pass |
 | 升级进度 / 失败 / 全部更新 | `TestUpgradeOneWithProgress`（50% 数值、阶段文案、四步 chip）、`TestUpgradeAllOneFails`（顺序、失败保留、错误文本；辅助失败不出现「继续安装…」）、`TestContinueAfterAdhocIdentityRefusal`（ad-hoc 失败 → 继续安装… → 取消不重试 → 确认弹窗 → 第二次带放行重试）、`TestOtherFailuresDoNotOfferContinue`、`TestKeyboardShortcuts`（`Cmd+Shift+U`） | pass |
 | 检查更新 / 错误 / 无源 | `TestCheckUpdates`（未检查空态 → 1 个更新 + 1 个失败 → 全部 tab 状态解释） | pass |
@@ -44,7 +44,7 @@ cd app && FARRIER_GALLERY_DIR=../docs/ui/gallery go test -count=1 -run TestGalle
 | Reduce Motion / Dark / Reduce Transparency | `TestReduceMotionAndDarkStillWork`：三种 `ui.TesterOptions` 下关键信息与操作可达、`Untracked()==0`；状态图 `10-reduce-motion.jpg` | pass（无窗口）；真机系统开关人工确认 unverified |
 | 无数据库降级 | `TestNoDatabase`：错误横幅、空列表、检查更新不 panic、历史空态、设置页自检未运行空态 | pass |
 | 200% 文本缩放 / 长英文 / RTL | 未执行 | unverified |
-| 视觉 golden 像素对照 | 图库 13 张（`golden-manifest.json`）由 `ui.Tester.Image()` 固定时钟渲染并人工目检；未建立跨机器阈值对照 | unverified |
+| 视觉 golden 像素对照 | 图库 16 张（`golden-manifest.json`）由 `ui.Tester.Image()` 固定时钟渲染并人工目检；未建立跨机器阈值对照 | unverified |
 | 真机读屏（VoiceOver） | 未执行 | unverified |
 | 丰富动效 / 120fps | 未采集 Release 设备 trace | unverified（见 [`motion-benchmark.md`](motion-benchmark.md)） |
 
@@ -67,6 +67,9 @@ cd app && FARRIER_GALLERY_DIR=../docs/ui/gallery go test -count=1 -run TestGalle
 | GAL-11 | `gallery/11-upgrade-adhoc-continue.jpg` | 升级失败 · ad-hoc 身份拒绝 · 进度卡提供「继续安装…」 |
 | GAL-12 | `gallery/12-settings-adhoc-confirm.jpg` | 「仍然继续安装这个更新？」确认弹窗（破坏性按钮） |
 | GAL-13 | `gallery/13-settings-storage-custom.jpg` | 设置页 · 自定义临时文件目录（24.6 MB 占用）· 旧版本备份 3 份（356.0 MB）与清理入口 |
+| GAL-14 | `gallery/14-notes-html.jpg` | 更新说明 · HTML 片段渲染为加粗小标题与列表，无原始标签/CSS |
+| GAL-15 | `gallery/15-notes-url-link.jpg` | 更新说明 · 仅 URL（Sparkle releaseNotesLink）显示链接卡与「查看更新说明」按钮 |
+| GAL-16 | `gallery/16-notes-plain-text.jpg` | 更新说明 · 纯文本保留两行换行 |
 
 ## 4. 已知偏差与未完成项
 

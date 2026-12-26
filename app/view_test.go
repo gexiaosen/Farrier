@@ -1084,3 +1084,94 @@ func TestSettingsBackupsToggleAndClean(t *testing.T) {
 		t.Errorf("upgrade KeepBackups = false, want true")
 	}
 }
+
+func TestNotesFormats(t *testing.T) {
+	t.Run("html fragment", func(t *testing.T) {
+		fb := fixture()
+		st := fb.states["io.github.tancheng33.tingo"]
+		st.LatestNotes = `<p style="margin:16px 0 6px 0;font-size:13px;font-weight:500;color:#111">新增</p><ul style="margin:0 0 12px 0;padding-left:20px"><li style="margin:0 0 5px 0">「数据与权限」支持导出、合并恢复备忘</li><li style="margin:0 0 5px 0">网址、文本片段收进对应功能详情</li></ul><p style="margin:16px 0 6px 0;font-size:13px;font-weight:500;color:#111">修复</p><ul><li>文本片段只在实际复制时读取剪贴板</li></ul>`
+		fb.states["io.github.tancheng33.tingo"] = st
+		a := newApp(fb)
+		tt := newTestTester(a)
+		for _, want := range []string{"新增", "修复", "「数据与权限」支持导出、合并恢复备忘", "文本片段只在实际复制时读取剪贴板"} {
+			if !tt.HasText(want) {
+				t.Errorf("html notes missing %q: %q", want, tt.Texts())
+			}
+		}
+		for _, raw := range []string{"<p", "<ul", "<li", "style=", "padding-left"} {
+			for _, text := range tt.Texts() {
+				if strings.Contains(text, raw) {
+					t.Errorf("raw HTML %q leaked into text: %q", raw, text)
+				}
+			}
+		}
+	})
+
+	t.Run("html document", func(t *testing.T) {
+		fb := fixture()
+		st := fb.states["io.github.tancheng33.tingo"]
+		st.LatestNotes = "<meta charset=\"utf-8\">\n<style>\n  body { color: red; }\n  h3 { font-weight: 600; }\n</style>\n<div><h3>Highlights</h3><ul><li><b>Faster sync.</b> Single pass parsing.</li><li>Close panels with Esc.</li></ul></div>"
+		fb.states["io.github.tancheng33.tingo"] = st
+		a := newApp(fb)
+		tt := newTestTester(a)
+		for _, want := range []string{"Highlights", "Faster sync.", "Close panels with Esc."} {
+			if !tt.HasText(want) {
+				t.Errorf("html document notes missing %q: %q", want, tt.Texts())
+			}
+		}
+		for _, raw := range []string{"<meta", "<style", "color: red", "<li"} {
+			for _, text := range tt.Texts() {
+				if strings.Contains(text, raw) {
+					t.Errorf("raw document text %q leaked: %q", raw, text)
+				}
+			}
+		}
+	})
+
+	t.Run("plain text", func(t *testing.T) {
+		fb := fixture()
+		st := fb.states["io.github.tancheng33.tingo"]
+		st.LatestNotes = "Save and reuse your favorite Camera Raw looks with presets.\nTabs and buttons stay put when you resize the window."
+		fb.states["io.github.tancheng33.tingo"] = st
+		a := newApp(fb)
+		tt := newTestTester(a)
+		if !tt.HasText("Tabs and buttons stay put when you resize the window.") {
+			t.Errorf("plain text notes missing second line: %q", tt.Texts())
+		}
+	})
+
+	t.Run("url link", func(t *testing.T) {
+		fb := fixture()
+		st := fb.states["io.github.tancheng33.tingo"]
+		st.LatestNotes = "https://example.com/release-notes?v=2"
+		fb.states["io.github.tancheng33.tingo"] = st
+		a := newApp(fb)
+		tt := newTestTester(a)
+		if !tt.HasText("这个版本的更新说明发布在网页上") {
+			t.Fatalf("url notes callout missing: %q", tt.Texts())
+		}
+		mustClick(t, tt, "查看更新说明")
+		if urls := tt.OpenedURLs(); len(urls) != 1 || urls[0] != "https://example.com/release-notes?v=2" {
+			t.Fatalf("OpenedURLs = %q, want the release notes URL", urls)
+		}
+	})
+
+	t.Run("markdown with html details", func(t *testing.T) {
+		fb := fixture()
+		st := fb.states["io.github.tancheng33.tingo"]
+		st.LatestNotes = "## 更新\n\n- 主项修复\n\n<details><summary>更多</summary><p>隐藏内容</p></details>"
+		fb.states["io.github.tancheng33.tingo"] = st
+		a := newApp(fb)
+		tt := newTestTester(a)
+		for _, want := range []string{"更新", "主项修复", "更多", "隐藏内容"} {
+			if !tt.HasText(want) {
+				t.Errorf("mixed notes missing %q: %q", want, tt.Texts())
+			}
+		}
+		for _, text := range tt.Texts() {
+			if strings.Contains(text, "<details") || strings.Contains(text, "<summary") {
+				t.Errorf("raw details HTML leaked: %q", text)
+			}
+		}
+	})
+}

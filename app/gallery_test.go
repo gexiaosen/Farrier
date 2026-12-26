@@ -155,4 +155,39 @@ func TestGallery(t *testing.T) {
 		})
 		snap(tt, "13-settings-storage-custom")
 	}
+
+	// 14. HTML release notes (inline-styled fragment) render as clean headings
+	// and bullet lists, never as raw tags or CSS.
+	{
+		fb := fixture()
+		st := fb.states["io.github.tancheng33.tingo"]
+		st.LatestNotes = `<p style="margin:16px 0 6px 0;font-size:13px;font-weight:500;color:#111">新增</p><ul style="margin:0 0 12px 0;padding-left:20px"><li style="margin:0 0 5px 0">「数据与权限」支持导出、合并恢复备忘、文本片段、网址别名和稿纸；恢复前预览新增数量，重复恢复不会重复导入</li><li style="margin:0 0 5px 0">网址、文本片段和屏幕提醒收进对应功能详情；普通内容备份、OTP 加密备份与系统权限集中管理</li></ul><p style="margin:16px 0 6px 0;font-size:13px;font-weight:500;color:#111">变更</p><ul style="margin:0 0 12px 0;padding-left:20px"><li style="margin:0 0 5px 0">设置重新分为通用、启动器、功能、快捷键、数据与权限、关于，侧栏图标去掉底色</li><li style="margin:0 0 5px 0">OTP 移除换钥提醒和彩色字母标，保留账户、验证码、回收站与独立加密备份</li></ul><p style="margin:16px 0 6px 0;font-size:13px;font-weight:500;color:#111">修复</p><ul style="margin:0 0 12px 0;padding-left:20px"><li style="margin:0 0 5px 0">文本片段只在实际复制时读取剪贴板，搜索和预览不再读取</li></ul>`
+		fb.states["io.github.tancheng33.tingo"] = st
+		a := newApp(fb)
+		tt := ui.NewTester(a.view, 1060, 700)
+		if !tt.HasText("「数据与权限」支持导出") {
+			t.Fatalf("html notes did not render: %q", tt.Texts())
+		}
+		snap(tt, "14-notes-html")
+	}
+	// 15. Sparkle release-notes link: the note is a URL to a web page.
+	{
+		fb := fixture()
+		st := fb.states["io.github.tancheng33.tingo"]
+		st.LatestNotes = "https://www.drbuho.com/zh-tw/buholaunchpad/release-notes?client=app_sparkle"
+		fb.states["io.github.tancheng33.tingo"] = st
+		a := newApp(fb)
+		tt := ui.NewTester(a.view, 1060, 700)
+		snap(tt, "15-notes-url-link")
+	}
+	// 16. Plain-text release notes keep their line breaks.
+	{
+		fb := fixture()
+		st := fb.states["io.github.tancheng33.tingo"]
+		st.LatestNotes = "Save and reuse your favorite Camera Raw looks with presets, including local adjustments.\nTabs and buttons stay put when you resize the window, and the timeline keeps its scroll position."
+		fb.states["io.github.tancheng33.tingo"] = st
+		a := newApp(fb)
+		tt := ui.NewTester(a.view, 1060, 700)
+		snap(tt, "16-notes-plain-text")
+	}
 }

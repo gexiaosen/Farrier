@@ -11,6 +11,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/gexiaosen/farrier/internal/changelog"
 	"github.com/gexiaosen/farrier/internal/config"
 	"github.com/gexiaosen/farrier/internal/model"
 	"github.com/gexiaosen/farrier/internal/store"
@@ -126,6 +127,11 @@ func printInfo(w io.Writer, a model.InstalledApp, r *recipes.Recipe, s store.App
 	tw.Flush()
 
 	if notes := strings.TrimSpace(s.LatestNotes); notes != "" {
+		// HTML release notes are converted to Markdown so the terminal does
+		// not print raw <p>/<ul>/<style> markup; Markdown stays as written.
+		if kind, body := changelog.Prepare(notes); kind == changelog.KindHTML || kind == changelog.KindMarkdown {
+			notes = body
+		}
 		if runes := []rune(notes); len(runes) > 800 {
 			notes = string(runes[:797]) + "..."
 		}

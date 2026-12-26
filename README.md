@@ -126,3 +126,5 @@ cd .. && ./scripts/package-cli.sh 0.1.0 dist               # CLI：farrier + far
 ## 许可证
 
 [GPL-3.0](LICENSE)
+
+> 更新说明兼容：Markdown（含混合 HTML 块）、HTML 片段/完整文档（自动去样式转成小标题、列表、表格、代码块）、纯文本（保留换行）以及只提供 release-notes 网页链接的 Sparkle 源（显示「查看更新说明」按钮）。
