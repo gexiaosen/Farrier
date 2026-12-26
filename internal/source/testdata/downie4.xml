@@ -1,0 +1,22 @@
+<rss xmlns:dc="http://purl.org/dc/elements/1.1/" version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+<channel>
+    <title>Downie 4 Changelog</title>
+    <link>https://software.charliemonroe.net/trial/downie/v4/updates.xml</link>
+    <description>Most recent changes with links to updates.</description>
+    <language>en</language>
+    <item>
+        <title>Version 4.13.9</title>
+        <pubDate>2026-12-16 9:21:43 AM +0000</pubDate>
+        <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+        <sparkle:releaseNotesLink>https://software.charliemonroe.net/trial/downie/v4/rnotes.html</sparkle:releaseNotesLink>
+        <enclosure length="51948325" sparkle:dsaSignature="MC4CFQCPRtkDnjbts5LOFsCv/4nCe4E2GgIVAJ7hIGUfdDBYgPK7pqdVwCIGgcAZ" sparkle:shortVersionString="4.13.9" sparkle:version="5325" type="application/octet-stream" sparkle:edSignature="Zg66fJz8cURTE+U8tINFEgrizpE9AmpxSqrEOaRfgoPlvHMZVlCsHwuzmEukC6pw5+qyVynzR4V/aUQuF1eqDg==" url="https://software.charliemonroe.net/trial/downie/v4/Downie_4_5325.dmg"></enclosure>
+    </item>
+    <item>
+        <title>Version 4.12.15</title>
+        <pubDate>2026-09-06 10:00:00 PM +0000</pubDate>
+        <sparkle:minimumSystemVersion>11.0.0</sparkle:minimumSystemVersion>
+        <sparkle:releaseNotesLink>https://software.charliemonroe.net/trial/downie/v4/rnotes.html</sparkle:releaseNotesLink>
+        <enclosure length="43366736" sparkle:shortVersionString="4.12.15" url="https://software.charliemonroe.net/trial/downie/v4/Downie_4_5256.dmg" sparkle:version="5256" type="application/octet-stream" sparkle:dsaSignature="MCwCFHttBwaPypxHI0/F9ASmJYhTBUHrAhQD+6QlLohjaaMA7t05QoLSQidFFQ=="></enclosure>
+    </item>
+</channel>
+</rss>

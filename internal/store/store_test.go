@@ -84,6 +84,51 @@ func TestSyncApps(t *testing.T) {
 	}
 }
 
+func TestSaveCheck(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "farrier.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	at := time.Unix(1_800_000_000, 0)
+	if err := s.SyncApps([]model.InstalledApp{
+		{BundleID: "com.example.a", Name: "Alpha", Path: "/Applications/Alpha.app", BuildVersion: "100"},
+	}, at); err != nil {
+		t.Fatal(err)
+	}
+
+	checkAt := at.Add(time.Minute)
+	if err := s.SaveCheck("com.example.a", "200", "https://example.com/a.dmg", "notes", model.SourceSparkle, checkAt); err != nil {
+		t.Fatal(err)
+	}
+	var ver, url, notes, src string
+	var checked int64
+	if err := s.db.QueryRow(`SELECT latest_version, latest_url, latest_notes, source, last_checked_at FROM apps WHERE bundle_id = 'com.example.a'`).
+		Scan(&ver, &url, &notes, &src, &checked); err != nil {
+		t.Fatal(err)
+	}
+	if ver != "200" || url != "https://example.com/a.dmg" || notes != "notes" || src != "sparkle" || checked != checkAt.Unix() {
+		t.Errorf("saved check = %q %q %q %q %d", ver, url, notes, src, checked)
+	}
+
+	// Up to date again: latest_* is cleared.
+	if err := s.SaveCheck("com.example.a", "", "", "", "", checkAt.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.db.QueryRow(`SELECT latest_version, latest_url, latest_notes FROM apps WHERE bundle_id = 'com.example.a'`).
+		Scan(&ver, &url, &notes); err != nil {
+		t.Fatal(err)
+	}
+	if ver != "" || url != "" || notes != "" {
+		t.Errorf("after up-to-date check: %q %q %q", ver, url, notes)
+	}
+
+	// An unknown app is not an error.
+	if err := s.SaveCheck("com.example.unknown", "1", "", "", "", checkAt); err != nil {
+		t.Errorf("SaveCheck for unknown app: %v", err)
+	}
+}
+
 func TestSyncAppsEmpty(t *testing.T) {
 	s, err := Open(filepath.Join(t.TempDir(), "farrier.db"))
 	if err != nil {

@@ -37,11 +37,11 @@
 - [x] CLI：`farrier list [--json]`
 
 ### M2 Sparkle 源（W1 末–W2 初）
-- [ ] `internal/source/sparkle.go`：encoding/xml 解析 appcast（`sparkle:version`、`shortVersionString`、`minimumSystemVersion`、`enclosure@url`、`edSignature`、channel）
-- [ ] 选版：版本最高 + 系统兼容 + 非 beta 通道
-- [ ] `crypto/ed25519` 验签（`SUPublicEDKey`）+ 测试向量
-- [ ] fixture：多份真实 appcast 入 `internal/source/testdata/`
-- [ ] CLI：`farrier check [--json]`
+- [x] `internal/source/sparkle.go`：encoding/xml 解析 appcast（`sparkle:version`、`shortVersionString`、`minimumSystemVersion`、`enclosure@url`、`edSignature`、channel）；兼容 enclosure 属性版版本号（DaisyDisk/Downie）、多语言 `releaseNotesLink`、`<changes>`、`<sparkle:deltas>` 嵌套不干扰
+- [x] 选版：版本最高 + 系统兼容（`internal/host.OSVersion` 读 SystemVersion.plist）+ 非 beta 通道；`sparkle.Newer` 对齐 Sparkle（CFBundleVersion 优先，缺失回退营销版本）
+- [x] `crypto/ed25519` 验签（`internal/verify.VerifyEd25519`，RFC 8032 测试向量 + 负例）
+- [x] fixture：7 份真实 appcast 入 `internal/source/testdata/`（68 KB，来源见 testdata/README.md）
+- [x] CLI：`farrier check [--json]`（`internal/check` 并发 6 路；结果写入 apps.latest_*）。本机实测 17 个源：9 个有更新、3 个已最新、5 个网络错误（当前网络直连 github.com 超时 ×4 + telegram 超时）
 
 ### M3 下载 + 校验（W2）
 - [ ] downloader（net/http）：仅 HTTPS、重定向校验、大小上限、重试 3 次

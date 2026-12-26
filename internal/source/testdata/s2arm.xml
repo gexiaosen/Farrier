@@ -1,0 +1,16 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
+  <channel>
+    <title>S2Arm</title>
+    <link>https://s2arm.com</link>
+    <item>
+      <title>0.8.6</title>
+      <pubDate>Fri, 25 Dec 2026 09:33:10 GMT</pubDate>
+      <sparkle:version>15508</sparkle:version>
+      <sparkle:shortVersionString>0.8.6</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+      <sparkle:releaseNotesLink>https://github.com/jhaizhou-ops/S2Arm/releases/tag/v0.8.6</sparkle:releaseNotesLink>
+      <enclosure url="https://dl.s2arm.com/v0.8.6/S2Arm-mac-arm64.dmg" length="364630624" type="application/octet-stream" sparkle:edSignature="C/5itKuwuE4rbRRDGFelucRI1A+3W3lniRjZXz/hN8Yzzpkq/heJG2+LCuWyPioAUz7bTM8o/LqhhE1vU+0+Dw==" />
+    </item>
+  </channel>
+</rss>

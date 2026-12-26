@@ -1,0 +1,116 @@
+<?xml version="1.0" standalone="yes"?>
+<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
+    <channel>
+        <title>PlayCover</title>
+        <item>
+            <title>4.0.0-prerelease</title>
+            <pubDate>Wed, 07 Oct 2026 15:01:00 +0900</pubDate>
+            <link>https://github.com/PlayCover/PlayCover/releases/tag/4.0.0-prerelease</link>
+            <sparkle:fullReleaseNotesLink>https://github.com/PlayCover/PlayCover/releases/tag/4.0.0-prerelease</sparkle:fullReleaseNotesLink>
+            <sparkle:version>1633</sparkle:version>
+            <sparkle:shortVersionString>4.0.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>12.0</sparkle:minimumSystemVersion>
+            <enclosure url="https://github.com/PlayCover/PlayCover/releases/download/4.0.0-prerelease/PlayCover_4.0.0-prerelease.dmg" length="7031217" type="application/octet-stream" sparkle:edSignature="ItJzn4+PLUnCMWDCrxfQ3RWIRTR6fMUOBUcFZZXW/+QIcrkwmuak9TislO8uikkGfCFtP6GjdoQDRnCwUxQOBg==" />
+        </item>
+         <item>
+            <title>3.1.0</title>
+            <pubDate>Mon, 02 Sep 2024 14:17:00 +0900</pubDate>
+            <link>https://github.com/PlayCover/PlayCover/releases/tag/3.1.0</link>
+            <sparkle:fullReleaseNotesLink>https://github.com/PlayCover/PlayCover/releases/tag/3.1.0</sparkle:fullReleaseNotesLink>
+            <sparkle:version>856</sparkle:version>
+            <sparkle:shortVersionString>3.1.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>12.0</sparkle:minimumSystemVersion>
+            <enclosure url="https://github.com/PlayCover/PlayCover/releases/download/3.1.0/PlayCover_3.1.0.dmg" length="5563083" type="application/octet-stream" sparkle:edSignature="Bc1ppYYu5Zh+dijQGQ5kKLbfdgVkr+QYgTGZ5hRgRC+MHWe1erNi2bqr2V082ebrH45TBejWtR1yzH1CYE09Dw==" />
+        </item>
+        <item>
+            <title>3.0.0</title>
+            <pubDate>Tue, 02 Jul 2024 11:00:00 +0900</pubDate>
+            <link>https://github.com/PlayCover/PlayCover/releases/tag/3.0.0</link>
+            <sparkle:fullReleaseNotesLink>https://github.com/PlayCover/PlayCover/releases/tag/3.0.0</sparkle:fullReleaseNotesLink>
+            <sparkle:version>793</sparkle:version>
+            <sparkle:shortVersionString>3.0.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>12.0</sparkle:minimumSystemVersion>
+            <enclosure url="https://github.com/PlayCover/PlayCover/releases/download/3.0.0/PlayCover_3.0.0.dmg" length="5564506" type="application/octet-stream" sparkle:edSignature="mkc9g6VJgJ4ExMNYx9ZK9m0AoLEgy0UAn7siwq7R+ImzdMaMP+nos+4YHlCYQVDXVoyDE1uZoqUnJHHve1mLCg==" />
+        </item>
+        <item>
+            <title>2.0.5</title>
+            <pubDate>Wed, 16 Mar 2023 12:50:00 +0900</pubDate>
+            <link>https://github.com/PlayCover/PlayCover/releases/tag/2.0.5</link>
+            <sparkle:fullReleaseNotesLink>https://github.com/PlayCover/PlayCover/releases/tag/2.0.5</sparkle:fullReleaseNotesLink>
+            <sparkle:version>291</sparkle:version>
+            <sparkle:shortVersionString>2.0.5</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>12.0</sparkle:minimumSystemVersion>
+            <enclosure url="https://github.com/PlayCover/PlayCover/releases/download/2.0.5/PlayCover_2.0.5.dmg" length="5183396" type="application/octet-stream" sparkle:edSignature="O90fjl+IH4lk+j8y7DK/wwUrpKEK3MVR19o/fHSupDKR7YvGTc/me2hrToLU+/293BYBggkn2sO/eoUCw2czBA==" />
+        </item>
+        <item>
+            <title>2.0.4</title>
+            <pubDate>Mon, 23 Jan 2023 07:08:00 +0900</pubDate>
+            <link>https://github.com/PlayCover/PlayCover/releases/tag/2.0.4</link>
+            <sparkle:fullReleaseNotesLink>https://github.com/PlayCover/PlayCover/releases/tag/2.0.4</sparkle:fullReleaseNotesLink>
+            <sparkle:version>233</sparkle:version>
+            <sparkle:shortVersionString>2.0.4</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>12.0</sparkle:minimumSystemVersion>
+            <enclosure url="https://github.com/PlayCover/PlayCover/releases/download/2.0.4/PlayCover_2.0.4.dmg" length="5219971" type="application/octet-stream" sparkle:edSignature="v9KStTlGOkuFCLJ05nivQtTq6/EPU0gBUFLvF0KUicsJqLklAaIqmF09zc1JbPmcswqpMKSNL6ypf9NQgHp6Cw==" />
+        </item>
+        <item>
+            <title>2.0.3</title>
+            <pubDate>Wed, 19 Jan 2023 06:47:00 +0900</pubDate>
+            <link>https://github.com/PlayCover/PlayCover/releases/tag/2.0.3</link>
+            <sparkle:fullReleaseNotesLink>https://github.com/PlayCover/PlayCover/releases/tag/2.0.3</sparkle:fullReleaseNotesLink>
+            <sparkle:version>220</sparkle:version>
+            <sparkle:shortVersionString>2.0.3</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>12.0</sparkle:minimumSystemVersion>
+            <enclosure url="https://github.com/PlayCover/PlayCover/releases/download/2.0.3/PlayCover_2.0.3.dmg" length="5225297" type="application/octet-stream" sparkle:edSignature="OcEpckdA2MRT5eDQlShdlNW/t7XwZiQyRludbbVS0yhrThIouJnA9vAnrxtVuc7/Hm5VzFCspaWO1jOQ9WSDCQ==" />
+        </item>
+        <item>
+            <title>2.0.2</title>
+            <pubDate>Tue, 27 Dec 2022 04:15:00 +0900</pubDate>
+            <link>https://github.com/PlayCover/PlayCover/releases/tag/2.0.2</link>
+            <sparkle:fullReleaseNotesLink>https://github.com/PlayCover/PlayCover/releases/tag/2.0.2</sparkle:fullReleaseNotesLink>
+            <sparkle:version>193</sparkle:version>
+            <sparkle:shortVersionString>2.0.2</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>12.0</sparkle:minimumSystemVersion>
+            <enclosure url="https://github.com/PlayCover/PlayCover/releases/download/2.0.2/PlayCover_2.0.2.dmg" length="5118259" type="application/octet-stream" sparkle:edSignature="knR82ClKPvXtNYI49+RC/qU4w1o5qjSe6NF0ztvfxQwpjjSCLDyRuPyANxpfUzfy/Gca2qCFBRNlK2DwwaLvCw==" />
+        </item>
+        <item>
+            <title>2.0.1</title>
+            <pubDate>Tue, 20 Dec 2022 08:00:00 +0900</pubDate>
+            <link>https://github.com/PlayCover/PlayCover/releases/tag/2.0.1</link>
+            <sparkle:fullReleaseNotesLink>https://github.com/PlayCover/PlayCover/releases/tag/2.0.1</sparkle:fullReleaseNotesLink>
+            <sparkle:version>185</sparkle:version>
+            <sparkle:shortVersionString>2.0.1</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>12.0</sparkle:minimumSystemVersion>
+            <enclosure url="https://github.com/PlayCover/PlayCover/releases/download/2.0.1/PlayCover_2.0.1.dmg" length="5107408" type="application/octet-stream" sparkle:edSignature="51bX06gkprn0wi+m7z31crvgx6Oap+qsb6HvjoxSB/KqzfuPQvQDxJ5SxCSYZACjBEzsWYDzURXz2pZKHCSWCA==" />
+        </item>
+        <item>
+            <title>2.0.0</title>
+            <pubDate>Mon, 11 Dec 2022 13:50:00 +0900</pubDate>
+            <link>https://github.com/PlayCover/PlayCover/releases/tag/2.0.0</link>
+            <sparkle:fullReleaseNotesLink>https://github.com/PlayCover/PlayCover/releases/tag/2.0.0</sparkle:fullReleaseNotesLink>
+            <sparkle:version>174</sparkle:version>
+            <sparkle:shortVersionString>2.0.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>12.0</sparkle:minimumSystemVersion>
+            <enclosure url="https://github.com/PlayCover/PlayCover/releases/download/2.0.0/PlayCover_2.0.0.dmg" length="5075445" type="application/octet-stream" sparkle:edSignature="swusotrhBTNlEnHyyDPdvUvmzxU9vhK927c70KYzJnu9qhMIYgi7tuSjdGdfTKQoIzP8/gnOzVSBqFCslOZ4Bg==" />
+        </item>
+        <item>
+            <title>1.1.0</title>
+            <pubDate>Thu, 18 Aug 2022 00:25:16 +0900</pubDate>
+            <link>https://github.com/PlayCover/PlayCover/releases/tag/1.1.0</link>
+            <sparkle:fullReleaseNotesLink>https://github.com/PlayCover/PlayCover/releases/tag/1.1.0</sparkle:fullReleaseNotesLink>
+            <sparkle:version>17</sparkle:version>
+            <sparkle:shortVersionString>1.1.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>12.0</sparkle:minimumSystemVersion>
+            <enclosure url="https://github.com/PlayCover/PlayCover/releases/download/1.1.0/PlayCover_1.1.0.dmg" length="5346119" type="application/octet-stream" sparkle:edSignature="mPrx/xrT9SON2OOojJINwUNtz+p1PTU3W2x3bHLmEaiWmoan8Jycfeco+fxMsqwPGtKKKmIpS8i6gp6MvcTuAw==" />
+        </item>
+        <item>
+            <title>1.0.7</title>
+            <pubDate>Tue, 16 Aug 2022 19:35:06 +0900</pubDate>
+            <link>https://github.com/PlayCover/PlayCover/releases/tag/1.0.7</link>
+            <sparkle:fullReleaseNotesLink>https://github.com/PlayCover/PlayCover/releases/tag/1.0.7</sparkle:fullReleaseNotesLink>
+            <sparkle:version>1</sparkle:version>
+            <sparkle:shortVersionString>1.0.7</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>12.0</sparkle:minimumSystemVersion>
+            <enclosure url="https://github.com/PlayCover/PlayCover/releases/download/1.0.7/PlayCover_1.0.7.dmg" length="4342923" type="application/octet-stream" />
+        </item>
+    </channel>
+</rss>

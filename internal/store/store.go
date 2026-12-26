@@ -171,6 +171,21 @@ ON CONFLICT(bundle_id) DO UPDATE SET
 	return nil
 }
 
+// SaveCheck records the outcome of a check for one app: latestVersion,
+// latestURL and latestNotes describe the update found (all empty when the
+// app is up to date), src is its source, and at is when it was checked.
+func (s *Store) SaveCheck(bundleID, latestVersion, latestURL, latestNotes string, src model.SourceKind, at time.Time) error {
+	_, err := s.db.Exec(`
+UPDATE apps
+SET latest_version = ?, latest_url = ?, latest_notes = ?, source = ?, last_checked_at = ?
+WHERE bundle_id = ?`,
+		latestVersion, latestURL, latestNotes, string(src), at.Unix(), bundleID)
+	if err != nil {
+		return fmt.Errorf("store: save check %s: %w", bundleID, err)
+	}
+	return nil
+}
+
 // Apps returns every app in the database, sorted by name.
 func (s *Store) Apps() ([]model.InstalledApp, error) {
 	rows, err := s.db.Query(`

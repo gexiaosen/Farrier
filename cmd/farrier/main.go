@@ -18,6 +18,7 @@ import (
 	"github.com/gexiaosen/farrier/internal/config"
 	"github.com/gexiaosen/farrier/internal/model"
 	"github.com/gexiaosen/farrier/internal/scan"
+	"github.com/gexiaosen/farrier/internal/source"
 	"github.com/gexiaosen/farrier/internal/store"
 )
 
@@ -32,6 +33,7 @@ func main() {
 }
 
 func newRoot() *cobra.Command {
+	source.UserAgent = "Farrier/" + version + " (+https://github.com/gexiaosen/Farrier)"
 	var jsonOut bool
 	root := &cobra.Command{
 		Use:   "farrier",
@@ -44,7 +46,7 @@ download's signature and swaps it in.`,
 		SilenceErrors: true,
 	}
 	root.PersistentFlags().BoolVar(&jsonOut, "json", false, "print JSON instead of a table")
-	root.AddCommand(newList(&jsonOut))
+	root.AddCommand(newList(&jsonOut), newCheck(&jsonOut))
 	return root
 }
 

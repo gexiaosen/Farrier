@@ -36,7 +36,8 @@ type InstalledApp struct {
 // source, before any verification or download.
 type UpdateCandidate struct {
 	App          InstalledApp `json:"app"`
-	Version      string       `json:"version"`
+	Version      string       `json:"version"`                 // build version, compared against the installed build
+	ShortVersion string       `json:"short_version,omitempty"` // marketing version shown to people
 	DownloadURL  string       `json:"download_url"`
 	Size         int64        `json:"size,omitempty"`
 	SHA256       string       `json:"sha256,omitempty"`

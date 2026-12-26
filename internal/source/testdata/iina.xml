@@ -1,0 +1,209 @@
+<?xml version="1.0" standalone="yes"?><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
+    <channel>
+        <title>IINA</title>
+        <item>
+            <title>1.5.2</title>
+            <pubDate>Thu, 26 Nov 2026 22:29:09 -0500</pubDate>
+            <sparkle:version>184</sparkle:version>
+            <sparkle:shortVersionString>1.5.2</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>12</sparkle:minimumSystemVersion>
+            <enclosure url="https://dl-portal.iina.io/IINA.v1.5.2.dmg" length="112444318" type="application/octet-stream" sparkle:edSignature="YvN/vxQqiuou4ez/z4B3iIMOpVyHeteFn3CJ1iLc0fLJTtT6VOeYjYIwvI1N6SDVRj460ZBBH4sPGYAuHdbKBQ==" sparkle:dsaSignature="MCwCFAxL+v2/VT4p+O85eBFFH+LYua/SAhQ7gWVh173wyKI/tmGzR1612vIcRQ==" />
+            <sparkle:deltas>
+                <enclosure url="https://dl-portal.iina.io/IINA184-183.delta" sparkle:deltaFrom="183" length="35398714" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="977808" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="BRpWe9C+mrG/8fsQSQt7nbeBAdtzuuYshLE66IKfX/QqZoTOyAUhSieAqWpW0F9H3GWZfevzKBWB1ywvG4ytDg==" sparkle:dsaSignature="MC0CFD+LaxWsTms5oJ8jNZKOxmhznMaVAhUAlAnJmimt5tXhFlagHYDmyNlRkis=" />
+                <enclosure url="https://dl-portal.iina.io/IINA184-180.delta" sparkle:deltaFrom="180" length="35441874" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="977808" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="Q2qDZ+n2tPHC3v9seHrX7LrPn0bLXJ6PNQ4S7VCnMe6SumF2yQkw3lopMr1tQggAY0Ax/5TaTnwUr6K/fOZxAA==" sparkle:dsaSignature="MCwCFGyR6Vwj2FSxhDWZwGLG8lM8dj4/AhQ/A5KB7ok1pQB9WxQXsIcP0ViV+w==" />
+                <enclosure url="https://dl-portal.iina.io/IINA184-172.delta" sparkle:deltaFrom="172" length="33607434" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="977808" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="qiUwUfJhBXD2dd+buY+xIUH5YMS5WHVLWLM2rgB48GI8IQQIkfqWUPwjd7E/akskXGWBPY7WWCviYK7kuxTkAA==" sparkle:dsaSignature="MCwCFHLPCRgy9Udy++P1vRBNsfkynqDQAhQ05jD3sIPubP38BCGuhKCUjeqReQ==" />
+                <enclosure url="https://dl-portal.iina.io/IINA184-170.delta" sparkle:deltaFrom="170" length="38904950" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="977808" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="WHwKll9EEISvNmOAU9dqma1HMkBhn7+vW5cDr0UA6NHC2MoZ5PjjB66lA5bKVko5oJ8DNQuSh35MAIPZ95VDBA==" sparkle:dsaSignature="MCwCFGITQZnLY3vTt4mJuxdg7qQJq/iWAhQvOb4T0RnhNGAL6K/8l+gYgrVgBA==" />
+                <enclosure url="https://dl-portal.iina.io/IINA184-168.delta" sparkle:deltaFrom="168" length="70350742" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="977808" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="j/AsVDHV67yYgqtE/3QzHPO5rLuPFpe//E/iMjG8F2y5hS13Z3jHUOMSZSFXdWO7vIdnxZLiXLQcJ5C7PKZxCg==" sparkle:dsaSignature="MC4CFQDkUc+q/Y3+edqR/lcWZld5kjG7ygIVAJ4A1turlPyVE2sXYf0IDWTsSC0B" />
+            </sparkle:deltas>
+        <sparkle:releaseNotesLink xml:lang="en">https://www.iina.io/release-note/1.5.2.html</sparkle:releaseNotesLink></item>
+        <item>
+            <title>1.5.1</title>
+            <pubDate>Mon, 02 Nov 2026 19:47:07 -0500</pubDate>
+            <sparkle:version>183</sparkle:version>
+            <sparkle:shortVersionString>1.5.1</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>11</sparkle:minimumSystemVersion>
+            <enclosure url="https://dl-portal.iina.io/IINA.v1.5.1.dmg" length="113092405" type="application/octet-stream" sparkle:edSignature="SxE/XRDy+Pf087TenT8yZBK1qf1Oj5YuKSfzdD3k6YVoP/Zeb92TQw1OWDqhfcuG6PJszY3juZizwO6tDMqZCQ==" sparkle:dsaSignature="MC0CFQDGcrddeCNwT8QjWiXkQsIrJokg6wIUOEwOpEZ3VyQ3lRhpnz3suMP/jCo=" />
+            <sparkle:deltas>
+                <enclosure url="https://dl-portal.iina.io/IINA183-180.delta" sparkle:deltaFrom="180" length="1305886" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="977808" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="bZIt6nj/BPYmHe8B98T5aUDNHk8rnr4CzuXq5qXLa8cYnOa22JIq7xtEnUjnNlRNMeNvkN9MssmJ7/+nHi8jAw==" sparkle:dsaSignature="MC0CFQCjcwiboSiALi59upSvGDvtbix7OwIUSHYnE9C4Nmx6PouZCzU9OpMoBow=" />
+                <enclosure url="https://dl-portal.iina.io/IINA183-172.delta" sparkle:deltaFrom="172" length="6334650" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="977808" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="E+dArZjlQaT+EQSHKW39OmPzk9QiW4xds7xO5ZaMHvPb6xULQXrXhx4TQdw+QzL+qD9ujCtm/caPIWpxFgsxAw==" sparkle:dsaSignature="MCwCFC5SXIYs0p6kx5hhlrgH8du4qYncAhQue3lckU5fxxpfMiJip+oysdlMPA==" />
+                <enclosure url="https://dl-portal.iina.io/IINA183-170.delta" sparkle:deltaFrom="170" length="8005466" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="977808" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="7h4kMYYOExpdpR/b8lFb2R7l7NjklkgoHNass5tSpIKtDYxrBsn3Q1+xWb1zabXTg2fSQmBIlMhiFF1mp0zqDA==" sparkle:dsaSignature="MC4CFQDRHi1p7+vralp3uwANxcBJf6DV5AIVALz+H6XOAan2d4jDXpokqdZNCKO+" />
+                <enclosure url="https://dl-portal.iina.io/IINA183-168.delta" sparkle:deltaFrom="168" length="68408202" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="977808" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="gl2KV9wBv99gjsZyayYT6y23/j4f92Z8v/xKtV4ZVz86F2RrpcBuYGjz0vepaOI9NxF3kEN2KIHj1vmaUQC4Cg==" sparkle:dsaSignature="MC4CFQCrFb0pMhPVRSDTirKjlTVaUE1aZgIVAOyI/Zz2T438BhYUhsD6svmG+ccT" />
+                <enclosure url="https://dl-portal.iina.io/IINA183-167.delta" sparkle:deltaFrom="167" length="68420242" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="977808" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="YmKC+OgljnYy83WRGskMKo/l5FRSo/RKkEzQiX2hIh1rQdbbNbZP/bjW8IcNGNoWxT/6JpupTm8/U+lNkuZCCg==" sparkle:dsaSignature="MC0CFF2/LlnBnawGfNtSG+xNFMozIB3mAhUAz+k/ZcixI9X23OcVmPCdcL1wB4Y=" />
+            </sparkle:deltas>
+        <sparkle:releaseNotesLink xml:lang="en">https://www.iina.io/release-note/1.5.1.html</sparkle:releaseNotesLink></item>
+        <item>
+            <title>1.5.1</title>
+            <pubDate>Mon, 19 Oct 2026 15:53:06 -0400</pubDate>
+            <sparkle:version>182</sparkle:version>
+            <sparkle:shortVersionString>1.5.1</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>11</sparkle:minimumSystemVersion>
+            <enclosure url="https://dl-portal.iina.io/IINA.v1.5.1.dmg" length="113092310" type="application/octet-stream" sparkle:edSignature="BHTUu599CuzSyOKnp9wGriBvR4xMQqrMIs5P0EYq4v08fsb1ROF+PD+NLCL9OsqOPvdYturmqDHZnyL79NxrAQ==" sparkle:dsaSignature="MC0CFQCJ/oW2SCjX5ZkD4E2eLXE/ViBAVwIUeIV5T6a5REBfErdAKKnx6XLy0/k=" />
+            <sparkle:deltas>
+                <enclosure url="https://dl-portal.iina.io/IINA182-180.delta" sparkle:deltaFrom="180" length="1198542" type="application/octet-stream" sparkle:edSignature="q6bCxTUDAyf38ZRx83kUh4t06QdmmHgPgMiZ1q2AR1cIqp6BVXz/ictA/uKzgRjLq49g/PbK7QtqgD6EgTkuBw==" sparkle:dsaSignature="MC0CFQDjXMe8+3QTXLyQ8J9GRkQ5ZoQWggIUcc/rbiS5adT8Vsvlgg1aebqn6tk=" />
+                <enclosure url="https://dl-portal.iina.io/IINA182-172.delta" sparkle:deltaFrom="172" length="6312662" type="application/octet-stream" sparkle:edSignature="cElEC2FsHr/i0Lz9Z3u8jKzDzYleDtvhRsND+uWMLDYigFWsM7qWkvWGH1F0WDavnB6RtsOyq+9R3QIULoBaBg==" sparkle:dsaSignature="MCwCFGVMhwsuukOY7gBXAFalYLm6D4zPAhQpnAo2eEixEPaE11j1kWBNYyMaWA==" />
+                <enclosure url="https://dl-portal.iina.io/IINA182-170.delta" sparkle:deltaFrom="170" length="7956190" type="application/octet-stream" sparkle:edSignature="+US8dqYNjihno5r7U8UjK7zCaTi7P6mzXC1vH/gRiNLPtJ19UNFFeEizva8htHzEf/tBCBkuUvhBzKp9CU5vAQ==" sparkle:dsaSignature="MC0CFQDOrqzmd6mNp8Fm3KgdRT5xRMEivQIUN0dxrcRYZaarMYhDUfJzT5pjtYg=" />
+                <enclosure url="https://dl-portal.iina.io/IINA182-168.delta" sparkle:deltaFrom="168" length="68383918" type="application/octet-stream" sparkle:edSignature="BfeVLz0U3PLa8VyI43bogMeFEQfY68ekdXR8Z4BYkPm43UvijzxidZoM25yHekqDZ0tdWIjevWqdmKBf+VHNDg==" sparkle:dsaSignature="MC4CFQC5CCI53PXjMrUVtnrMNW1ZE0HKxQIVAIYY08BNFrIsIsmsu4Q398dSHDXv" />
+                <enclosure url="https://dl-portal.iina.io/IINA182-167.delta" sparkle:deltaFrom="167" length="68398386" type="application/octet-stream" sparkle:edSignature="PrkHOHapS1MJszE7Bknk/YBGr/Audqzf0q/1Y7Z6IrnQDigAqb/ikwBfGJHy8XotQUzP7d3C45edb7kAH8jdAg==" sparkle:dsaSignature="MC0CFQCZgvdGBTTQe34oItDdIyN5hipYigIUOXIzpMU6PQE9JFcyaDBwsBs8nR8=" />
+            </sparkle:deltas>
+            <sparkle:releaseNotesLink xml:lang="en">https://www.iina.io/release-note/1.5.1.html</sparkle:releaseNotesLink>
+        </item>
+        <item>
+            <title>1.5.0</title>
+            <pubDate>Fri, 02 Oct 2026 16:48:15 -0400</pubDate>
+            <sparkle:version>180</sparkle:version>
+            <sparkle:shortVersionString>1.5.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>11</sparkle:minimumSystemVersion>
+            <enclosure url="https://dl-portal.iina.io/IINA.v1.5.0.dmg" length="113048935" type="application/octet-stream" sparkle:edSignature="cVCM1OeWOUukegKr6SKV3q1MgkWclwiunhdniXHYlCSWJ/a7WvZzm3qtZHOdlA5X+CCrYm66KvrUUHFBuVTmBw==" sparkle:dsaSignature="MC0CFD6TieleSfUr+1iTdKoFMW7BHDRSAhUAgnwLDSOBos8F5iXAhFpPxrudL5s=" />
+            <sparkle:deltas>
+                <enclosure url="https://dl-portal.iina.io/IINA180-172.delta" sparkle:deltaFrom="172" length="6264954" type="application/octet-stream" sparkle:edSignature="2aiWa1CLVT9+LqTcmBb0oislXxbZPIkqk5Oj/JGOqeez6fo9ctNazGQ/O0UI2Nmz1Q65dVq8qBohXn3M6s5GCw==" sparkle:dsaSignature="MC0CFQCsGXK55a8w/J6Y5EsKr0DrDhLEaAIUbxoPWjQzi9Raz/P1pVKOwu4mUqI=" />
+                <enclosure url="https://dl-portal.iina.io/IINA180-170.delta" sparkle:deltaFrom="170" length="7839894" type="application/octet-stream" sparkle:edSignature="kSTefZPrgCT7zHjhEA2qywvjPORI8cp/hKAEQyVtz9L2oTTh2o4aqSMu25JMcp/ueYEgSabhRIw54CrfEaAdCA==" sparkle:dsaSignature="MC4CFQCIKbPlbQJAGDxRs2Fi5peciGDFjAIVAL8CQLiGnXgI3+Ej0BLORoQqs4g0" />
+                <enclosure url="https://dl-portal.iina.io/IINA180-168.delta" sparkle:deltaFrom="168" length="68369402" type="application/octet-stream" sparkle:edSignature="iftHsgHe/hjzCflpuOsBHXZktdvhCawTLr/W57mcydFDBhKz6nSiaK75NovlN8v6AykfqdDRAyxgxwtoVWDDCg==" sparkle:dsaSignature="MC0CFQCqb54uzLGyu8PaSJqvgMf3MYZLCAIUcydwl2YNvrcrEB/gmw15UbCm/dk=" />
+                <enclosure url="https://dl-portal.iina.io/IINA180-167.delta" sparkle:deltaFrom="167" length="68401586" type="application/octet-stream" sparkle:edSignature="w1dsxzHgo1eLCAsTyiBEbhRvZBvbxMHkxkuv+gvkW3n+vPi2eZXGfzvNhSC3JVqpDM7jGbdaC1K7j+/hYw7vDA==" sparkle:dsaSignature="MC4CFQDjGd+b3ABK4Xg3d2QW+PX/KeVUGgIVAIHkbiZGIeStJtpaLZh98pmgioC1" />
+                <enclosure url="https://dl-portal.iina.io/IINA180-164.delta" sparkle:deltaFrom="164" length="68427290" type="application/octet-stream" sparkle:edSignature="Jehu+VVgSc2AkTIhyy1Qd4ADn3oRCS5DvpuqtyXHiWEZHzz+ZTR4T41FAQImfucqvZq9Fxj2bxy2SaUDhKQfDQ==" sparkle:dsaSignature="MC4CFQCqA2DRh8e6Z2Jjpjr9G90+1QvJZgIVALctT+JzVmW3FJWskg7NLLR0DcFC" />
+            </sparkle:deltas>
+        <sparkle:releaseNotesLink xml:lang="en">https://www.iina.io/release-note/1.5.0.html</sparkle:releaseNotesLink></item>
+        <item>
+            <title>1.4.4</title>
+            <pubDate>Thu, 18 Jun 2026 23:14:53 -0400</pubDate>
+            <sparkle:version>168</sparkle:version>
+            <sparkle:shortVersionString>1.4.4</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>10.15</sparkle:minimumSystemVersion>
+            <enclosure url="https://dl-portal.iina.io/IINA.v1.4.4.dmg" length="109301417" type="application/octet-stream" sparkle:edSignature="AFVO5bM3lJ6V6sTNUPooZAGqOT6qTu/Bfd/LuEHeI65b4kS7HDaoWmzHy9IYLOa9slL3kn904QpKkgl4InAdAw==" sparkle:dsaSignature="MC0CFQDeAVaz6A24jaIn4xNmZTGRvkbd9gIUV4UAMuMPfceKNnUPLULso5ri4KE=" />
+            <sparkle:deltas>
+                <enclosure url="https://dl-portal.iina.io/IINA168-167.delta" sparkle:deltaFrom="167" length="628198" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="977808" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="EYakL8hZN9v6EGONxBT8TbVcnzi03aV5CZLSg2Cyp1oJiZ1JqpjZLd/e+S+Vczoqt/f1SqUFpjLz4Hw7aOjuBw==" sparkle:dsaSignature="MC4CFQCkeMmw3uCPYLAYzCf5KFVV19OsaAIVAPG+yYYr+SK/gSijDVSh5So12p5N" />
+                <enclosure url="https://dl-portal.iina.io/IINA168-164.delta" sparkle:deltaFrom="164" length="914314" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="977808" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="uqTZpBbPT8o5c3gWcUh4ubpGUGAvDdRR86PBJvCZ8/L8JXvddyj997BqG28hNZhrunlrekQlUYdK6OR/OotOBw==" sparkle:dsaSignature="MC0CFQCcbASdXrxrXC+KkuDqT4ETCX/MYwIUfhSQ9kd9dFDmz89he4M/Z5P2bkk=" />
+                <enclosure url="https://dl-portal.iina.io/IINA168-163.delta" sparkle:deltaFrom="163" length="31170826" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="862496" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,en" sparkle:edSignature="mT42IthzFHERWhGmq4Jt34P35x0VRzJeUSli8+f7z5kZKVhadku4dBId2S5uQR2R5QX9/Z1gDp++B5uIPDZTDw==" sparkle:dsaSignature="MCwCFFScUGNxpuKSDelGnZMTZxIh6lP0AhQ92L/n75Wx+JMJarAnpBoeDI/ODA==" />
+                <enclosure url="https://dl-portal.iina.io/IINA168-160.delta" sparkle:deltaFrom="160" length="39891406" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="862496" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,en" sparkle:edSignature="4KSHRBUHn67z9fzvhRjhkD/jx+99GhN9DhZ7aXmTMjxkoOr4q4kvmZae1DOtOmXdj/k+g88kAwXjioRTcb1eAg==" sparkle:dsaSignature="MC0CFFTGIRMUHkRIuaHtCFeEPbkW3gBxAhUAj1T51BpMZEWwfIHfpmZ1NsR3PlA=" />
+                <enclosure url="https://dl-portal.iina.io/IINA168-158.delta" sparkle:deltaFrom="158" length="40135482" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="864832" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,en" sparkle:edSignature="BB8MxKTrcN1zPz211xFCvgs+rLmB/jkSgR7i+ISI6koY3R16hN/qaEvIat3W8JzyBmKeMUpeh2gLcLOzBkW1Cg==" sparkle:dsaSignature="MC4CFQCNIaTaoa5poKgnWlxKW7TjwaNVWQIVANCmHwEe9Jlu/gu8LNRBWl/KYqhs" />
+            </sparkle:deltas>
+        <sparkle:releaseNotesLink xml:lang="en">https://www.iina.io/release-note/1.4.4.html</sparkle:releaseNotesLink></item>
+        <item>
+            <title>1.4.3</title>
+            <pubDate>Wed, 20 May 2026 15:01:24 +0800</pubDate>
+            <sparkle:version>167</sparkle:version>
+            <sparkle:shortVersionString>1.4.3</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>10.15</sparkle:minimumSystemVersion>
+            <enclosure url="https://dl-portal.iina.io/IINA.v1.4.3.dmg" length="109289371" type="application/octet-stream" sparkle:edSignature="h0DasXE1X8MTltfmkrzHENAN9/qzvQBWhL+eVzlsf8niV7Y9XxNQDZh+lGLsD2I/ixACdzmNlwdD26EKPur4Dw==" sparkle:dsaSignature="MC4CFQCFs0cFkBK3g/gLiEJc1+RmViaA4wIVAKsW3RoPYjURG+4v9PH/cQG1jefT" />
+            <sparkle:deltas>
+                <enclosure url="https://dl-portal.iina.io/IINA167-164.delta" sparkle:deltaFrom="164" length="872758" type="application/octet-stream" sparkle:edSignature="11Mw82hCis9X7IbHNAAp3feDH9/wmEzPCNo2qqHYSmqatT1iPLjbW02eIPUVctu3RL1g/qWE2mKJqWnt3n5dCw==" sparkle:dsaSignature="MC0CFGNCvGXPNMS9AzZRFnZapvENAjSuAhUAvD62kDzdBRCWBqWtWA0CHoSI2yU=" />
+                <enclosure url="https://dl-portal.iina.io/IINA167-163.delta" sparkle:deltaFrom="163" length="31126558" type="application/octet-stream" sparkle:edSignature="MJKwe0Zfe9pQxJyNxuqAu/Dt5jq4gGpMPwykXl//6pn3FkX/cxi9voVbKS/H7bLBnh+micrBbtxrL0+AwEMCCg==" sparkle:dsaSignature="MC0CFQDjxpF9fuChWocWv4hxG2G84HvsqQIUHYBikhi1mqPZChKGoZkGk8g+J4U=" />
+                <enclosure url="https://dl-portal.iina.io/IINA167-160.delta" sparkle:deltaFrom="160" length="39900482" type="application/octet-stream" sparkle:edSignature="Q6wHK7EPt78dg9bi86QAgM6Hke9QmZKR+FalfLtmy8eYWaFJQoHF4ACjoCl/nGu5nw2H6vEK+OgWgRSnJeKpBg==" sparkle:dsaSignature="MC4CFQDL8MW3KJB5yMV0I+Wm5SBqiZUyVAIVAL7jtXgCz5wosal+H4vDb34/rbx3" />
+                <enclosure url="https://dl-portal.iina.io/IINA167-158.delta" sparkle:deltaFrom="158" length="40145250" type="application/octet-stream" sparkle:edSignature="J0kjAwJvaV6+YJ23IgZ4nAyxZ/6nFZjGxg7Us+cRWxAuNFjihWjSDlvQND737TCUEcMxdcfei/fHMuYzesjAAw==" sparkle:dsaSignature="MC4CFQCr7U6A+cHxqpEZXhOpCnPYxbZEWQIVAMEyZsXl1iIJFTIAcIPh9dP85IoC" />
+                <enclosure url="https://dl-portal.iina.io/IINA167-152.delta" sparkle:deltaFrom="152" length="47770346" type="application/octet-stream" sparkle:edSignature="RgjgcbE0jC8Ub8TTfa9kg/KOmpBXIE4/DQCjPjfhq6RqAHrqDbksMYI0CLqlvIwwjWfxjkBgweb4rouTS1YQCw==" sparkle:dsaSignature="MCwCFD0AFbrFtNNUDxD4b0lYz5IPChv0AhRYrgBd6QXR4hVh+Rdso14WbhR0Hw==" />
+            </sparkle:deltas>
+        <sparkle:releaseNotesLink xml:lang="en">https://www.iina.io/release-note/1.4.3.html</sparkle:releaseNotesLink></item>
+        <item>
+            <title>1.4.2</title>
+            <pubDate>Wed, 15 Apr 2026 23:26:51 -0400</pubDate>
+            <sparkle:version>164</sparkle:version>
+            <sparkle:shortVersionString>1.4.2</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>10.15</sparkle:minimumSystemVersion>
+            <enclosure url="https://dl-portal.iina.io/IINA.v1.4.2-build164.dmg" length="109264639" type="application/octet-stream" sparkle:edSignature="1Ec4J6e6KVSk96WoVdZWOCccRydP61sXsglQVbo2QQInnL+aR5oA8XH+B2PtgTtY/XbXy6rc3j9gB9nGafgVBQ==" sparkle:dsaSignature="MC0CFDMH90fFXcE25OJypsLafhSqwSrxAhUAwh66RvJJXAIX5nTmKfGpevORwJg=" />
+            <sparkle:deltas>
+                <enclosure url="https://dl-portal.iina.io/IINA164-163.delta" sparkle:deltaFrom="163" length="30408926" type="application/octet-stream" sparkle:edSignature="umZ6scZ2WGR3Vr5pY64DPB7zZ+4IuOAS2ngLT8KOrUbNExlShaudqgoKslFnj/aQ6DkZmqW9YcOaOfNe2FoFCw==" sparkle:dsaSignature="MC0CFBLWRA3/TXG1dBBguVRwfhv+sJLIAhUA4E4YtHSHhdLJ4rlCSa/VTITJK24=" />
+                <enclosure url="https://dl-portal.iina.io/IINA164-160.delta" sparkle:deltaFrom="160" length="39863542" type="application/octet-stream" sparkle:edSignature="Jn2EEO6ENIBfFWgGBuMz/nL/NpDngvskyIlgneCztfcK43TukTAMI4HY86FB0RkUC87z5PweZrnXWRy54tBDDA==" sparkle:dsaSignature="MC4CFQCc1Td9J2ZvS5iYaPt/1vm9IKMFIgIVAPLFWep6z5Erhdjstf10SKM0+poY" />
+                <enclosure url="https://dl-portal.iina.io/IINA164-158.delta" sparkle:deltaFrom="158" length="40107590" type="application/octet-stream" sparkle:edSignature="Ru6530X+rKf+XjZx32t20fTN2D8XXmAmgbYt8n/0XLV8KM/WzMC5NGvFFFQDvcz1oZM/9h5jOjJ4svPgsLLaCQ==" sparkle:dsaSignature="MCwCFEy2TJpjDsQIJ967vLusZFlo2p+AAhQfBCmFL3wbJay/0/zWgzdQngPOXA==" />
+                <enclosure url="https://dl-portal.iina.io/IINA164-152.delta" sparkle:deltaFrom="152" length="47743078" type="application/octet-stream" sparkle:edSignature="ZvbUOpdO+h6AG7OpNIp8+c7XrWuY7SlEMe9mdzbtCtSQQNoVNfYVVQN+ObGChlceJNkQBMNeNd1bWjDiW9dhBQ==" sparkle:dsaSignature="MC0CFQCBEqcKmjsy6IJ9Sfl7S7A8iiK+wgIUE1CTHttCiuZWHxN85hxweaRE3CA=" />
+                <enclosure url="https://dl-portal.iina.io/IINA164-141.delta" sparkle:deltaFrom="141" length="74051502" type="application/octet-stream" sparkle:edSignature="ZoBc86R+iEZm/wV/s3j/gct3ehGDL5uYmnkeegGUFTaEZrVTAlAuwhwh7f3203q+F+IoXYaW/rrSoKWmxr92BA==" sparkle:dsaSignature="MC4CFQDEgcibKF9oSwoWASROjB6/Rx2hpwIVALCwSXZbud+O8LSzEPS4BHPQpd6B" />
+            </sparkle:deltas>
+        <sparkle:releaseNotesLink xml:lang="en">https://www.iina.io/release-note/1.4.2-build164.html</sparkle:releaseNotesLink></item>
+        <item>
+            <title>1.3.5</title>
+            <pubDate>Thu, 30 May 2024 21:40:05 -0400</pubDate>
+            <sparkle:version>141</sparkle:version>
+            <sparkle:shortVersionString>1.3.5</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>10.13</sparkle:minimumSystemVersion>
+            <enclosure url="https://dl-portal.iina.io/IINA.v1.3.5.dmg" length="84692284" type="application/octet-stream" sparkle:edSignature="rZiiEqX9GHBdOMNKiShAdokb+t/+6FGBq3WPLY4JpxF0BEUmB2aFmOXhjNRK58/Gqsm8ojGpb0CyLHu7MB95AA==" sparkle:dsaSignature="MCwCFHR4SXkUipGEillqN3NKrL5FJ1hXAhRt+ZW9ARFUnyohx66fkx9iF1rC1w==" />
+            <sparkle:deltas>
+                <enclosure url="https://dl-portal.iina.io/IINA141-140.delta" sparkle:deltaFrom="140" length="2449562" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="864752" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,en" sparkle:edSignature="voaMuZnLnJRkwjfQ2DYbsdHhr0E3yscMp6oV7Jw15H7id6XA6+FGLwov/CU3AxTjlQm8qEORJiNQ3xfUQn1WCA==" sparkle:dsaSignature="MC0CFQCdi65CEpnuds+MiFMNGAR1TGTWBwIULQXC6YVn46nLkpat965JQP81ckQ=" />
+                <enclosure url="https://dl-portal.iina.io/IINA141-138.delta" sparkle:deltaFrom="138" length="3410698" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="864752" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,en" sparkle:edSignature="yzwUEPg+ckmVeLuupdO/VecZV30M0aPmFsj9IxtFcM8InQo3y5IQVErBwwVqEK6cC25EZ+DQm2+cgL7obQzdDw==" sparkle:dsaSignature="MC4CFQDoTQ64z9kKkO9KRbjXpRbEjbfpxQIVAOKu1wDkTvbdSv70e7OgeuGigBH1" />
+                <enclosure url="https://dl-portal.iina.io/IINA141-135.delta" sparkle:deltaFrom="135" length="3437986" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="864752" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,en" sparkle:edSignature="VxwyZqW2HmoX3zu9yUkTbVsd41psgxrxAZPwZ3JRQ5ZiHtqN2weuD2xm7O6OSAAAg2T5oFjRrk0FJ5YtEoX6BA==" sparkle:dsaSignature="MC0CFF0B+xVrATN0dWpWgl5VdGH1ng46AhUAhRetvtPcUvnP8W3+y8fU5p+LJuY=" />
+                <enclosure url="https://dl-portal.iina.io/IINA141-134.delta" sparkle:deltaFrom="134" length="3919558" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="864752" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,en" sparkle:edSignature="wn2G7IRyq1MCMzwtYHWOFPr4n7khUW21Rz8sE72ECS4ZQbgHsYz296Qew6cyV2elWJV78bvNLHCK7ru4tnKBAw==" sparkle:dsaSignature="MC0CFQC/lNkjVWW1ZX64S+vK75+BvYuYuwIUKayJG/zymtC+VDYC6+KIhY2RwbM=" />
+                <enclosure url="https://dl-portal.iina.io/IINA141-133.delta" sparkle:deltaFrom="133" length="72614166" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="1119968" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,en,uk" sparkle:edSignature="6jjyhPme13VHGGzbiYmd0wf5sXyu9rxiPuN8bVNDID5WAGE5HYsRY8MaJ9VSb/S8ZvZqhggj9zmrsokUPRQXCQ==" sparkle:dsaSignature="MCwCFG3umLHt7piM7njPz5GaDycDct8IAhQBAm0E0wrvOqdrr3ih7jeYfiSfSw==" />
+            </sparkle:deltas>
+        <sparkle:releaseNotesLink xml:lang="en">https://www.iina.io/release-note/1.3.5.html</sparkle:releaseNotesLink></item>
+        <item>
+            <title>1.3.4</title>
+            <pubDate>Sun, 31 Dec 2023 09:31:35 -0500</pubDate>
+            <sparkle:version>140</sparkle:version>
+            <sparkle:shortVersionString>1.3.4</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>10.13</sparkle:minimumSystemVersion>
+            <enclosure url="https://dl-portal.iina.io/IINA.v1.3.4.dmg" length="84696301" type="application/octet-stream" sparkle:edSignature="AZHXP9dvOy8081hag2275tX6tOQzqNjxDrNfrAyL2eh8SoWzN6O/yRFBd3lF3cayVUx2LUkQpUZ6toME3KrIDg==" sparkle:dsaSignature="MC0CFQCRt9w6YHF0XPiBFoe0/doJ7XQQuAIUdm7ULqOKRztAMYOp7exaU7BUzr8=" />
+            <sparkle:deltas>
+                <enclosure url="https://dl-portal.iina.io/IINA140-138.delta" sparkle:deltaFrom="138" length="3150126" type="application/octet-stream" sparkle:edSignature="mW+ZEQyZXvZ+0pknJqIOkQkWVIjTQgXTW4Lh0stv9AuZNMdeq4Q9jrj6aff4PTDYQvQVoSlIvSqjvS2B73DIAQ==" sparkle:dsaSignature="MCwCFA7t8PdrH6Nn/e7odnrM7OFCrVF2AhRwUQDWutyS6Tw178Wk240ahKjCFA==" />
+                <enclosure url="https://dl-portal.iina.io/IINA140-135.delta" sparkle:deltaFrom="135" length="3210698" type="application/octet-stream" sparkle:edSignature="hiR1XjrScYVfwFbs9dYwZBUbElDQjcOJUA8fiI3DCCVUa45r+UAeE4pM9OmmxqKxOtBcNb3splzrb84X/oe2BQ==" sparkle:dsaSignature="MC0CFQDOcn9gynkfx2ZVZP1hoVtZx5XurAIUT8imdCY6ekjnLUesE+vUeDmfiZM=" />
+                <enclosure url="https://dl-portal.iina.io/IINA140-134.delta" sparkle:deltaFrom="134" length="3707070" type="application/octet-stream" sparkle:edSignature="3IGbS9GBJdQfcAd30o9nul4v/E4fLYGY7MHze9hiDLaxvSvdg4/L6cjZlRNkfQsKbW/Xqvh9fIFkvQ9C+WQjAA==" sparkle:dsaSignature="MC4CFQDoNFthTIokxVEl1yTw15LPY9ppcAIVAJfy34oS4nPpeAXx5tYPVsKK10Cj" />
+                <enclosure url="https://dl-portal.iina.io/IINA140-133.delta" sparkle:deltaFrom="133" length="72427160" type="application/octet-stream" sparkle:edSignature="XxPlTdmlRgsTl8ObwYZBIROCPEAaaRKz+Om9pVLs3x44BYznXQ6w1hAUBUZxxX+9TbW6WjdZGG+aIJ2k3lYJCA==" sparkle:dsaSignature="MC0CFDmimPRowiA5cr+ot5EwNzbGzI7RAhUAkoiYkpITrRq2/tV/LKRn+DotoXo=" />
+                <enclosure url="https://dl-portal.iina.io/IINA140-132.delta" sparkle:deltaFrom="132" length="73459347" type="application/octet-stream" sparkle:edSignature="BbXAgYEBzcCL3i0zLO03XTx8SuwZC0wyYH2TSVi5d2PjmuQbNsnwQGO7lc/XJk4uMNETioYJ7NKXrg2OfvQhBQ==" sparkle:dsaSignature="MCwCFBy0fiJ+TuEIu8OgpKEqZdDUvuVnAhQe7WotL6kJh3ewaoSwYIJYK4LI8w==" />
+            </sparkle:deltas>
+        <sparkle:releaseNotesLink xml:lang="en">https://www.iina.io/release-note/1.3.4.html</sparkle:releaseNotesLink></item>
+        <item>
+            <title>1.3.4</title>
+            <pubDate>Fri, 29 Dec 2023 22:03:03 -0500</pubDate>
+            <sparkle:version>139</sparkle:version>
+            <sparkle:shortVersionString>1.3.4</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>10.13</sparkle:minimumSystemVersion>
+            <enclosure url="https://dl-portal.iina.io/IINA.v1.3.4.dmg" length="84693861" type="application/octet-stream" sparkle:edSignature="ulzlmSrNbl2oOn+GKlYARmA73uJTfvMQefW2pYVE2z8n9i+Qdrs+q4w/0o9lhK9BarByoQczyyeIkf1M03c8DA==" sparkle:dsaSignature="MC0CFQDU9roe7yzCD9zmQtrYqNY48VWdoQIUT/2aVI0zknldG7Q0Yx8TBHICRmM=" />
+            <sparkle:deltas>
+                <enclosure url="https://dl-portal.iina.io/IINA139-138.delta" sparkle:deltaFrom="138" length="3165054" type="application/octet-stream" sparkle:edSignature="ZOcKru3VKG59SW6Yri7E4p7NEkrhJJKx7M3C/Z2nItcsoWDXi1QlqIjmGosBZPkkVgf+lQVxj0bD3WTE6uc4Bw==" sparkle:dsaSignature="MCwCFBy4Qa46/antlpI9UW1316QAz5Z0AhQGhdVLY6J2KfcjcUeKgeUY6W2uag==" />
+                <enclosure url="https://dl-portal.iina.io/IINA139-135.delta" sparkle:deltaFrom="135" length="3207246" type="application/octet-stream" sparkle:edSignature="H6kVGyG4tuTuvFNbgpC2midNSQPr+vabyuZIUkCzczRmoQtq+dZER8R75McQN6qi13rcY4kis9sLWvIRKlF2Dg==" sparkle:dsaSignature="MC0CFC1ZFLIZ8l6hAJdCxGbTB2a3TOlAAhUA5YQMfnGH8BqBrNHUX3pkbz9Nz5k=" />
+                <enclosure url="https://dl-portal.iina.io/IINA139-134.delta" sparkle:deltaFrom="134" length="3696042" type="application/octet-stream" sparkle:edSignature="JrI0/vuywrfgkXlZHvuNUQ6Z4YQ/IJlHVxwJG218pmiuU0LK+VtUW+hVU+zxA+p8U/kICKYbSn3tvbXAMNPBCw==" sparkle:dsaSignature="MCwCFCdkxGYOQ5chtxtE4pH8SSXnNbDqAhQadpqy0U0Lvs4Nq4M0whsA6RRNqA==" />
+                <enclosure url="https://dl-portal.iina.io/IINA139-133.delta" sparkle:deltaFrom="133" length="72434514" type="application/octet-stream" sparkle:edSignature="d6b6AS4IFX6T7rDc080C9dG1m5vZUphpHkJr/TxVHSsOHITPIrGzMjmYu3iGJuKu5RNfECB7ne5+//cP3xb2Cg==" sparkle:dsaSignature="MC0CFGUUu5zH8bKbH0zGs6Q+epyNaOXQAhUAmEd464WkEv2y1lmWVtLpRObLCAY=" />
+                <enclosure url="https://dl-portal.iina.io/IINA139-132.delta" sparkle:deltaFrom="132" length="73437722" type="application/octet-stream" sparkle:edSignature="3MnkKqYGH7gKBhOXQxAObJNhHQiUZsOYv0ZKx0VayABnvYPJrbSiUKxZV5AN8xkxWVmSxlg49WzlIy/5lNhOCQ==" sparkle:dsaSignature="MC4CFQDxzS9EfzcPRaz5V2fRvPucapzHlwIVAN5FZr/Ni4KvSKyIIzXgWSHVG+Fj" />
+            </sparkle:deltas>
+            <sparkle:releaseNotesLink xml:lang="en">https://www.iina.io/release-note/1.3.4.html</sparkle:releaseNotesLink>
+        </item>
+        <item>
+            <title>1.3.1</title>
+            <pubDate>Sat, 05 Nov 2022 22:54:11 -0400</pubDate>
+            <sparkle:version>133</sparkle:version>
+            <sparkle:shortVersionString>1.3.1</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>10.11</sparkle:minimumSystemVersion>
+            <enclosure url="https://dl-portal.iina.io/IINA.v1.3.1.dmg" length="78872842" type="application/octet-stream" sparkle:edSignature="qUOirHkJcIr67OnEBXLrYpTbk6K/Z7V9rlI8Sa50p3CYgwjLUTOMSjILumXbhoxPZU9GpCR3Gt2x6Fq5fZkOBw==" sparkle:dsaSignature="MC4CFQDlyt8oKEHUIct35iaKyyquICILhwIVANonpAdTuBZm4ui9Y0MRwR7MS9hT" />
+            <sparkle:deltas>
+                <enclosure url="https://dl-portal.iina.io/IINA133-132.delta" sparkle:deltaFrom="132" length="4565658" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="1119968" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,en,uk" sparkle:edSignature="u7UQA4M1S5hXvnGLi078ikt/UXe2mbvykq4E63vnVd5K/W42bTso00D11B9OFmH7MhPRCToIk4Tyy8mvb7xmCg==" sparkle:dsaSignature="MC0CFQCnNNibpdlUNZX7TKyRkRoLsm/C+AIUZewyYU6vmWnc7o86bA8En57FPLc=" />
+            </sparkle:deltas>
+        <sparkle:releaseNotesLink xml:lang="en">https://www.iina.io/release-note/1.3.1.html</sparkle:releaseNotesLink></item>
+        <item>
+            <title>1.3.0</title>
+            <pubDate>Thu, 02 Jun 2022 00:16:21 -0400</pubDate>
+            <sparkle:version>132</sparkle:version>
+            <sparkle:shortVersionString>1.3.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>10.11</sparkle:minimumSystemVersion>
+            <enclosure url="https://dl-portal.iina.io/IINA.v1.3.0.dmg" length="76967556" type="application/octet-stream" sparkle:edSignature="NvQug0B7L5J6IxUwVZnmn6CF8SJXHP7nVQ54zn77/Y+OkEZi7nOYr4sGlvlaTTQfVqJNRxd5CQUiE3w+b1SLAA==" sparkle:dsaSignature="MC0CFQCgNi9evofqQyCS6dwplMpbVTyAXwIUTQfVISVeZlAbgIIwNEuaZnlqFsA=" />
+        <sparkle:releaseNotesLink xml:lang="en">https://www.iina.io/release-note/1.3.0.html</sparkle:releaseNotesLink></item>
+        <item>
+            <title>1.3.0</title>
+            <pubDate>Mon, 30 May 2022 21:27:25 -0400</pubDate>
+            <sparkle:version>131</sparkle:version>
+            <sparkle:shortVersionString>1.3.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>10.11</sparkle:minimumSystemVersion>
+            <enclosure url="https://www.iina.io/IINA.v1.3.0.dmg" length="76987689" type="application/octet-stream" sparkle:edSignature="o99qnjlxJ5HvBdZrEFYqw+QcMot1mhukSDhzot2HUrgFJtZtEplwL9lVGrHRdPsCYcDr6hGwSXDrq7l3YWtACg==" sparkle:dsaSignature="MC0CFA+4vmTldPR1famUgqc318mVAP2TAhUAlx/Sjlj8EcfpabY+e5/gEVhXM+4=" />
+            <sparkle:releaseNotesLink xml:lang="en">https://www.iina.io/IINA.v1.3.0.html</sparkle:releaseNotesLink>
+        </item>
+        <item>
+            <title>0.0.15</title>
+            <pubDate>Sat, 27 Jan 2018 19:57:44 +0800</pubDate>
+            <sparkle:minimumSystemVersion>10.10</sparkle:minimumSystemVersion>
+            <enclosure url="https://dl-portal.iina.io/IINA.v0.0.15-build65.dmg" length="36674054" type="application/octet-stream" sparkle:dsaSignature="MC4CFQC+cue5cwRpnTgHsp6g48IK3jvzLgIVAJXGuKD+aOac10p7rDCtLHhOM/io" />
+            <sparkle:version>65</sparkle:version>
+            <sparkle:shortVersionString>0.0.15</sparkle:shortVersionString>
+        <sparkle:releaseNotesLink xml:lang="en">https://www.iina.io/release-note/0.0.15-build65.html</sparkle:releaseNotesLink></item>
+        <item>
+            <title>0.0.15</title>
+            <pubDate>Fri, 02 Feb 2018 19:05:25 +0800</pubDate>
+            <sparkle:minimumSystemVersion>10.10</sparkle:minimumSystemVersion>
+            <enclosure url="https://dl-portal.iina.io/IINA.v0.0.15-build68.dmg" length="36645115" type="application/octet-stream" sparkle:dsaSignature="MC4CFQDfWV/TXjI9txn0pPZ6qUDtxvPz0QIVAKS29nRy7OHD8z56IIMZ3iktK5Io" />
+            <sparkle:version>68</sparkle:version>
+            <sparkle:shortVersionString>0.0.15</sparkle:shortVersionString>
+        <sparkle:releaseNotesLink xml:lang="en">https://www.iina.io/release-note/0.0.15-build68.html</sparkle:releaseNotesLink></item>
+        <item>
+            <title>0.0.15.1</title>
+            <pubDate>Mon, 07 May 2018 23:41:32 +0800</pubDate>
+            <sparkle:minimumSystemVersion>10.10</sparkle:minimumSystemVersion>
+            <enclosure url="https://dl-portal.iina.io/IINA.v0.0.15.1.dmg" length="37629573" type="application/octet-stream" sparkle:dsaSignature="MC0CFC3krzG9E3TtX37G/glrHdwZGD63AhUAzN1fbV4qewhVvvTlqfoA5gCZx7A=" />
+            <sparkle:version>69</sparkle:version>
+            <sparkle:shortVersionString>0.0.15.1</sparkle:shortVersionString>
+        <sparkle:releaseNotesLink xml:lang="en">https://www.iina.io/release-note/0.0.15.1.html</sparkle:releaseNotesLink></item>
+    </channel>
+</rss>
