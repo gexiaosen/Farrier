@@ -30,10 +30,10 @@ func (a *app) setupWindow() {
 	a.setupTray()
 	a.win = mygo.NewWindow(mygo.WindowOptions{
 		Title:     "Farrier",
-		Width:     880,
-		Height:    580,
-		MinWidth:  700,
-		MinHeight: 460,
+		Width:     1060,
+		Height:    700,
+		MinWidth:  860,
+		MinHeight: 600,
 		// Opens where the user left it last time.
 		StateKey: "main",
 		Content:  ui.View(a.view),
@@ -101,6 +101,7 @@ func main() {
 		b = eng
 	}
 	a := newApp(b)
+	a.version = mygo.App.Version()
 	if err != nil {
 		a.notice.Set("无法打开 Farrier 数据：" + err.Error())
 	}

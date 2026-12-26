@@ -9,279 +9,586 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
+
+	"github.com/gexiaosen/farrier/internal/engine"
 )
 
-// markdownOptions is what markdown.View reads its defaults from.
 type markdownOptions = markdown.Options
 
-var (
-	pageStyle    = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Background))
-	headerStyle  = s.Of(s.Width(s.Fill), s.Padding(14, 16, 8, 16), s.Gap(4))
-	titleStyle   = s.Of(s.FontSize(20), s.FontWeight(s.Bold))
-	smallStyle   = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
-	bodyStyle    = s.Of(s.FontSize(13))
-	headerRow    = s.Of(s.Width(s.Fill), s.Gap(8), s.Align(s.Center))
-	mainRow      = s.Of(s.Grow(1), s.Width(s.Fill), s.MinHeight(0))
-	sidebarStyle = s.Of(s.Width(300), s.Height(s.Fill), s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border))
-	rowCard      = s.Of(s.Width(s.Fill), s.Gap(3), s.Padding(9, 12), s.Cursor(s.CursorPointer),
-		s.Hover(s.Background(s.Palette.SurfaceHover)))
-	rowName     = s.Of(s.FontSize(14), s.FontWeight(s.Semibold), s.SingleLine(true), s.Grow(1))
-	rowVersion  = s.Of(s.FontSize(12), s.TextColor(s.Palette.Accent), s.NoWrap(true))
-	detailPane  = s.Of(s.Grow(1), s.Height(s.Fill), s.MinWidth(0))
-	detailStyle = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20, 20, 14, 20), s.Gap(10))
-	cardStyle   = s.Of(s.Width(s.Fill), s.Padding(14), s.Gap(8), s.Radius(10), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border))
-	bannerStyle = s.Of(s.Width(s.Fill), s.Padding(8, 16), s.Background(s.Palette.Surface), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border))
+var filterLabels = [3]string{"可更新", "已跳过", "全部"}
 
-	emptyCard = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Padding(24))
-)
-
-// view makes the window's interface. It runs once, as the window opens;
-// what changes afterwards is bound to the app's signals.
+// view is the window's whole content: a static Air layer, a Control-layer
+// sidebar, and the current page in the main area. It reads no signal
+// directly: everything that changes is a binding, a Show, a For or a Dynamic.
 func (a *app) view() {
-	a.ctx = ui.Current()
-	ui.Column().Style(pageStyle).Children(func() {
-		ui.Show(func() bool { return a.page.Get() == pagePermission }, a.permissionView, a.mainView)
-	})
-}
+	c := ui.Current()
+	a.ctx = c
+	c.SetThemes(lucentThemes())
+	a.watchState()
+	ui.Shortcut(ui.Cmd, ui.KeyR, a.startCheck)
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyU, a.startUpgradeAll)
 
-func (a *app) mainView() {
-	ui.Column().Style(s.Of(s.Width(s.Fill), s.Height(s.Fill))).Children(func() {
-		// Pick a row to show whenever the tab changes.
-		ui.Watch(a.tab.Get, func(int, int) { a.ensureSelection() })
-		a.header()
-		a.banner()
-		ui.Row().Style(mainRow).Children(func() {
+	ui.Box().Style(styleRoot).Children(func() {
+		a.air()
+		ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0)).Children(func() {
 			a.sidebar()
-			a.detailPane()
-		})
-	})
-}
-
-func (a *app) header() {
-	ui.Column().Style(headerStyle).Children(func() {
-		ui.Row().Style(headerRow).Children(func() {
-			ui.Text("Farrier").Style(titleStyle)
-			ui.Spacer()
-			ui.Show(a.checking, func() {
-				ui.Spinner().Style(s.Width(14), s.Height(14))
+			ui.Column().Style(s.Of(s.Grow(1), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0))).Children(func() {
+				ui.Dynamic(func() {
+					switch a.page.Get() {
+					case pageHistory:
+						a.historyPage()
+					case pagePermission:
+						a.permissionPage()
+					default:
+						a.mainPage()
+					}
+				})
 			})
-			ui.Button(func() string {
-				if a.checking.Get() {
-					return "正在检查…"
-				}
-				return "检查更新"
-			}).Disabled(func() bool { return a.checking.Get() || a.busy.Get() }).OnClick(a.startCheck)
-			ui.Button("权限").OnClick(func() { a.page.Set(pagePermission) })
-			ui.PrimaryButton(func() string {
-				return fmt.Sprintf("全部更新 (%d)", a.pendingCount())
-			}).Disabled(func() bool {
-				return a.pendingCount() == 0 || a.checking.Get() || a.busy.Get()
-			}).OnClick(a.startUpgradeAll)
-		})
-		ui.Text(func() string { return a.summary() }).Style(smallStyle)
-	})
-}
-
-func (a *app) banner() {
-	ui.Show(func() bool { return a.notice.Get() != "" }, func() {
-		ui.Row().Style(bannerStyle).Children(func() {
-			ui.Text(a.notice).Style(s.Of(s.FontSize(12), s.TextColor(s.Palette.Danger), s.Grow(1)))
-			ui.Button("关闭").OnClick(func() { a.notice.Set("") })
 		})
 	})
 }
 
+// watchState keeps the selection and the history cards in step with the
+// filters and the chosen app.
+func (a *app) watchState() {
+	ui.Watch(a.tab.Get, func(_, _ int) { a.ensureSelection() })
+	ui.Watch(a.query.Get, func(_, _ string) { a.ensureSelection() })
+	ui.Watch(a.sortBy.Get, func(_, _ int) { a.ensureSelection() })
+	ui.Watch(a.selected.Get, func(id, prev string) {
+		a.loadSelectedHistory()
+		if id != prev && id != "" && a.page.Peek() == pageHistory {
+			a.page.Set(pageMain)
+		}
+	})
+}
+
+// air paints the Air layer: one soft diagonal gradient and three bounded
+// glows. It never animates; the only continuous motion is the hero metric's
+// local ambience.
+func (a *app) air() {
+	ui.Box().Style(styleAir).Children(func() {
+		ui.Box().Style(s.Of(s.Position(s.Absolute), s.Left(-160), s.Bottom(-170), s.Width(500), s.Height(440), ui.GradientFill(airWarmGlow)))
+		ui.Box().Style(s.Of(s.Position(s.Absolute), s.Right(-140), s.Top(-170), s.Width(520), s.Height(460), ui.GradientFill(airIceGlow)))
+		ui.Box().Style(s.Of(s.Position(s.Absolute), s.Right(160), s.Bottom(-220), s.Width(460), s.Height(420), ui.GradientFill(airMintGlow)))
+	})
+}
+
+// sidebar is the Control-layer navigation column: translucent over the Air
+// layer, opaque when the desktop asks for Reduce Transparency.
 func (a *app) sidebar() {
-	ui.Column().Style(sidebarStyle).Children(func() {
-		ui.Box().Style(s.Of(s.Padding(10, 10, 6, 10))).Children(func() {
-			ui.Segmented(a.tab, "可更新", "已跳过", "全部").FillEqually().Label("列表筛选")
+	ui.Column().Style(styleSidebar, s.Background(a.material(cOverlay, cOverlay.Alpha(0.72)))).Children(func() {
+		a.brandHeader()
+		a.heroCard()
+		a.searchField()
+		a.filterTabs()
+		a.listToolbar()
+		a.appList()
+		a.sidebarFooter()
+	})
+}
+
+func (a *app) brandHeader() {
+	ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(10), s.Align(s.Center), s.Padding(2, 0))).Children(func() {
+		a.emblem(36)
+		ui.Column().Style(s.Grow(1), s.Gap(1)).Children(func() {
+			ui.Text("Farrier").Style(s.Of(s.FontSize(18), s.FontWeight(s.Bold), s.TextColor(cInkPrimary)))
+			ui.Text("本机软件更新器").Style(styleCaption)
 		})
-		ui.Show(func() bool { return len(a.visibleRows()) == 0 }, func() {
-			ui.Box().Style(s.Of(s.Padding(14))).Children(func() {
-				ui.Text(func() string { return a.emptyListText() }).Style(smallStyle)
+		if a.version != "" {
+			ui.Box().Style(s.Of(s.Height(22), s.Padding(0, 8), s.Radius(999), s.BorderWidth(1), s.BorderColor(cHairline), s.Background(cSurfaceSoft), s.Align(s.Center), s.Justify(s.Center))).Children(func() {
+				ui.Text("v" + a.version).Style(s.Of(s.FontSize(lucentType.DenseMetadata), s.FontWeight(s.Medium), s.TextColor(cInkSecondary)))
 			})
-		}, func() {
-			ui.List(func() []row { return a.visibleRows() }, func(r row) string { return r.BundleID }, a.listRow).
-				EstimatedRowHeight(56).Overscan(3).Style(s.Of(s.Grow(1), s.Width(s.Fill))).Label("应用列表")
+		}
+	})
+}
+
+// emblem is Farrier's mark: a horseshoe drawn for this app on a warm brand
+// tile.
+func (a *app) emblem(size float32) {
+	ui.Box().Style(s.Of(
+		s.Width(size), s.Height(size), s.Radius(lucentRadius.Tile),
+		s.Align(s.Center), s.Justify(s.Center),
+		ui.GradientFill(emblemGradient),
+		s.Shadow(s.BoxShadow{Y: 2, Blur: 6, Color: cShadow.Alpha(0.18)}),
+	)).Children(func() {
+		ui.Icon(icoMark).Style(s.Width(size*0.56), s.Height(size*0.56), s.TextColor(cBrandOnFill))
+	})
+}
+
+// heroCard is the summary metric card at the top of the sidebar. Its glowing
+// orb is the one local ambience effect: bounded, paint-only (LiveOpacity),
+// and at rest under Reduce Motion because the loop rests.
+func (a *app) heroCard() {
+	loop := ui.Loop(seconds(lucentMotionMs.AmbientMs), ui.EaseInOut)
+	ui.Box().Style(s.Of(
+		s.Width(s.Fill),
+		s.Padding(14, 14, 12, 14),
+		s.Radius(lucentRadius.Panel),
+		s.Background(cSurface.Alpha(0.94)),
+		s.BorderWidth(1), s.BorderColor(cHairline),
+		s.Shadow(s.BoxShadow{Y: lucentElevation.ContentShadowY, Blur: lucentElevation.ContentShadowBlur, Color: cShadow.Alpha(0.08)}),
+		s.Overflow(s.Clip),
+	)).Children(func() {
+		ui.Box().Style(
+			s.Of(s.Position(s.Absolute), s.Right(-46), s.Top(-52), s.Width(190), s.Height(140), ui.GradientFill(brandGlow)),
+			ui.LiveOpacity(ambientPulse(loop)),
+		)
+		ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
+			ui.Text("待更新").Style(s.Of(s.FontSize(lucentType.Caption), s.FontWeight(s.Medium), s.TextColor(cInkSecondary)))
+			ui.Row().Style(s.Gap(6), s.Align(s.Baseline)).Children(func() {
+				ui.Text(func() string { return fmt.Sprintf("%d", a.pendingCount()) }).
+					Style(s.Of(s.FontSize(lucentType.Metric), s.FontWeight(lucentWeight.Metric), s.LineHeight(lucentLineHeight.Metric), s.TextColor(cInkPrimary))).
+					ContentTransition(contentNumeric)
+				ui.Text(func() string { return a.heroUnit() }).Style(s.Of(s.FontSize(lucentType.Caption), s.TextColor(cInkSecondary)))
+			})
+			ui.Text(func() string { return a.heroSub() }).Style(s.Of(s.FontSize(lucentType.Caption), s.TextColor(cInkTertiary), s.SingleLine(true)))
 		})
 	})
 }
 
-func (a *app) listRow(r row, _ ui.ListRow) {
-	ui.Column().Style(rowCard, s.When(func() bool { return a.selected.Get() == r.BundleID },
-		s.Background(s.Palette.Selection), s.Hover(s.Background(s.Palette.Selection)))).
-		OnClick(func() { a.selectRow(r.BundleID) }).Children(func() {
-		ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(6), s.Align(s.Center))).Children(func() {
-			ui.Text(r.Name).Style(rowName)
-			ui.Text(versionLine(r)).Style(rowVersion)
+func (a *app) heroUnit() string {
+	if a.pendingCount() == 1 {
+		return "个 App 有新版本"
+	}
+	return "个 App 有新版本"
+}
+
+func (a *app) heroSub() string {
+	parts := []string{fmt.Sprintf("已装 %d 个 App", a.totalCount())}
+	if ts := a.checkedAt.Get(); ts > 0 {
+		parts = append(parts, "上次检查 "+formatWhen(ts))
+	} else if a.totalCount() > 0 {
+		parts = append(parts, "尚未检查")
+	}
+	return strings.Join(parts, " · ")
+}
+
+func (a *app) searchField() {
+	ui.SearchField(a.query).
+		Placeholder("搜索 App、Bundle ID 或来源").
+		Label("搜索 App").
+		Style(s.Of(
+			s.Width(s.Fill), s.Height(36), s.Radius(10),
+			s.Background(cSurfaceSoft), s.BorderWidth(1), s.BorderColor(cHairline),
+		))
+}
+
+// filterTabs is a segmented control built on SegmentedBase so that its
+// selection lens is a real element: one shared highlight that slides between
+// the three segments (Selection lens), instead of three separate highlights.
+func (a *app) filterTabs() {
+	lensX := ui.AnimateTo(func() float32 {
+		return 4 + float32(a.tab.Get())*88
+	}, transLens)
+
+	seg := ui.SegmentedBase(a.tab)
+	seg.Group.Style(s.Of(
+		s.Direction(s.Horizontal), s.Width(s.Fill), s.Height(38), s.Padding(4), s.Gap(0),
+		s.Radius(lucentRadius.Tile), s.Background(cSurfaceSoft),
+	)).Label("列表筛选")
+
+	seg.Group.Children(func() {
+		// The lens paints under the segments. The sidebar column is 272 wide
+		// inside its 16 DIP margins, so with 4 DIP padding each of the three
+		// equal segments is exactly 88 wide; the lens matches one segment.
+		ui.Box().Style(s.Of(
+			s.Position(s.Absolute), s.Top(4), s.Left(0), s.Width(88), s.Height(30), s.Radius(9),
+			s.Background(cSelFill),
+			s.Shadow(s.BoxShadow{Y: 1, Blur: 3, Color: cShadow.Alpha(0.16)}),
+		), ui.LivePose(ui.AnimatedPose{X: lensX}))
+		for i := range filterLabels {
+			idx := i
+			seg.Segment().Label(filterLabels[idx]).Style(s.Of(
+				s.Grow(1), s.Height(30), s.Align(s.Center), s.Justify(s.Center), s.Gap(4),
+				s.Cursor(s.CursorPointer), s.TextColor(cInkSecondary),
+				ui.Animate(transHover),
+				s.Hover(s.TextColor(cInkPrimary)),
+				s.Checked(s.TextColor(cSelOnFill)),
+			)).Children(func() {
+				ui.Text(filterLabels[idx]).Style(s.Of(s.FontSize(12), s.FontWeight(s.Medium), s.NoWrap(true)))
+				ui.Text(func() string { return fmt.Sprintf("%d", a.tabCount(idx)) }).Style(s.Of(s.FontSize(lucentType.DenseMetadata), s.Opacity(0.72), s.NoWrap(true)))
+			})
+		}
+	})
+}
+
+// listToolbar is the small caption above the list with the sort menu.
+func (a *app) listToolbar() {
+	ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(6), s.Align(s.Center), s.Padding(2, 2))).Children(func() {
+		ui.Text(func() string { return a.listCaption() }).Style(s.Of(s.FontSize(lucentType.DenseMetadata), s.TextColor(cInkTertiary), s.Grow(1), s.SingleLine(true)))
+		ui.ButtonBase().Label("排序方式").Tooltip("排序方式").Style(btnChipStyle).PopoverMenuButton(func(m *ui.Menu) {
+			cur := a.sortBy.Peek()
+			for i, label := range [4]string{"默认顺序", "按名称", "按状态", "按更新包体积"} {
+				idx := i
+				m.Item(label).Checked(cur == idx).OnClick(func() { a.sortBy.Set(idx) })
+			}
+		}).Children(func() {
+			ui.Icon(icoSort).Style(s.Width(12), s.Height(12))
+			ui.Text("排序").Style(s.NoWrap(true))
 		})
-		ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(6), s.Align(s.Center))).Children(func() {
-			ui.Text(rowMeta(r)).Style(smallStyle)
-			ui.Spacer()
-			ui.Text(func() string {
-				t, _ := a.rowTrail(r)
-				return t
-			}).Style(s.Of(s.FontSize(12), s.TextColor(func() s.Color {
-				if _, danger := a.rowTrail(r); danger {
-					return s.Palette.Danger
+	})
+}
+
+// appList is the virtualised list of apps. List.Select gives the rows
+// keyboard navigation; the row content flips its colours through
+// lr.Selected() so the chosen row reads as one dark lens over the list.
+func (a *app) appList() {
+	ui.Show(func() bool { return len(a.visibleRows()) > 0 },
+		func() {
+			ui.List(func() []row { return a.visibleRows() }, func(r row) string { return r.BundleID }, a.appRow).
+				Select(a.selected).
+				RowHeight(58).
+				EstimatedRowHeight(58).
+				Overscan(4).
+				RowStyle(s.Of(s.Radius(lucentRadius.Tile), s.Padding(0, 3))).
+				SelectionColor(cSelFill).
+				SelectionTextColor(cSelOnFill).
+				RowLabel(func(r row) string { return r.Name + " " + versionLine(r) }).
+				Style(s.Of(s.Grow(1), s.Width(s.Fill), s.MinHeight(0))).
+				Label("App 列表")
+		},
+		func() {
+			ui.Column().Style(s.Of(s.Grow(1), s.Width(s.Fill), s.Padding(14), s.Gap(8), s.Align(s.Center), s.Justify(s.Center))).Children(func() {
+				ui.Icon(icoInbox).Style(s.Width(22), s.Height(22), s.TextColor(cInkTertiary))
+				ui.Text(func() string { return a.emptyListText() }).Style(styleCaption)
+			})
+		},
+	)
+}
+
+// appRow is one row of the app list.
+func (a *app) appRow(r row, lr ui.ListRow) {
+	lr.Element().ContextMenu(func(m *ui.Menu) {
+		if r.Status == statusUpdate {
+			item := m.Item("更新到 " + r.Latest).Disabled(a.busy.Peek() || a.checking.Peek())
+			item.OnClick(func() { a.startUpgrade(r.BundleID) })
+			m.Item("跳过此版本").Disabled(a.busy.Peek()).OnClick(func() { a.skipRow(r) })
+			m.Separator()
+		} else if r.Status == statusSkipped {
+			m.Item("取消跳过").Disabled(a.busy.Peek()).OnClick(func() { a.clearSkipRow(r) })
+			m.Separator()
+		}
+		if r.CheckedAt > 0 {
+			m.Item("上次检查 " + formatWhen(r.CheckedAt)).Disabled(true)
+		}
+		m.Item("复制 Bundle ID").OnClick(func() {
+			if a.ctx != nil {
+				a.ctx.WriteClipboard(r.BundleID)
+				a.ctx.Toast("已复制 Bundle ID")
+			}
+		})
+	})
+
+	ui.Row().Style(s.Of(
+		s.Width(s.Fill), s.Height(s.Fill), s.Padding(0, 8), s.Gap(9), s.Align(s.Center),
+		ui.Animate(transRow),
+		// Hover is a translucent paint over the row so the selection lens
+		// underneath stays visible (pseudo attributes must be constants).
+		s.Hover(s.Background(cHover.Alpha(0.45))),
+	)).Children(func() {
+		// Monogram tile: neutral so status is carried by the text trail.
+		ui.Box().Style(s.Of(
+			s.Width(34), s.Height(34), s.Radius(10),
+			s.Align(s.Center), s.Justify(s.Center),
+			s.Background(func() s.Color {
+				if lr.Selected() {
+					return cSelOnFill.Alpha(0.16)
 				}
-				return s.Palette.TextMuted
-			})))
+				return cSurfaceSoft
+			}),
+		)).Children(func() {
+			ui.Text(firstLetter(r.Name)).Style(s.Of(
+				s.FontSize(lucentType.CardTitle), s.FontWeight(s.Semibold),
+				s.TextColor(func() s.Color {
+					if lr.Selected() {
+						return cSelOnFill
+					}
+					return cInkPrimary
+				}),
+			))
+		})
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
+				ui.Text(r.Name).Style(s.Of(
+					s.Grow(1), s.FontSize(lucentType.Body), s.FontWeight(s.Semibold),
+					s.SingleLine(true),
+					s.TextColor(func() s.Color {
+						if lr.Selected() {
+							return cSelOnFill
+						}
+						return cInkPrimary
+					}),
+				))
+				ui.Text(func() string { return a.rowTrailLabel(r) }).Style(s.Of(
+					s.FontSize(lucentType.DenseMetadata), s.FontWeight(s.Medium), s.NoWrap(true),
+					s.TextColor(func() s.Color {
+						if lr.Selected() {
+							return cSelOnFill
+						}
+						return a.rowTone(r).text()
+					}),
+				))
+			})
+			ui.Row().Style(s.Width(s.Fill), s.Gap(4), s.Align(s.Center)).Children(func() {
+				ui.Text(versionLine(r)).Style(s.Of(
+					s.FontSize(lucentType.Caption), s.SingleLine(true),
+					s.TextColor(func() s.Color {
+						if lr.Selected() {
+							return cSelOnFill
+						}
+						if r.Status == statusUpdate || r.Status == statusSkipped {
+							return cBrandText
+						}
+						return cInkSecondary
+					}),
+				))
+				if meta := rowMeta(r); meta != "" {
+					ui.Text("·").Style(s.Of(s.FontSize(lucentType.Caption), s.TextColor(func() s.Color {
+						if lr.Selected() {
+							return cSelOnFill
+						}
+						return cInkTertiary
+					})))
+					ui.Text(meta).Style(s.Of(s.FontSize(lucentType.Caption), s.SingleLine(true), s.TextColor(func() s.Color {
+						if lr.Selected() {
+							return cSelOnFill
+						}
+						return cInkTertiary
+					})))
+				}
+			})
 		})
 	})
 }
 
-// rowMeta is the muted line under a list row's name.
+// rowTrailLabel is the glyph + short status trail at the right of a row.
+func (a *app) rowTrailLabel(r row) string {
+	trail, _ := a.rowTrail(r)
+	if trail == "" {
+		return ""
+	}
+	return a.badgeGlyph(r) + " " + trail
+}
+
+// rowMeta is the second line's secondary text. An updatable row already
+// shows its size in the details pane and the source chip, so the narrow list
+// keeps only the download size there and lets version + size fit on one line.
 func rowMeta(r row) string {
-	parts := []string{sourceText(r.Source)}
+	var parts []string
+	if r.Status != statusUpdate && r.Status != statusSkipped {
+		parts = append(parts, sourceText(r.Source))
+	}
 	if sz := sizeLabel(r.Size); sz != "" {
 		parts = append(parts, sz)
 	}
 	return strings.Join(parts, " · ")
 }
 
-func (a *app) detailPane() {
-	ui.Column().Style(detailPane).Children(func() {
-		ui.Dynamic(a.detailBody)
+func (a *app) sidebarFooter() {
+	ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(cHairline))
+		ui.Row().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
+			a.navButton(pageHistory, "更新记录", icoHistory)
+			a.navButton(pagePermission, "权限与自检", icoShield)
+		})
 	})
 }
 
-// detailBody is the right-hand pane for the selected row. It runs inside
-// ui.Dynamic, so it is built again when the selection or the rows change;
-// progress reads the act signal through bindings of its own.
-func (a *app) detailBody() {
-	r, ok := a.selectedRow()
-	if !ok {
-		ui.Column().Style(emptyCard).Children(func() {
-			ui.Text("从左侧选择一个 App 查看详情").Style(smallStyle)
-		})
-		return
-	}
-	ui.Column().Style(detailStyle).Children(func() {
-		ui.Row().Style(headerRow).Children(func() {
-			ui.Text(r.Name).Style(s.Of(s.FontSize(18), s.FontWeight(s.Bold), s.SingleLine(true), s.Grow(1)))
-			ui.Badge(func() string { return a.badgeText(r) })
-		})
-		ui.Row().Style(s.Of(s.Gap(6), s.Align(s.Center), s.Width(s.Fill))).Children(func() {
-			ui.Text(versionLine(r)).Style(bodyStyle)
-			ui.Text("·").Style(smallStyle)
-			ui.Text(sourceText(r.Source)).Style(smallStyle)
-			if sz := sizeLabel(r.Size); sz != "" {
-				ui.Text("·").Style(smallStyle)
-				ui.Text(sz).Style(smallStyle)
+func (a *app) navButton(p page, label string, ic *ui.SVG) {
+	ui.ButtonBase().Label(label).OnClick(func() { a.toggleNav(p) }).Style(s.Of(
+		btnNavStyle,
+		s.Background(func() s.Color {
+			if a.page.Get() == p {
+				return cSurfaceSoft
 			}
-		})
-		if r.Err != "" {
-			ui.Text(r.Err).Style(s.Of(s.FontSize(12), s.TextColor(s.Palette.Danger)))
+			return s.Transparent
+		}),
+		s.TextColor(func() s.Color {
+			if a.page.Get() == p {
+				return cInkPrimary
+			}
+			return cInkSecondary
+		}),
+		s.BorderColor(func() s.Color {
+			if a.page.Get() == p {
+				return cHairline
+			}
+			return s.Transparent
+		}),
+	)).Tooltip(label + "（再次点击返回更新）").Children(func() {
+		ui.Icon(ic).Style(s.Width(14), s.Height(14))
+		ui.Text(label).Style(s.NoWrap(true))
+		if p == pagePermission {
+			ui.Box().Style(s.Of(
+				s.Width(6), s.Height(6), s.Radius(999),
+				s.Background(func() s.Color {
+					st := a.permStatus.Get()
+					if st != engine.CheckFail {
+						st = a.helperStatus.Get()
+					}
+					return checkTone(st).text()
+				}),
+			))
 		}
-		ui.Row().Style(s.Of(s.Gap(8), s.Align(s.Center), s.Width(s.Fill))).Children(func() {
-			ui.PrimaryButton(func() string {
-				if r.Latest != "" {
-					return "更新到 " + r.Latest
+	})
+}
+
+// mainPage is the updates page: header actions, notice banner, and the
+// selected app's inspector.
+func (a *app) mainPage() {
+	ui.Column().Style(stylePageBody).Children(func() {
+		a.mainHeader()
+		a.banner()
+		ui.Show(func() bool { return a.totalCount() > 0 }, a.detailPane, a.emptyDetail)
+	})
+}
+
+func (a *app) mainHeader() {
+	ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(8), s.Align(s.Center))).Children(func() {
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+			ui.Text("更新中心").Style(stylePageTitle)
+			ui.Text(func() string { return a.summary() }).Style(s.Of(styleCaption, s.SingleLine(true)))
+		})
+		ui.Show(func() bool { return a.checking.Get() }, func() {
+			ui.Spinner().Style(s.Width(15), s.Height(15)).Label("正在检查更新")
+		})
+		ui.Button("").Label(func() string {
+			if a.checking.Get() {
+				return "正在检查更新"
+			}
+			return "检查更新"
+		}).Tooltip("检查更新（"+ui.ShortcutText(ui.Cmd, ui.KeyR)+"）").
+			Style(btnSecondary, s.Width(118)).
+			Disabled(func() bool { return a.checking.Get() || a.busy.Get() }).
+			OnClick(a.startCheck).
+			Children(func() {
+				ui.Show(func() bool { return a.checking.Get() },
+					func() { ui.Spinner().Style(s.Width(13), s.Height(13)) },
+					func() { ui.Icon(icoRefresh).Style(s.Width(14), s.Height(14)) })
+				ui.Text(func() string {
+					if a.checking.Get() {
+						return "检查中…"
+					}
+					return "检查更新"
+				}).Style(s.NoWrap(true))
+			})
+		ui.PrimaryButton("").Label("全部更新").
+			Tooltip("更新全部可更新 App（" + ui.ShortcutText(ui.Cmd|ui.Shift, ui.KeyU) + "）").
+			Style(btnPrimaryStyle).
+			Disabled(func() bool { return a.pendingCount() == 0 || a.busy.Get() || a.checking.Get() }).
+			OnClick(a.startUpgradeAll).
+			Children(func() {
+				ui.Icon(icoBolt).Style(s.Width(14), s.Height(14))
+				ui.Text(func() string { return fmt.Sprintf("全部更新 (%d)", a.pendingCount()) }).Style(s.NoWrap(true))
+			})
+	})
+}
+
+// banner is the quiet error notice. It stays until dismissed or replaced by
+// the next action.
+func (a *app) banner() {
+	ui.Show(func() bool { return a.notice.Get() != "" }, func() {
+		ui.Row().Style(s.Of(
+			s.Width(s.Fill), s.Gap(9), s.Padding(9, 12), s.Align(s.Center), s.Radius(lucentRadius.Tile),
+			s.Background(cNegative.Alpha(0.10)), s.BorderWidth(1), s.BorderColor(cNegative.Alpha(0.28)),
+		)).Children(func() {
+			ui.Icon(icoAlert).Style(s.Width(15), s.Height(15), s.TextColor(cNegative))
+			ui.Text(func() string { return a.notice.Get() }).Style(s.Of(s.FontSize(lucentType.Body), s.TextColor(cNegative), s.Grow(1)))
+			ui.Button("关闭").Style(btnChipStyle, s.TextColor(cNegative)).OnClick(func() { a.notice.Set("") })
+		})
+	})
+}
+
+// detailPane is the inspector's scrolling region. The Dynamic rebuilds the
+// cards when the selection or the underlying rows change; the progress card
+// inside updates through bindings without a rebuild.
+func (a *app) detailPane() {
+	ui.ScrollView().Style(s.Of(s.Grow(1), s.Width(s.Fill), s.MinHeight(0))).Children(func() {
+		ui.Column().Style(s.Of(s.Width(s.Fill), s.Padding(0, 2, 4, 0), s.Gap(14))).Children(func() {
+			ui.Dynamic(func() {
+				r, ok := a.selectedRow()
+				if !ok {
+					a.emptyDetail()
+					return
 				}
-				return "更新"
-			}).Disabled(func() bool {
-				return r.Status != statusUpdate || a.busy.Get() || a.checking.Get()
-			}).OnClick(func() { a.startUpgrade(r.BundleID) })
-			ui.Show(r.Status == statusUpdate, func() {
-				ui.Button("跳过此版本").Disabled(func() bool {
-					return a.busy.Get() || a.checking.Get()
-				}).OnClick(func() { a.skipRow(r) })
-			})
-			ui.Show(r.Status == statusSkipped, func() {
-				ui.Button("取消跳过").Disabled(func() bool {
-					return a.busy.Get() || a.checking.Get()
-				}).OnClick(func() { a.clearSkipRow(r) })
-			})
-		})
-		a.progressArea(r)
-		ui.Divider()
-		ui.Show(r.Notes != "", func() {
-			ui.ScrollView().Style(s.Of(s.Grow(1), s.Width(s.Fill), s.MinHeight(0))).Children(func() {
-				markdown.View(r.Notes, &a.md)
-			})
-		}, func() {
-			ui.Text(noNotesText(r)).Style(smallStyle)
-		})
-	})
-}
-
-// progressArea shows what the upgrade of r is doing, while it runs or
-// after it failed.
-func (a *app) progressArea(r row) {
-	id := r.BundleID
-	ui.Show(func() bool {
-		_, ok := a.lookupAct(id)
-		return ok
-	}, func() {
-		ui.Column().Style(cardStyle).Children(func() {
-			ui.Row().Style(headerRow).Children(func() {
-				ui.Text(func() string { return a.actStageText(id) }).Style(s.Of(s.FontSize(13), s.FontWeight(s.Medium)))
-				ui.Spacer()
-				ui.Text(func() string { return a.actPercentText(id) }).Style(smallStyle)
-			})
-			ui.Show(func() bool {
-				st := a.actStage(id)
-				return st != "failed" && st != "done"
-			}, func() {
-				ui.ProgressBar(func() float64 { return a.actFraction(id) }).
-					Style(s.Of(s.Height(6), s.Radius(3))).Label("进度")
-			})
-			ui.Show(func() bool { return a.actStage(id) == "failed" }, func() {
-				ui.Text(func() string { return a.actErr(id) }).Style(s.Of(s.FontSize(12), s.TextColor(s.Palette.Danger)))
+				a.detailBody(r)
 			})
 		})
 	})
 }
 
-// permissionView is the onboarding page: App Management permission and
-// the helper binary, with their live doctor status.
-func (a *app) permissionView() {
-	ui.Column().Style(s.Of(s.Width(s.Fill), s.Height(s.Fill))).Children(func() {
-		ui.Column().Style(headerStyle).Children(func() {
-			ui.Row().Style(headerRow).Children(func() {
-				ui.Text("权限与自检").Style(titleStyle)
-				ui.Spacer()
-				ui.Button("返回").OnClick(func() { a.page.Set(pageMain) })
-			})
-			ui.Text("替换 App 需要下面两项条件；状态来自刚刚运行的自检。").Style(smallStyle)
+func (a *app) emptyDetail() {
+	ui.Column().Style(s.Of(
+		s.Width(s.Fill), s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Padding(32), s.Gap(10),
+		s.Radius(lucentRadius.Hero), s.Background(cSurface.Alpha(0.94)), s.BorderWidth(1), s.BorderColor(cHairline),
+	)).Children(func() {
+		ui.Box().Style(s.Of(s.Width(56), s.Height(56), s.Radius(18), s.Background(cSurfaceSoft), s.Align(s.Center), s.Justify(s.Center))).Children(func() {
+			ui.Icon(icoInbox).Style(s.Width(26), s.Height(26), s.TextColor(cInkTertiary))
 		})
-		ui.ScrollView().Style(s.Of(s.Grow(1), s.Width(s.Fill))).Children(func() {
-			ui.Column().Style(s.Of(s.Width(s.Fill), s.Padding(16, 16, 16, 16), s.Gap(12), s.Align(s.Start))).Children(func() {
-				ui.Column().Style(cardStyle).Children(func() {
-					ui.Row().Style(headerRow).Children(func() {
-						ui.Text("App 管理权限").Style(s.Of(s.FontSize(14), s.FontWeight(s.Semibold)))
-						ui.Spacer()
-						ui.Badge(func() string { return checkBadge(a.permStatus.Get()) })
-					})
-					ui.Text("要用新版本替换「应用程序」文件夹里的 App，macOS 需要你允许 Farrier 修改这些 App。").Style(bodyStyle)
-					ui.Text("1. 点「打开系统设置」，进入「隐私与安全性」→「App 管理」。").Style(smallStyle)
-					ui.Text("2. 打开 Farrier 的开关（如果从终端运行，打开终端 App 的开关）。").Style(smallStyle)
-					ui.Text("3. 回到这里点「重新检查」。").Style(smallStyle)
-					ui.Text(func() string { return "自检结果：" + a.permDetail.Get() }).Style(smallStyle)
-					ui.Row().Style(s.Of(s.Gap(8), s.Align(s.Center))).Children(func() {
-						ui.Button("打开系统设置").OnClick(a.openSettings)
-						ui.Button("重新检查").OnClick(a.recheckPermissions)
-					})
-				})
-				ui.Column().Style(cardStyle).Children(func() {
-					ui.Row().Style(headerRow).Children(func() {
-						ui.Text("安装助手 farrier-helper").Style(s.Of(s.FontSize(14), s.FontWeight(s.Semibold)))
-						ui.Spacer()
-						ui.Badge(func() string { return checkBadge(a.helperStatus.Get()) })
-					})
-					ui.Text("farrier-helper 负责在 App 退出后把旧版本移到备份、换上新版本，失败时自动回滚。它需要和 Farrier 放在一起，或在 PATH 里。").Style(bodyStyle)
-					ui.Text(func() string { return "自检结果：" + a.helperDetail.Get() }).Style(smallStyle)
-				})
-			})
-		})
+		ui.Text(func() string { return a.emptyDetailTitle() }).Style(styleSection)
+		ui.Text(func() string { return a.emptyDetailHint() }).Style(styleCaption)
+		ui.Button("检查更新").Style(btnSecondary).Disabled(func() bool { return a.checking.Get() || a.busy.Get() }).OnClick(a.startCheck)
 	})
 }
 
-// openSettings opens System Settings at Privacy & Security.
-func (a *app) openSettings() {
-	if a.ctx == nil {
-		return
+func (a *app) emptyDetailTitle() string {
+	switch {
+	case a.totalCount() == 0:
+		return "还没有扫描到 App"
+	case strings.TrimSpace(a.query.Get()) != "" && len(a.visibleRows()) == 0:
+		return "没有匹配的 App"
+	case a.tab.Get() == 0:
+		return "没有可更新的 App"
+	case a.tab.Get() == 1:
+		return "没有跳过的更新"
+	default:
+		return "从左侧选择一个 App"
 	}
-	a.ctx.OpenURL(appSettingsURL)
+}
+
+func (a *app) emptyDetailHint() string {
+	switch {
+	case a.totalCount() == 0:
+		return "点一下「检查更新」，Farrier 会扫描本机 App 并检查更新源。"
+	case strings.TrimSpace(a.query.Get()) != "" && len(a.visibleRows()) == 0:
+		return "换个关键词试试，或者清空搜索框查看全部。"
+	case a.tab.Get() == 0:
+		return "可以切到「全部」查看已装 App，或者稍后再检查一次。"
+	case a.tab.Get() == 1:
+		return "在可更新列表里点「跳过此版本」的 App 会出现在这里。"
+	default:
+		return "查看它的版本、更新说明和历史记录。"
+	}
+}
+
+// firstLetter is the monogram on an app tile.
+func firstLetter(name string) string {
+	r := []rune(strings.TrimSpace(name))
+	if len(r) == 0 {
+		return "?"
+	}
+	return strings.ToUpper(string(r[0]))
+}
+
+// statusBadge is the inspector's state badge: solid semantic fill with a
+// glyph and a label, so status never depends on hue alone.
+func (a *app) statusBadge(r row) {
+	ui.Row().Style(
+		badgeBase,
+		s.Background(func() s.Color { return a.rowTone(r).fill() }),
+		s.BorderColor(func() s.Color { return a.rowTone(r).border() }),
+		s.TextColor(func() s.Color { return a.rowTone(r).onFill() }),
+	).Children(func() {
+		ui.Text(func() string { return a.badgeGlyph(r) }).Style(s.Of(s.FontSize(11), s.FontWeight(s.Bold), s.NoWrap(true)))
+		ui.Text(func() string { return a.badgeText(r) }).Style(s.Of(s.FontSize(lucentType.Caption), s.FontWeight(s.Medium), s.NoWrap(true)))
+	})
+}
+
+func staticBadge(glyph, label string, t tone) ui.Element {
+	return ui.Row().Style(badgeBase, s.Background(t.fill()), s.BorderColor(t.border()), s.TextColor(t.onFill())).Children(func() {
+		if glyph != "" {
+			ui.Text(glyph).Style(s.Of(s.FontSize(11), s.FontWeight(s.Bold), s.NoWrap(true)))
+		}
+		ui.Text(label).Style(s.Of(s.FontSize(lucentType.Caption), s.FontWeight(s.Medium), s.NoWrap(true)))
+	})
 }

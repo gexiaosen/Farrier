@@ -41,6 +41,7 @@ type row struct {
 	Notes     string
 	Status    status
 	Err       string
+	CheckedAt int64 // unix seconds of the app's last check, 0 if never
 }
 
 // activity is what an upgrade of one app is doing right now.
@@ -52,12 +53,21 @@ type activity struct {
 	Err    string
 }
 
-// page is which of the window's two pages shows.
+// page is which of the window's pages shows in the main area.
 type page int
 
 const (
 	pageMain page = iota
+	pageHistory
 	pagePermission
+)
+
+// sortMode orders the app list. The default keeps the scan order.
+const (
+	sortDefault = iota
+	sortName
+	sortStatus
+	sortSize
 )
 
 // backend is what the window needs from the app core; *engine.Engine
@@ -72,14 +82,17 @@ type backend interface {
 	ClearSkip(bundleID string) error
 	RecipeList() []recipes.Recipe
 	Doctor() []engine.DoctorCheck
+	History(bundleID string, limit int) ([]store.HistoryEntry, error)
+	HistoryAll(limit int) ([]store.HistoryEntry, error)
 }
 
 // app is the window's state, in signals: what the elements show follows
 // them as they change.
 type app struct {
-	b   backend
-	ctx *ui.Context
-	win window
+	b       backend
+	ctx     *ui.Context
+	win     window
+	version string // app version, filled before Run; empty in tests
 
 	installed *ui.Signal[[]model.InstalledApp]
 	rows      *ui.Signal[[]row]
@@ -92,11 +105,17 @@ type app struct {
 	act       *ui.Signal[map[string]activity]
 	checkedAt *ui.Signal[int64]
 	notice    *ui.Signal[string]
+	query     *ui.Signal[string]
+	sortBy    *ui.Signal[int]
 
 	permStatus   *ui.Signal[string]
 	permDetail   *ui.Signal[string]
 	helperStatus *ui.Signal[string]
 	helperDetail *ui.Signal[string]
+	checks       *ui.Signal[[]engine.DoctorCheck]
+
+	hist    *ui.Signal[[]store.HistoryEntry] // history of the selected app
+	allHist *ui.Signal[[]store.HistoryEntry] // history across every app
 
 	md markdownOptions
 }
@@ -124,10 +143,15 @@ func newApp(b backend) *app {
 		act:          ui.NewSignalFunc(map[string]activity(nil), nil),
 		checkedAt:    ui.NewSignal(int64(0)),
 		notice:       ui.NewSignal(""),
+		query:        ui.NewSignal(""),
+		sortBy:       ui.NewSignal(sortDefault),
 		permStatus:   ui.NewSignal(engine.CheckOK),
 		permDetail:   ui.NewSignal(""),
 		helperStatus: ui.NewSignal(engine.CheckOK),
 		helperDetail: ui.NewSignal(""),
+		checks:       ui.NewSignalFunc([]engine.DoctorCheck(nil), slices.Equal),
+		hist:         ui.NewSignalFunc([]store.HistoryEntry(nil), slices.Equal),
+		allHist:      ui.NewSignalFunc([]store.HistoryEntry(nil), slices.Equal),
 	}
 	if b == nil {
 		return a
@@ -162,6 +186,7 @@ func buildRows(apps []model.InstalledApp, states map[string]store.AppState, list
 		r.Latest = st.LatestVersion
 		r.Notes = st.LatestNotes
 		r.Size = st.LatestSize
+		r.CheckedAt = st.LastCheckedAt
 		switch {
 		case st.Source == string(model.SourceGitHub):
 			r.Source = "GitHub"
@@ -230,6 +255,8 @@ func (a *app) reload() {
 	a.rows.Set(buildRows(apps, states, a.b.RecipeList(), a.checkErrs.Peek()))
 	a.checkedAt.Set(last)
 	a.ensureSelection()
+	a.loadSelectedHistory()
+	a.loadAllHistory()
 }
 
 // refreshDoctor runs the doctor checks and stores what the permission page
@@ -239,6 +266,7 @@ func (a *app) refreshDoctor() {
 		return
 	}
 	checks := a.b.Doctor()
+	a.checks.Set(checks)
 	if c, ok := engine.FindCheck(checks, engine.AppManagementCheck); ok {
 		a.permStatus.Set(c.Status)
 		a.permDetail.Set(c.Detail)
@@ -249,28 +277,77 @@ func (a *app) refreshDoctor() {
 	}
 }
 
-// visibleRows is the rows of the chosen tab.
+// visibleRows is the rows of the chosen tab, narrowed by the search field
+// and ordered by the chosen sort.
 func (a *app) visibleRows() []row {
 	rows := a.rows.Get()
-	switch a.tab.Get() {
-	case 0:
-		out := make([]row, 0, len(rows))
-		for _, r := range rows {
-			if r.Status == statusUpdate {
-				out = append(out, r)
+	tab := a.tab.Get()
+	q := strings.ToLower(strings.TrimSpace(a.query.Get()))
+	out := make([]row, 0, len(rows))
+	for _, r := range rows {
+		switch tab {
+		case 0:
+			if r.Status != statusUpdate {
+				continue
+			}
+		case 1:
+			if r.Status != statusSkipped {
+				continue
 			}
 		}
-		return out
-	case 1:
-		out := make([]row, 0, len(rows))
-		for _, r := range rows {
-			if r.Status == statusSkipped {
-				out = append(out, r)
-			}
+		if q != "" &&
+			!strings.Contains(strings.ToLower(r.Name), q) &&
+			!strings.Contains(strings.ToLower(r.BundleID), q) &&
+			!strings.Contains(strings.ToLower(r.Source), q) &&
+			!strings.Contains(strings.ToLower(sourceText(r.Source)), q) {
+			continue
 		}
-		return out
+		out = append(out, r)
+	}
+	a.sortRows(out)
+	return out
+}
+
+func (a *app) sortRows(rows []row) {
+	switch a.sortBy.Get() {
+	case sortName:
+		slices.SortStableFunc(rows, func(x, y row) int {
+			return strings.Compare(strings.ToLower(x.Name), strings.ToLower(y.Name))
+		})
+	case sortStatus:
+		slices.SortStableFunc(rows, func(x, y row) int {
+			if c := statusRank(x.Status) - statusRank(y.Status); c != 0 {
+				return c
+			}
+			return strings.Compare(strings.ToLower(x.Name), strings.ToLower(y.Name))
+		})
+	case sortSize:
+		slices.SortStableFunc(rows, func(x, y row) int {
+			switch {
+			case x.Size > y.Size:
+				return -1
+			case x.Size < y.Size:
+				return 1
+			}
+			return strings.Compare(strings.ToLower(x.Name), strings.ToLower(y.Name))
+		})
+	}
+}
+
+func statusRank(st status) int {
+	switch st {
+	case statusUpdate:
+		return 0
+	case statusError:
+		return 1
+	case statusSkipped:
+		return 2
+	case statusUnchecked:
+		return 3
+	case statusUpToDate:
+		return 4
 	default:
-		return rows
+		return 5
 	}
 }
 
@@ -409,6 +486,9 @@ func (a *app) summary() string {
 }
 
 func (a *app) emptyListText() string {
+	if q := strings.TrimSpace(a.query.Get()); q != "" && !a.checking.Get() {
+		return fmt.Sprintf("没有匹配「%s」的 App。", q)
+	}
 	switch a.tab.Get() {
 	case 0:
 		if a.checking.Get() {
@@ -422,6 +502,260 @@ func (a *app) emptyListText() string {
 		return "没有跳过的更新。"
 	default:
 		return "还没有扫描到 App。"
+	}
+}
+
+func (a *app) skippedCount() int {
+	n := 0
+	for _, r := range a.rows.Get() {
+		if r.Status == statusSkipped {
+			n++
+		}
+	}
+	return n
+}
+
+func (a *app) totalCount() int { return len(a.rows.Get()) }
+
+// tabCount is the number shown beside a filter segment.
+func (a *app) tabCount(tab int) int {
+	switch tab {
+	case 0:
+		return a.pendingCount()
+	case 1:
+		return a.skippedCount()
+	default:
+		return a.totalCount()
+	}
+}
+
+// findRow returns the row for bundleID from every known app.
+func (a *app) findRow(bundleID string) (row, bool) {
+	for _, r := range a.rows.Get() {
+		if r.BundleID == bundleID {
+			return r, true
+		}
+	}
+	return row{}, false
+}
+
+// appName maps a bundle ID from history to a name the window knows.
+func (a *app) appName(bundleID string) string {
+	for _, r := range a.rows.Get() {
+		if r.BundleID == bundleID {
+			return r.Name
+		}
+	}
+	return bundleID
+}
+
+// loadSelectedHistory refreshes the selected app's history card. Call from a
+// handler or a watcher; it reads the selected ID once.
+func (a *app) loadSelectedHistory() {
+	if a.b == nil {
+		a.hist.Set(nil)
+		return
+	}
+	id := a.selected.Peek()
+	if id == "" {
+		a.hist.Set(nil)
+		return
+	}
+	hist, err := a.b.History(id, 8)
+	if err != nil {
+		a.hist.Set(nil)
+		return
+	}
+	a.hist.Set(hist)
+}
+
+// loadAllHistory refreshes the history page.
+func (a *app) loadAllHistory() {
+	if a.b == nil {
+		a.allHist.Set(nil)
+		return
+	}
+	hist, err := a.b.HistoryAll(50)
+	if err != nil {
+		a.notice.Set("读取更新记录失败：" + err.Error())
+		a.allHist.Set(nil)
+		return
+	}
+	a.allHist.Set(hist)
+}
+
+// openPage shows p in the main area and gives it fresh data.
+func (a *app) openPage(p page) {
+	switch p {
+	case pagePermission:
+		a.refreshDoctor()
+	case pageHistory:
+		a.loadAllHistory()
+	}
+	a.page.Set(p)
+}
+
+// historySummary describes the history page.
+func (a *app) historySummary() string {
+	hist := a.allHist.Get()
+	if len(hist) == 0 {
+		return "还没有更新尝试"
+	}
+	var ok, bad int
+	for _, h := range hist {
+		if h.Status == model.JobOK {
+			ok++
+		} else {
+			bad++
+		}
+	}
+	parts := []string{fmt.Sprintf("最近 %d 条更新尝试", len(hist))}
+	if ok > 0 {
+		parts = append(parts, fmt.Sprintf("成功 %d", ok))
+	}
+	if bad > 0 {
+		parts = append(parts, fmt.Sprintf("失败 %d", bad))
+	}
+	return strings.Join(parts, " · ")
+}
+
+// listCaption is the small line above the app list.
+func (a *app) listCaption() string {
+	vis := len(a.visibleRows())
+	label := "默认排序"
+	switch a.sortBy.Get() {
+	case sortName:
+		label = "按名称"
+	case sortStatus:
+		label = "按状态"
+	case sortSize:
+		label = "按体积"
+	}
+	if q := strings.TrimSpace(a.query.Get()); q != "" {
+		return fmt.Sprintf("匹配 %d 个 · %s", vis, label)
+	}
+	return fmt.Sprintf("%d 个 App · %s", vis, label)
+}
+
+// rowTone is the semantic tone of a row's current status, including a
+// running upgrade. Use it inside bindings only.
+func (a *app) rowTone(r row) tone {
+	if act, ok := a.lookupAct(r.BundleID); ok {
+		switch act.Stage {
+		case "failed":
+			return toneNegative
+		case "done":
+			return tonePositive
+		default:
+			return toneBrand
+		}
+	}
+	switch r.Status {
+	case statusUpdate:
+		return toneInfo
+	case statusSkipped:
+		return toneWarning
+	case statusError:
+		return toneNegative
+	case statusUpToDate:
+		return tonePositive
+	case statusUnchecked:
+		return toneNeutral
+	default:
+		return toneNeutral
+	}
+}
+
+// badgeGlyph is the non-colour cue shown beside the status text.
+func (a *app) badgeGlyph(r row) string {
+	if act, ok := a.lookupAct(r.BundleID); ok {
+		switch act.Stage {
+		case "failed":
+			return "×"
+		case "done":
+			return "✓"
+		default:
+			return "↻"
+		}
+	}
+	switch r.Status {
+	case statusUpdate:
+		return "↑"
+	case statusSkipped:
+		return "–"
+	case statusError:
+		return "!"
+	case statusUpToDate:
+		return "✓"
+	default:
+		return "·"
+	}
+}
+
+// checkTone maps a doctor status onto the shared semantic tones.
+func checkTone(status string) tone {
+	switch status {
+	case engine.CheckOK:
+		return tonePositive
+	case engine.CheckWarn:
+		return toneWarning
+	case engine.CheckFail:
+		return toneNegative
+	default:
+		return toneNeutral
+	}
+}
+
+func checkGlyph(status string) string {
+	switch status {
+	case engine.CheckOK:
+		return "✓"
+	case engine.CheckWarn:
+		return "!"
+	case engine.CheckFail:
+		return "×"
+	default:
+		return "–"
+	}
+}
+
+// checkName gives a doctor check its Chinese label.
+func checkName(name string) string {
+	switch name {
+	case engine.OSCheck:
+		return "系统环境"
+	case engine.DatabaseCheck:
+		return "数据库"
+	case engine.SourcesCheck:
+		return "更新源"
+	case engine.HelperCheck:
+		return "安装助手"
+	case engine.AppManagementCheck:
+		return "App 管理权限"
+	case engine.StagingCheck:
+		return "暂存区"
+	case engine.BackupsCheck:
+		return "备份目录"
+	case "data dir":
+		return "数据目录"
+	case "cache dir":
+		return "缓存目录"
+	case "log dir":
+		return "日志目录"
+	default:
+		return name
+	}
+}
+
+// historyStatus labels a history row.
+func historyStatus(s string) string {
+	switch s {
+	case model.JobOK:
+		return "成功"
+	case model.JobRolledBack:
+		return "已回滚"
+	default:
+		return "失败"
 	}
 }
 

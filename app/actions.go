@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/gexiaosen/farrier/internal/check"
@@ -244,4 +245,40 @@ func (a *app) recheckPermissions() {
 	if a.ctx != nil {
 		a.ctx.Toast("还没有获得 App 管理权限")
 	}
+}
+
+// repoURL is Farrier's source repository, opened from the diagnostics page.
+const repoURL = "https://github.com/gexiaosen/Farrier"
+
+// toggleNav opens p in the main area, or returns to the updates list when p
+// is already showing.
+func (a *app) toggleNav(p page) {
+	if a.page.Peek() == p {
+		a.page.Set(pageMain)
+		return
+	}
+	a.openPage(p)
+}
+
+// copyDiagnostics writes the doctor report to the clipboard.
+func (a *app) copyDiagnostics() {
+	var b strings.Builder
+	ver := a.version
+	if ver == "" {
+		ver = "dev"
+	}
+	fmt.Fprintf(&b, "Farrier %s\n", ver)
+	fmt.Fprintf(&b, "Lucent UI tokens sha256 %s\n\n", lucentTokensSHA256)
+	checks := a.checks.Peek()
+	if len(checks) == 0 {
+		b.WriteString("(自检尚未运行)\n")
+	}
+	for _, c := range checks {
+		fmt.Fprintf(&b, "%s [%s]: %s\n", checkName(c.Name), c.Status, c.Detail)
+	}
+	if a.ctx == nil {
+		return
+	}
+	a.ctx.WriteClipboard(b.String())
+	a.ctx.Toast("已复制诊断信息")
 }

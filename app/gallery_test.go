@@ -1,0 +1,124 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package main
+
+import (
+	"bytes"
+	"image/jpeg"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/gexiaosen/farrier/internal/engine"
+)
+
+// TestGallery renders the Lucent UI state gallery headlessly through
+// ui.Tester (CPU raster of the real view, no window, no desktop control).
+//
+//	FARRIER_GALLERY_DIR=../docs/ui/gallery go test -run TestGallery .
+//
+// The images are review artifacts, not pixel-exact cross-machine goldens:
+// font rasterization differs between macOS and CI Linux.
+func TestGallery(t *testing.T) {
+	dir := os.Getenv("FARRIER_GALLERY_DIR")
+	if dir == "" {
+		t.Skip("set FARRIER_GALLERY_DIR to render the state gallery")
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatalf("mkdir %s: %v", dir, err)
+	}
+	snap := func(tt *ui.Tester, name string) {
+		t.Helper()
+		tt.Frame()
+		img := tt.Image()
+		w, h := img.Bounds().Dx(), img.Bounds().Dy()
+		if w == 0 || h == 0 {
+			t.Fatalf("%s: empty image", name)
+		}
+		var buf bytes.Buffer
+		if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: 90}); err != nil {
+			t.Fatalf("%s: encode: %v", name, err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name+".jpg"), buf.Bytes(), 0o644); err != nil {
+			t.Fatalf("%s: write: %v", name, err)
+		}
+	}
+
+	// 1. Updates list, light, default 1060x700 window.
+	{
+		a := newApp(fixture())
+		tt := ui.NewTester(a.view, 1060, 700)
+		snap(tt, "01-updates-light")
+	}
+	// 2. Updates list, dark.
+	{
+		a := newApp(fixture())
+		tt := ui.NewTesterWith(a.view, 1060, 700, ui.TesterOptions{Dark: true})
+		snap(tt, "02-updates-dark")
+	}
+	// 3. Selected app with a download in progress (numeric morph state).
+	{
+		a := newApp(fixture())
+		a.busy.Set(true)
+		a.setAct("io.github.tancheng33.tingo", activity{Stage: "downloading", Done: 7_300_000, Total: 14_600_000})
+		tt := ui.NewTester(a.view, 1060, 700)
+		snap(tt, "03-upgrade-progress")
+	}
+	// 4. Selected app whose upgrade failed.
+	{
+		a := newApp(fixture())
+		a.setAct("io.github.tancheng33.tingo", activity{Stage: "failed", Err: "helper exited with status 1"})
+		tt := ui.NewTester(a.view, 1060, 700)
+		snap(tt, "04-upgrade-failed")
+	}
+	// 5. Empty skipped tab.
+	{
+		a := newApp(fixture())
+		tt := ui.NewTester(a.view, 1060, 700)
+		mustClick(t, tt, "已跳过")
+		snap(tt, "05-skipped-empty")
+	}
+	// 6. Search with no match.
+	{
+		a := newApp(fixture())
+		tt := ui.NewTester(a.view, 1060, 700)
+		if err := tt.Focus("搜索 App"); err != nil {
+			t.Fatalf("focus search: %v", err)
+		}
+		tt.Type("zzz")
+		snap(tt, "06-search-empty")
+	}
+	// 7. History page.
+	{
+		a := newApp(fixture())
+		tt := ui.NewTester(a.view, 1060, 700)
+		mustClick(t, tt, "更新记录")
+		snap(tt, "07-history")
+	}
+	// 8. Permission onboarding (App Management missing).
+	{
+		fb := fixture()
+		setCheck(fb, engine.AppManagementCheck, engine.CheckFail, "cannot modify /Applications: permission denied")
+		a := newApp(fb)
+		tt := ui.NewTester(a.view, 1060, 700)
+		snap(tt, "08-permission-onboarding")
+	}
+	// 9. Diagnostics: all checks with one warning, scrolled to show checks.
+	{
+		fb := fixture()
+		setCheck(fb, engine.BackupsCheck, engine.CheckOK, "backups directory is writable")
+		a := newApp(fb)
+		tt := ui.NewTester(a.view, 1060, 700)
+		mustClick(t, tt, "权限与自检")
+		tt.Scroll(ui.Point{X: 680, Y: 480}, 0, 500)
+		snap(tt, "09-diagnostics")
+	}
+	// 10. Reduce Motion: same information, static ambience.
+	{
+		a := newApp(fixture())
+		tt := ui.NewTesterWith(a.view, 1060, 700, ui.TesterOptions{ReduceMotion: true})
+		snap(tt, "10-reduce-motion")
+	}
+}

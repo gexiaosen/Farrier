@@ -1,0 +1,114 @@
+# Farrier — Project Lucent UI Contract
+
+Core version: 0.3.0-draft  
+Token schema: 1  
+Project: **Farrier**（本机软件更新器）  
+Platforms: **macOS 桌面（MyGo 原生 `ui`，Go）**；Windows / Linux 复用同一份 `app/` 视图  
+Resolved token SHA256: `f604def1d5736dad3e2bcc8d5c2f32e5659b7e0ed402733d4ea91cc9843ef290`
+
+Farrier 的界面遵循 lucent-ui 0.3.0-draft 的设计语言，但保持原生：不是 Web 页面，不使用任何第三方商标、素材或图标。所有玻璃/色彩语言都来自 `app/tokens.resolved.json` → `app/lucent_tokens_gen.go`（由 `scripts/gen_lucent_go.py` 确定性生成，禁止手改）。
+
+## 1. Product frame
+
+- **Primary users and tasks**：macOS 普通用户与开发者；打开窗口后一眼看清「有几个 App 可更新」，选中某个 App 查看版本/体积/来源/更新说明/历史，然后「更新到 X」「跳过此版本」或「全部更新」；权限缺失时完成引导；需要排查时打开「权限与自检」与「更新记录」。
+- **Brand attributes and protected identity assets**：Farrier（蹄铁匠）——稳、克制、可靠；品牌标记是自绘马蹄铁 `icoMark` + 暖棕品牌色（`brand.fill`/`brand.text`）。不借用 Apple 或任何第三方商标、图标、文案。
+- **Content/data density**：`regular`（桌面窗口 1060×700 默认，最小 860×600）。
+- **Inputs**：鼠标指针（hover / 右键上下文菜单 / 滚轮）、键盘（列表方向键、`Cmd+R` 检查更新、`Cmd+Shift+U` 全部更新）、触控板；菜单栏托盘（打开 / 检查更新 / 退出）。
+- **Supported viewports/windows**：默认 1060×700，最小 860×600；侧栏固定 304 DIP（内容区 272），右侧内容区自适应。
+- **Localization and RTL requirements**：当前文案为简体中文；布局使用逻辑方向（Row 顺序），未做 RTL 镜像验证（见 §7）。
+- **Accessibility requirements**：遵循 `core/accessibility.md` 的角色对比度（token 审计 PASS）；状态绝不只靠颜色（状态徽章 = 实色底 + 符号 + 文字）；所有可交互控件有可读标签（`Label`）；列表、搜索框、按钮支持键盘焦点；`Reduce Motion` / `Reduce Transparency` 有替代路径。
+
+## 2. Information architecture
+
+- **Navigation model**：左侧栏常驻 = 品牌头 + 「待更新」概览卡 + 搜索框 + 三段筛选（可更新 / 已跳过 / 全部，带计数与滑动选择透镜）+ 列表工具条（计数 + 排序菜单）+ App 列表 + 底部两个页面入口（更新记录 / 权限与自检，带状态圆点）。右侧为主工作区。
+- **Primary screens**：
+  - **更新中心**（`pageMain`）：顶部标题 + 摘要行 + 「检查更新」+「全部更新 (N)」；下方 = 选中 App 详情（Hero 卡、进度卡、更新说明、该 App 更新记录）或空态卡。
+  - **更新记录**（`pageHistory`）：全部 App 的最近更新尝试（返回更新；侧栏按钮再次点击也返回）。
+  - **权限与自检**（`pagePermission`）：App 管理权限引导（缺失时）/ 就绪卡、安装助手卡、完整自检明细（8 项左右）、关于卡（版本、GPL、复制诊断信息、GitHub 仓库、token 指纹）。
+- **Global primary action**：`全部更新 (N)`（品牌实底按钮）；次主操作 `检查更新`（中性按钮）。
+- **Independent task regions and local actions**：详情 Hero 的 `更新到 X` / `跳过此版本` / `取消跳过`；行右键菜单（更新到 / 跳过 / 取消跳过 / 上次检查 / 复制 Bundle ID）；权限页 `打开系统设置` / `重新检查`；关于卡 `复制诊断信息` / `打开 GitHub 仓库`。
+
+## 3. Overrides
+
+差异只声明在 [`app/lucent.overrides.json`](lucent.overrides.json)，由 lucent-ui 的 `scripts/resolve_tokens.py` 解析并跑完整对比度审计（含组合对比度）。
+
+| Role/group | Project value/reason | Core role preserved? |
+|---|---|---|
+| `brand.text` / `brand.fill` / `brand.onFill` | 浅色：text/fill `#8C431A`、onFill `#FFFFFF`；深色：text `#E7A876`、fill `#F0B183`、onFill `#17181D`。取自蹄铁匠/马具的暖棕皮革与黄铜，保证浅/深底上的文字与实底按钮对比度通过审计 | Yes |
+| Typography | 不覆盖，沿用 core desktop 角色（Display/ScreenTitle/Section/CardTitle/Body/Caption/DenseMetadata/Metric） | Yes |
+| Density | 不覆盖，`regular` | Yes |
+| Radius | `hero 24 / card 20 / panel 16 / tile 12 / small 8`——比默认更圆润的桌面卡片层级 | Yes |
+| Business status colors | 不覆盖；positive/negative/warning/info 全部来自 core 语义色 | Yes |
+| `x-` extensions | 未使用 | — |
+
+受保护的无障碍阈值、弹簧/缓动规范与 Reduce Motion 行为不是项目可覆盖项。dark 主题的 `selection.fill`（浅色透镜 `#E8EBF2`、`onFill #17181D`）是 core 声明的角色，项目不覆盖。
+
+## 4. Layer mapping
+
+- **Air surfaces**：窗口根层 `styleAir` = 135° Oklab 线性渐变（`air.base → air.ice → air.mint`）+ 三个大范围径向柔光（`air.warm` / `air.ice` / `air.mint`）；静态绘制一次，不参与动画。
+- **Opaque/nearly opaque Content surfaces**：内容卡（Hero、说明、进度、更新记录、空态、自检卡等）使用 `surface.content`（`cSurface`，直接不透明）；小控件/标签用 `surface.raised`（`cSurfaceSoft`）。详情 Hero 与空态卡使用 `surface.content @ 0.94` 的近不透明底——这是「近不透明」允许的下限，下面没有嵌套玻璃。
+- **Translucent Control/overlay surfaces**：仅侧栏使用 `surface.overlay`（`cOverlay`，浅色 0.72 半透明），并且只有这一层；控件状态使用 `control.hover/pressed/disabledFill/disabledText`；选中行使用 `selection.fill/onFill`（列表选择透镜与分段滑动透镜同一个角色）；浮层菜单/提示由 MyGo 原生 popover 绘制，消费映射后的 `ui.Theme`。
+- **Reduce Transparency substitutions**：`a.material(solid, translucent)` 读取 `ctx.Preferences().ReduceTransparency`；开启时侧栏回退为不透明 `cOverlay` 实色，不再透出 Air。
+- **Places where nesting glass is explicitly avoided**：内容卡内不再包任何半透明面板；列表行 hover 用半透明色叠加但不新建材质层；更新说明 `markdown.View` 直接画在 Content 卡上；品牌 emblem/tile 是不透明渐变方块，不是玻璃。
+
+## 5. Component inventory
+
+| Component | Implementation | States complete | Keyboard/reader | Golden ID | Status |
+|---|---|---|---|---|---|
+| Button / async button | `app/theme.go` `btnPrimaryStyle`/`btnSecondary`/`btnGhostStyle`/`btnChipStyle`/`btnNavStyle`（hover/pressed/disabled/focus 走 MyGo 控件状态；`transPress` 按压反馈） | default / hover / pressed / disabled / busy（检查中 spinner） | MyGo 按钮原生可聚焦；标签 `Label(...)`；测试 `TestCheckUpdates`、`TestUpgradeOneWithProgress`、`TestKeyboardShortcuts` | BTN-01..05 | pass（无窗口结构/交互）；视觉 golden unverified |
+| Card / metric | `app/theme.go` `styleCard`/`styleCardQuiet`/`styleSection`/`styleCardTitle`；`app/view.go` `heroCard`（`lucentType.Metric` + `ContentTransition` numeric）；`app/detail.go` `detailHero`/`versionMetric`/`metaChip` | 有数据 / 空 / 错误 / 更新中 / 失败 | 语义标题层级；状态徽章带符号+文字 | CRD-01、MET-01 | pass（结构）；视觉 golden unverified |
+| Input / search | `app/view.go` `searchField`（`ui.SearchField(a.query)`，Label「搜索 App」，占位「搜索 App、Bundle ID 或来源」）；标签样式 | 空 / 有查询 / 无匹配（`emptyListText`、`emptyDetail`） | 可聚焦输入；`TestSearchFiltersList` | INP-01..03 | pass |
+| Navigation | `app/view.go` `sidebarFooter`/`navButton`/`toggleNav`；`app/pages.go` `pageSubHeader`（返回更新） | 默认 / 当前页高亮（`a.page` 绑定色）/ 权限状态圆点 | 按钮标签；再次点击当前入口返回更新；`TestHistoryPage`、`TestPermissionPage` | NAV-01..03 | pass |
+| List / table | `app/view.go` `appList`（`ui.List` 虚拟列表，`.Select(a.selected)` 键盘导航，`.RowLabel`）、`appRow`（选中态反色、hover 半透明叠加）、`rowTrailLabel`、`rowMeta`；`filterTabs`（`SegmentedBase` + 真实滑动透镜）；排序 popover；行上下文菜单；`app/pages.go` `historyPage`/`historyPageRow` | 可更新 / 已跳过 / 全部 / 搜索无匹配 / 空检查 / 行更新中 / 行失败 / 排序 4 种 | 方向键切换选中（`TestKeyboardListNavigation`）；`RightClick` + `ChooseMenuItem`（`TestRowContextMenu`）；`RowLabel`（名称+版本行） | LST-01..08 | pass（结构/键盘/菜单）；视觉 golden unverified |
+| Chart | 未使用 | — | — | — | not applicable |
+| Toast / dialog | 原生 `ctx.Toast`（检查完成、已复制 Bundle ID、已复制诊断信息）；popover 菜单与提示气泡走 MyGo 原生 | 信息 | 菜单项文本；`TestSortMenu`、`TestRowContextMenu` | FDB-01..02 | pass（结构）；视觉 golden unverified |
+| Loading / empty / error | `app/theme.go` `Spinner` 映射；`app/view.go` `banner`、`emptyDetail`、`bigEmptyCard`；`app/detail.go` `progressArea`/`stepChip`/`progressSteps` | 初始未检查 / 检查中 / 空 tab / 搜索无匹配 / 无数据库 / 升级中 / 升级失败 / 自检失败引导 / 自检就绪 | 文案与符号并存；`TestCheckUpdates`、`TestNoDatabase`、`TestPermissionPage`、`TestUpgradeAllOneFails` | STA-01..09 | pass（结构/状态切换）；视觉 golden unverified |
+
+状态图库（headless `ui.Tester` CPU 栅格化，非桌面截图、非桌面操控）：[`docs/ui/gallery/`](../docs/ui/gallery/)（10 张，见 `docs/ui/golden-manifest.json`）。生成命令：
+
+```sh
+cd app && FARRIER_GALLERY_DIR=../docs/ui/gallery go test -count=1 -run TestGallery .
+```
+
+## 6. Motion mapping
+
+五类共享语义的一一落点（时长来自解析后的 motion token：press / hover / value / expand / toast / reveal / hero / ambient / spinner / skeleton）：
+
+- **Selection lens**：① 三段筛选的滑动透镜——单个真实 `ui.Box` 绝对定位，用 `ui.AnimateTo(4+tab*88, transLens)` + `ui.LivePose`，spring 280ms / bounce 0.14，切换 tab 时从旧段滑到新段，不是三段各自闪一下；② App 列表选中行——`ui.List.Select(a.selected)` + `SelectionColor/SelectionTextColor`，行内容通过 `lr.Selected()` 在选中时翻为 `selection.onFill`，让选中行读作一整块「深色透镜」（暗色主题为 tokens 规定的浅色透镜）。
+- **Press light**：所有按钮样式带 `ui.Animate(transPress)` + `s.Pressed(s.Scale(0.97), s.Y(0/+1))`（主/次按钮上浮 -1 → 按下回 0 并缩到 0.97），hover 用 `transHover` 变色；卡片不假装可点击（详情卡无 hover 反应）。
+- **Numeric morph**：侧栏「待更新」大数字与详情 Hero 的版本号、进度百分比、阶段文本使用 `ui.ContentTransition{Numeric:true}` / `{Morph:true}`（`animValue` spring 300ms / bounce 0.10），只在数值变化时对变化区域做数字形变，不重播整页入场。
+- **Hero continuity**：详情 Hero 的 App 名称 `ContentTransition(contentHero)` + `ui.Animate(detailTitleTransition)`（`Match:"detail-title"`，`animHero` spring 420ms / bounce 0.05）；切换选中 App 时标题作为同一身份从旧位置形变到新位置；被中断（连续快速切换）由 MyGo 动画系统接管。
+- **Local ambience**：仅侧栏「待更新」卡右上角一团品牌柔光 `brandGlow`（190×140，`s.Overflow(Clip)` 限定在卡片内），`ui.Loop(seconds(AmbientMs), EaseInOut)` + `ui.LiveOpacity(ambientPulse(loop))`，只改 opacity（不改布局/几何）；`Reduce Motion` 时 `ui.Loop` 停在终点，柔光静止——信息与任务不变。
+- **Decorative degradation order**：先去掉/静止局部柔光与渐变光晕 → 缩短/取消弹簧改为淡入（Reduce Motion 由 MyGo 统一接管）→ 去掉 hover 颜色过渡；语义反馈（选中、进度、错误、焦点环）始终保留。
+- **Reduce Motion behavior**：`ui.Loop` 停在终点；`ui.AnimateTo`/`ContentTransition`/弹簧在 Reduce Motion 下由 MyGo 变成即时或淡化；`TestReduceMotionAndDarkStillWork` 在 `ReduceMotion:true` 下验证全部关键信息与操作可达。
+- **Reduce Transparency behavior**：侧栏从 0.72 半透明 `surface.overlay` 切换为实色 `surface.overlay`（`a.material`），内容层级不变。
+
+120fps 是工程目标，不是已认证结果：本机尚未采集 Release 设备帧时间/掉帧轨迹，详见 [`docs/ui/motion-benchmark.md`](../docs/ui/motion-benchmark.md)（状态 `unverified`）。
+
+## 7. Verification record
+
+| Layer | Command/evidence | Result |
+|---|---|---|
+| Token resolution + audit | `python3 /Users/eason/.agents/skills/lucent-ui/scripts/resolve_tokens.py --overrides app/lucent.overrides.json --check` → `PASS: override is compatible; sha256=f604…f290`；`audit.py --self-check` → `PASS: 733 static checks; minimum contrast 4.54:1 (light.control.disabledText)`；`resolve_tokens.py` 重复输出与仓库文件逐字节一致 | **pass**（静态令牌审计；不代表视觉/无障碍认证） |
+| Generated drift | `python3 scripts/gen_lucent_go.py --check` → `PASS: … matches tokens`；CI `ci.yml` 已加同命令 | **pass** |
+| Platform compile/typecheck | `gofmt -l cmd internal app recipes` 干净；`go vet ./...`；`(cd app && go tool mygo vet .)`（MyGo 原生 lint：禁止 view body 内读信号、禁止 Hover 内绑定函数等）；`go test -count=1 ./...`（`app` 16 个无窗口测试 + 1 个可选状态图库渲染测试）；三端交叉编译 | **pass** |
+| Visual goldens | 状态图库 10 张由 `ui.Tester.Image()`（CPU 栅格化、固定时钟）生成并人工目检；未建立跨机器像素 golden 对照与阈值 | **unverified**（图库为评审证据，不是像素认证） |
+| Keyboard + screen reader | 键盘：方向键列表导航、`Cmd+R`、`Cmd+Shift+U` 有无窗口测试；VoiceOver/NVDA 实机朗读未测 | **unverified**（键盘结构 pass，读屏实机 unverified） |
+| 200% text/zoom + RTL/long text | 未做缩放/长英文/RTL 实机验证 | **unverified** |
+| Reduce Motion/Transparency | 无窗口测试覆盖 `ReduceMotion:true`、`Dark:true`、`ReduceTransparency:true` 的信息与操作可达；真机系统开关未人工确认 | **pass（无窗口） / 真机 unverified** |
+| Rich motion / 120fps | 未采集 Release 设备 trace / P95 / 掉帧 | **unverified** |
+
+## 8. Migration
+
+- **Previous core version**：无（Farrier 首次接入 lucent-ui 0.3.0-draft；此前 UI 是临时手写主题，无 token 来源）。
+- **Token diff reviewed by**：项目所有者（本轮）；只有 `brand.*` 与 `radius.*` 覆盖，其余继承 core。
+- **Component behavior changes**（旧 → 新）：
+  - 布局：单栏「左侧列表 + 右侧详情」保留，但窗口 880×580 → 1060×700（最小 700×460 → 860×600）；新增侧栏概览卡、搜索、排序、底部两个页面入口。
+  - 分段筛选：旧原生分段 → `SegmentedBase` 三段 + 真实滑动选择透镜 + 计数。
+  - 详情：旧纯文本块 → Hero 卡（品牌 tile、标题 morph、版本度量、来源/体积/时间芯片、状态徽章、主次按钮）+ 进度卡（4 步 chip + 进度条）+ 更新说明卡 + 该 App 更新记录卡。
+  - 权限：旧独立「权限」顶栏按钮 → 侧栏「权限与自检」页：失败时先引导，就绪时显示完整自检明细（8 项左右，本地化名称）+ 安装助手 + 关于卡（复制诊断信息、GitHub 仓库、token 指纹）。
+  - 新增页面「更新记录」：全部 App 的最近更新尝试（来自 `store.AllHistory` / `engine.HistoryAll`，只读）。
+  - 新增交互：搜索（名称/Bundle ID/来源）、4 种排序、行右键菜单、`Cmd+R`/`Cmd+Shift+U` 快捷键、上下文菜单复制 Bundle ID。
+  - 业务逻辑未变：`internal/engine` 只在末尾追加 `History`/`HistoryAll` 只读方法；升级、跳过、校验、helper 替换路径不变。
+- **Regenerated files**：`app/tokens.resolved.json`、`app/lucent_tokens_gen.go`（sha256 `f604→…`；生成文件，不手改）。
+- **Evidence invalidated by this upgrade**：旧 `app/view_test.go` 的界面断言全部重写（fakeBackend 补 `History`/`HistoryAll`）；旧截图/旧视觉证据作废；本轮未发版（版本号、tag、Release 均未动）。

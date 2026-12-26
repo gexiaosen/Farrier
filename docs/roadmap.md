@@ -94,6 +94,16 @@
 - [x] 实测清理项：staging 2 个残留（verify 留下的 BuhoLaunchpad、DaisyDisk）已清，`doctor` 全 ✓；未发现需要改代码的 bug（Telegram 是网络超时；PlayCover 是 Sparkle 同 build 边界，判定正确）
 - [x] 打 tag 发 0.1.0（2026-12-26 已发布，见 M7）
 
+### M9 UI 重做（Lucent UI，2026-12-26，未发版）
+- [x] 接入 lucent-ui 0.3.0-draft 令牌治理：`app/lucent.overrides.json`（仅品牌暖棕 + 圆角）、`scripts/resolve_tokens.py` 审计 PASS（最低对比度 4.54:1）、`scripts/gen_lucent_go.py` 从 `app/tokens.resolved.json` 确定性生成 `app/lucent_tokens_gen.go`；CI 增加 `gen_lucent_go.py --check` 漂移检查
+- [x] 主题与分层（`app/theme.go`、`app/icons.go`）：token → 自适应色/字号/密度/圆角/动效；Air 渐变根层、近不透明 Content 卡、仅侧栏一层半透明 Overlay（Reduce Transparency 回退实色）；自绘 24×24 线性 SVG 图标集（无第三方素材）；`lucentTheme` 映射到 MyGo 原生控件
+- [x] 重写主窗口（`app/view.go`、`app/detail.go`、`app/pages.go`）：侧栏品牌头 + 「待更新」概览卡（Metric 数字 morph + 局部柔光）+ 搜索框 + 三段筛选（`SegmentedBase` + 真实滑动选择透镜 + 计数）+ 排序菜单 + 虚拟列表（选中行反色透镜、右键菜单）+ 底部「更新记录 / 权限与自检」入口（状态圆点）；详情 Hero（标题 Hero continuity morph、版本度量、来源/体积/时间芯片、状态徽章、更新到/跳过/取消跳过）+ 四步进度卡 + 更新说明卡 + 该 App 更新记录卡；默认窗口 1060×700（最小 860×600）
+- [x] 丰富功能：搜索（名称/Bundle ID/来源，无匹配空态）、4 种排序、全局「更新记录」页（`engine.History`/`HistoryAll` + `store.AllHistory` 只读扩展）、完整「权限与自检」诊断页（约 8 项自检中文化、安装助手、关于卡：版本/GPL/复制诊断信息/打开 GitHub 仓库/token 指纹）、`Cmd+R` 检查更新 / `Cmd+Shift+U` 全部更新、列表方向键导航、右键菜单（更新/跳过/取消跳过/上次检查/复制 Bundle ID）
+- [x] 测试与证据：`app/view_test.go` 重写为 16 个无窗口测试（含搜索/排序/历史/诊断/右键/快捷键/方向键/Reduce Motion/Dark/Reduce Transparency/无数据库降级，全部 `Untracked()==0`）；`app/gallery_test.go` 用 `ui.Tester.Image()` 无窗口渲染 10 张状态图库到 `docs/ui/gallery/`；产出 `app/DESIGN.md`、`docs/ui/conformance.md`、`docs/ui/motion-benchmark.md`、`docs/ui/golden-manifest.json`
+- [x] 验证：gofmt / `go vet ./...` / `go test -count=1 ./...` / `(cd app && go tool mygo vet .)` 全绿；三端交叉编译通过；未打开 GUI 窗口（遵循不操控电脑约定）
+- [ ] 未验证项（按 lucent-ui 证据规则标 `unverified`）：VoiceOver 实机朗读、200% 文本缩放 / 长英文 / RTL、真机 Reduce Motion/Transparency 人工确认、Release 设备 120fps / 4ms P95 trace、跨机器像素 golden
+- [ ] 未发版：`app/mygo.json` 版本未动，未 tag / push / 发 Release（待用户决定）
+
 ## 排期
 
 | 周 | 日期 | 里程碑 |

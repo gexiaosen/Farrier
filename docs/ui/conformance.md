@@ -1,0 +1,74 @@
+# Farrier UI — Lucent UI Conformance Record
+
+> 状态日期：2026-12-26 · core `0.3.0-draft` · resolved token sha256 `f604def1d5736dad3e2bcc8d5c2f32e5659b7e0ed402733d4ea91cc9843ef290`
+> 契约原文：[`app/DESIGN.md`](../../app/DESIGN.md) · 令牌源：[`app/lucent.overrides.json`](../../app/lucent.overrides.json) → [`app/tokens.resolved.json`](../../app/tokens.resolved.json) → [`app/lucent_tokens_gen.go`](../../app/lucent_tokens_gen.go)
+> 证据状态只用 `pass` / `fail` / `unverified`；静态检查不等于视觉、无障碍或 120fps 认证。
+
+## 1. 认证等级（按 lucent-ui `core/conformance.md`）
+
+| Level | 含义 | 本项目状态 | 依据 |
+|---|---|---|---|
+| L0 Token-ready | 令牌与项目差异可解析、可审计、生成物无漂移 | **pass** | resolver `--check` PASS；`audit.py --self-check` PASS（733 项静态检查，最低组合对比度 4.54:1）；`gen_lucent_go.py --check` PASS；CI 已加漂移检查 |
+| L1 Component-complete | 共享组件契约已实现且有状态矩阵/键盘/读屏/编译证据 | **部分 pass** | 状态矩阵与键盘/菜单交互有无窗口测试（16 个）；MyGo 原生读屏（VoiceOver）实机朗读未测 → unverified |
+| L2 Cross-project | 同一 core 在两种产品形态上验证 | **unverified** | 仅 Farrier 单项目接入；未做第二产品或跨项目 golden 对照 |
+| L3 Production | 真机无障碍 + Release 设备动效 + 生产 golden | **unverified** | 未采集 VoiceOver、真机 Reduce Motion/Transparency 人工确认、Release 帧轨迹 |
+
+## 2. 状态矩阵（无窗口 `ui.Tester`，非桌面操控）
+
+命令：
+
+```sh
+gofmt -l cmd internal app recipes        # 空
+go vet ./...
+go test -count=1 ./...
+(cd app && go tool mygo vet .)           # MyGo 原生 lint，0 issue
+GOOS=darwin|windows|linux GOARCH=amd64 go build ./...
+cd app && FARRIER_GALLERY_DIR=../docs/ui/gallery go test -count=1 -run TestGallery .
+```
+
+| 维度 | 覆盖证据 | 结果 |
+|---|---|---|
+| 令牌解析 + 对比度审计 | `resolve_tokens.py --overrides app/lucent.overrides.json --check` → `PASS: override is compatible`；`--output` 与仓库 `tokens.resolved.json` 逐字节一致；`audit.py --self-check` → `PASS: 733 static checks; minimum contrast 4.54:1 (light.control.disabledText)` | pass |
+| 生成物漂移 | `python3 scripts/gen_lucent_go.py --check` → `PASS: … matches tokens`；`app/lucent_tokens_gen.go` 首行标注生成来源与 sha256 | pass |
+| 平台编译 / 类型检查 | gofmt / `go vet ./...` / `go tool mygo vet .` / 三端交叉编译（darwin·windows·linux）全部通过 | pass |
+| 核心渲染不变量 | 每个测试末尾断言 `tt.Untracked() == 0`：不存在「视图外读一次信号」的失效绑定 | pass |
+| 初始 / 选中 / 详情 | `TestViewShowsUpdates`（更新数、版本行、来源、体积、更新说明、更新记录卡） | pass |
+| 跳过 / 取消跳过 / 空 tab | `TestSelectSkipAndClear`（列表、摘要、空态文案） | pass |
+| 升级进度 / 失败 / 全部更新 | `TestUpgradeOneWithProgress`（50% 数值、阶段文案、四步 chip）、`TestUpgradeAllOneFails`（顺序、失败保留、错误文本）、`TestKeyboardShortcuts`（`Cmd+Shift+U`） | pass |
+| 检查更新 / 错误 / 无源 | `TestCheckUpdates`（未检查空态 → 1 个更新 + 1 个失败 → 全部 tab 状态解释） | pass |
+| 搜索 / 排序 | `TestSearchFiltersList`（输入过滤、无匹配空态、清空恢复）、`TestSortMenu`（popover 菜单按体积/按名称） | pass |
+| 更新记录页 | `TestHistoryPage`（摘要计数、成功/失败行、返回与侧栏 toggle）、`TestHistoryPageEmpty` | pass |
+| 权限与自检页 | `TestPermissionPage`（缺失→引导；授权→回主界面；就绪→完整 8 项检查、安装助手、关于卡）、`TestDiagnosticsCopyAndRepo`（剪贴板诊断文本、GitHub 链接） | pass |
+| 上下文菜单 | `TestRowContextMenu`（右键 → 复制 Bundle ID；右键 → 跳过此版本） | pass |
+| 键盘 | `TestKeyboardShortcuts`（`Cmd+R` 检查更新、`Cmd+Shift+U` 全部更新）、`TestKeyboardListNavigation`（列表 ↓/↑ 切换选中并刷新详情） | pass（结构） |
+| Reduce Motion / Dark / Reduce Transparency | `TestReduceMotionAndDarkStillWork`：三种 `ui.TesterOptions` 下关键信息与操作可达、`Untracked()==0`；状态图 `10-reduce-motion.jpg` | pass（无窗口）；真机系统开关人工确认 unverified |
+| 无数据库降级 | `TestNoDatabase`：错误横幅、空列表、检查更新不 panic、历史空态、自检未运行空态 | pass |
+| 200% 文本缩放 / 长英文 / RTL | 未执行 | unverified |
+| 视觉 golden 像素对照 | 图库 10 张（`golden-manifest.json`）由 `ui.Tester.Image()` 固定时钟渲染并人工目检；未建立跨机器阈值对照 | unverified |
+| 真机读屏（VoiceOver） | 未执行 | unverified |
+| 丰富动效 / 120fps | 未采集 Release 设备 trace | unverified（见 [`motion-benchmark.md`](motion-benchmark.md)） |
+
+## 3. 状态图库索引
+
+所有图片在 [`gallery/`](gallery/)，清单见 [`golden-manifest.json`](golden-manifest.json)。视口 1060×700，固定时钟；非像素级 golden。
+
+| ID | 文件 | 状态 |
+|---|---|---|
+| GAL-01 | `gallery/01-updates-light.jpg` | 浅色 · 2 个更新 · Tingo 选中 |
+| GAL-02 | `gallery/02-updates-dark.jpg` | 深色 · 同状态（选中行按 core 令牌为浅色透镜） |
+| GAL-03 | `gallery/03-upgrade-progress.jpg` | 下载 50%（7.3 MB / 14.6 MB）· 四步进度 · 数字 morph 目标 |
+| GAL-04 | `gallery/04-upgrade-failed.jpg` | 升级失败 · 红色描边进度卡 + 错误原因 |
+| GAL-05 | `gallery/05-skipped-empty.jpg` | 已跳过空态 |
+| GAL-06 | `gallery/06-search-empty.jpg` | 搜索无匹配空态 |
+| GAL-07 | `gallery/07-history.jpg` | 更新记录页（1 失败 1 成功，侧栏入口高亮） |
+| GAL-08 | `gallery/08-permission-onboarding.jpg` | 权限缺失引导 + 安装助手 + 自检明细 |
+| GAL-09 | `gallery/09-diagnostics.jpg` | 全部就绪（含滚动）· 8 项检查 + 关于卡（版本、GPL、诊断按钮、token 指纹） |
+| GAL-10 | `gallery/10-reduce-motion.jpg` | Reduce Motion：同一信息，局部柔光静止 |
+
+## 4. 已知偏差与未完成项
+
+- **读屏**：控件有可读标签（按钮 `Label`、列表 `RowLabel`、搜索框 `Label`、popover 菜单项文本），但未做 VoiceOver 实机朗读与焦点顺序录音。
+- **RTL / 200% 缩放 / 长英文**：本轮未测；`s.SingleLine(true)` 的文案在极窄宽度下会省略，但没有截图证据。
+- **暗色选中行**：`selection.fill` 在 core dark 主题是浅色 `#E8EBF2`（`onFill #17181D`），项目按令牌原样使用，未覆盖。
+- **像素 golden**：当前图库用于人工审查；若要升级为 CI 视觉回归，需要固定字体渲染环境再录基线。
+- **未发版**：本轮未改 `app/mygo.json` 版本号，未 tag / push / 发 Release（遵循 lucent-ui "不得因使用技能而发布" 与用户约定）。

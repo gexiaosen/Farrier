@@ -17,6 +17,8 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+      - name: Check Lucent UI token drift
+        run: python3 scripts/gen_lucent_go.py --check
       - name: Check formatting
         run: |
           unformatted=$(gofmt -l cmd internal app recipes)

@@ -1,0 +1,373 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package main
+
+import (
+	"fmt"
+	"time"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown"
+
+	"github.com/gexiaosen/farrier/internal/model"
+	"github.com/gexiaosen/farrier/internal/store"
+)
+
+func formatWhen(ts int64) string { return time.Unix(ts, 0).Format("01-02 15:04") }
+
+// detailBody builds the inspector cards for the selected row. It runs inside
+// a Dynamic, so r is a snapshot of that build. Anything that can change
+// while the selection stays the same — a running upgrade — reads the
+// activity signal through bindings.
+func (a *app) detailBody(r row) {
+	a.detailHero(r)
+	a.progressArea(r)
+	a.notesCard(r)
+	a.historyCard(r)
+}
+
+func (a *app) detailHero(r row) {
+	ui.Column().Style(styleCard, s.Radius(lucentRadius.Hero), s.Padding(20, 20, 18, 20), s.Gap(14)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(12), s.Align(s.Center)).Children(func() {
+			a.heroTile(r, 54)
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+				// Hero continuity: the title keeps one Match identity across
+				// selection changes and morphs its characters into the next
+				// app's name instead of reappearing from nothing.
+				ui.Text(r.Name).
+					Style(s.Of(
+						s.FontSize(lucentType.ScreenTitle), s.FontWeight(lucentWeight.ScreenTitle),
+						s.TextColor(cInkPrimary), s.SingleLine(true),
+						ui.Animate(detailTitleTransition),
+					)).
+					ContentTransition(contentHero)
+				ui.Text(r.BundleID).Style(s.Of(s.FontSize(lucentType.Caption), s.TextColor(cInkTertiary), s.SingleLine(true)))
+			})
+			a.statusBadge(r)
+		})
+
+		ui.Row().Style(s.Width(s.Fill), s.Gap(18), s.Align(s.Center)).Children(func() {
+			a.versionMetric("已安装", r.Installed)
+			ui.Text("→").Style(s.Of(s.FontSize(lucentType.Section), s.TextColor(cInkTertiary)))
+			a.versionMetric("最新版本", latestOrDash(r.Latest))
+			ui.Spacer()
+		})
+
+		ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
+			a.metaChip(icoSource, sourceText(r.Source))
+			if sz := sizeLabel(r.Size); sz != "" {
+				a.metaChip(icoArchive, "更新包 "+sz)
+			}
+			if r.CheckedAt > 0 {
+				a.metaChip(icoClock, "上次检查 "+formatWhen(r.CheckedAt))
+			} else {
+				a.metaChip(icoClock, "尚未检查")
+			}
+		})
+
+		if r.Err != "" {
+			ui.Row().Style(s.Of(
+				s.Width(s.Fill), s.Gap(10), s.Padding(10, 12), s.Align(s.Start), s.Radius(lucentRadius.Tile),
+				s.Background(cNegative.Alpha(0.10)), s.BorderWidth(1), s.BorderColor(cNegative.Alpha(0.28)),
+			)).Children(func() {
+				ui.Icon(icoAlert).Style(s.Width(15), s.Height(15), s.TextColor(cNegative))
+				ui.Column().Style(s.Grow(1), s.Gap(2)).Children(func() {
+					ui.Text("检查失败").Style(s.Of(s.FontSize(lucentType.CardTitle), s.FontWeight(s.Semibold), s.TextColor(cNegative)))
+					ui.Text(r.Err).Style(s.Of(s.FontSize(lucentType.Caption), s.TextColor(cNegative)))
+				})
+			})
+		}
+
+		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+			switch r.Status {
+			case statusUpdate:
+				label := "更新到 " + r.Latest
+				ui.PrimaryButton("").Label(label).Style(btnPrimaryStyle).
+					Disabled(func() bool { return a.busy.Get() || a.checking.Get() }).
+					OnClick(func() { a.startUpgrade(r.BundleID) }).
+					Children(func() {
+						ui.Icon(icoTray).Style(s.Width(14), s.Height(14))
+						ui.Text(label).Style(s.NoWrap(true))
+					})
+				ui.Button("跳过此版本").Style(btnSecondary).
+					Disabled(func() bool { return a.busy.Get() || a.checking.Get() }).
+					OnClick(func() { a.skipRow(r) })
+			case statusSkipped:
+				ui.Button("取消跳过").Style(btnSecondary).
+					Disabled(func() bool { return a.busy.Get() || a.checking.Get() }).
+					OnClick(func() { a.clearSkipRow(r) })
+				ui.Text("这个版本已被跳过，检查更新时不再提示。").Style(styleCaption)
+			case statusUpToDate:
+				ui.Text("已经是最新版本。").Style(styleCaption)
+			case statusUnchecked:
+				ui.Text("还没有检查过这个 App 的更新源。").Style(styleCaption)
+			}
+			ui.Spacer()
+			ui.Show(func() bool { return a.busy.Get() && a.actForOther(r.BundleID) }, func() {
+				ui.Text("正在更新其他 App…").Style(styleCaption)
+			})
+		})
+	})
+}
+
+// heroTile is the large monogram tile in the inspector hero.
+func (a *app) heroTile(r row, size float32) {
+	ui.Box().Style(s.Of(
+		s.Width(size), s.Height(size), s.Radius(lucentRadius.Panel),
+		s.Align(s.Center), s.Justify(s.Center),
+		ui.GradientFill(tileUpdateGradient),
+		s.Shadow(s.BoxShadow{Y: 3, Blur: 8, Color: cShadow.Alpha(0.18)}),
+	)).Children(func() {
+		ui.Text(firstLetter(r.Name)).Style(s.Of(
+			s.FontSize(size*0.4), s.FontWeight(s.Bold), s.TextColor(cBrandOnFill),
+		))
+	})
+}
+
+func (a *app) versionMetric(label, value string) {
+	ui.Column().Style(s.Gap(1)).Children(func() {
+		ui.Text(label).Style(s.Of(s.FontSize(lucentType.Caption), s.TextColor(cInkSecondary)))
+		ui.Text(value).
+			Style(s.Of(s.FontSize(lucentType.Section), s.FontWeight(lucentWeight.Section), s.TextColor(cInkPrimary), s.NoWrap(true))).
+			ContentTransition(contentNumeric)
+	})
+}
+
+func latestOrDash(v string) string {
+	if v == "" {
+		return "—"
+	}
+	return v
+}
+
+func (a *app) metaChip(ic *ui.SVG, text string) {
+	ui.Row().Style(chipBase).Children(func() {
+		ui.Icon(ic).Style(s.Width(12), s.Height(12), s.TextColor(cInkSecondary))
+		ui.Text(text).Style(s.Of(s.FontSize(lucentType.Caption), s.TextColor(cInkSecondary), s.NoWrap(true)))
+	})
+}
+
+// actForOther reports whether an upgrade other than id is running. Use it
+// inside bindings only.
+func (a *app) actForOther(id string) bool {
+	for k, act := range a.act.Get() {
+		if k != id && act.Stage != "" && act.Stage != "done" && act.Stage != "failed" {
+			return true
+		}
+	}
+	return false
+}
+
+// progressSteps are the four stages of one upgrade, in order.
+var progressSteps = [...]struct {
+	label string
+	rank  int
+}{
+	{"下载", 1},
+	{"校验", 2},
+	{"安装", 3},
+	{"完成", 4},
+}
+
+func stepRank(stage string) int {
+	switch stage {
+	case "queued":
+		return 0
+	case "downloading":
+		return 1
+	case "verifying":
+		return 2
+	case "installing":
+		return 3
+	case "done":
+		return 4
+	default:
+		return 0
+	}
+}
+
+// stepState reads one app's activity through the tracked signal; use it in
+// bindings only.
+func (a *app) stepState(id string, rank int) (active, done bool) {
+	act := a.lookupActValue(id)
+	if act.Stage == "failed" {
+		return false, false
+	}
+	r := stepRank(act.Stage)
+	return r == rank, r > rank
+}
+
+// progressArea shows the running or just-failed upgrade of the selected app.
+// It rebuilds nothing while progress arrives: the stage text, stepper marks,
+// bar and percent are all bindings.
+func (a *app) progressArea(r row) {
+	id := r.BundleID
+	ui.Show(func() bool {
+		_, ok := a.lookupAct(id)
+		return ok
+	}, func() {
+		ui.Column().Style(
+			styleCardQuiet,
+			s.BorderColor(func() s.Color {
+				if a.actStage(id) == "failed" {
+					return cNegative.Alpha(0.40)
+				}
+				return cHairline
+			}),
+		).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.Text(func() string { return a.actStageText(id) }).
+					Style(s.Of(s.FontSize(lucentType.CardTitle), s.FontWeight(s.Semibold), s.TextColor(cInkPrimary), s.Grow(1))).
+					ContentTransition(contentHero)
+				ui.Text(func() string { return a.actPercentText(id) }).
+					Style(s.Of(s.FontSize(lucentType.Caption), s.TextColor(cInkSecondary), s.NoWrap(true))).
+					ContentTransition(contentNumeric)
+			})
+
+			ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Align(s.Center)).Children(func() {
+				for _, st := range progressSteps {
+					a.stepChip(id, st.label, st.rank)
+				}
+			})
+
+			ui.Show(func() bool {
+				st := a.actStage(id)
+				return st != "failed" && st != "done"
+			}, func() {
+				ui.ProgressBar(func() float64 { return a.actFraction(id) }).
+					Style(s.Of(s.Width(s.Fill), s.Height(8), s.Radius(4), s.Background(cHairline))).
+					Label("更新进度")
+			})
+
+			ui.Show(func() bool { return a.actStage(id) == "failed" }, func() {
+				ui.Text(func() string {
+					msg := a.actErr(id)
+					if msg == "" {
+						msg = "升级没有完成，请稍后重试。"
+					}
+					return msg
+				}).Style(s.Of(s.FontSize(lucentType.Body), s.TextColor(cNegative)))
+			})
+		})
+	})
+}
+
+func (a *app) stepChip(id, label string, rank int) {
+	ui.Row().Style(s.Of(s.Grow(1), s.Gap(6), s.Align(s.Center))).Children(func() {
+		ui.Box().Style(s.Of(
+			s.Width(18), s.Height(18), s.Radius(999), s.Align(s.Center), s.Justify(s.Center),
+			s.Background(func() s.Color {
+				active, done := a.stepState(id, rank)
+				if active || done {
+					return cBrandFill
+				}
+				return cHairline
+			}),
+		)).Children(func() {
+			ui.Text(func() string {
+				active, done := a.stepState(id, rank)
+				switch {
+				case done:
+					return "✓"
+				case active:
+					return "•"
+				default:
+					return ""
+				}
+			}).Style(s.Of(s.FontSize(10), s.FontWeight(s.Bold), s.TextColor(cBrandOnFill)))
+		})
+		ui.Text(label).Style(s.Of(
+			s.FontSize(lucentType.Caption), s.NoWrap(true),
+			s.TextColor(func() s.Color {
+				active, done := a.stepState(id, rank)
+				if active || done {
+					return cInkPrimary
+				}
+				return cInkTertiary
+			}),
+			s.FontWeight(func() s.Weight {
+				active, _ := a.stepState(id, rank)
+				if active {
+					return s.Semibold
+				}
+				return s.Regular
+			}),
+		))
+	})
+}
+
+func (a *app) notesCard(r row) {
+	ui.Column().Style(styleCardQuiet).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Icon(icoDoc).Style(s.Width(15), s.Height(15), s.TextColor(cInkSecondary))
+			ui.Text("更新说明").Style(styleSection)
+		})
+		if r.Notes != "" {
+			markdown.View(r.Notes, &a.md)
+		} else {
+			ui.Text(noNotesText(r)).Style(styleCaption)
+		}
+	})
+}
+
+// historyCard is the selected app's own update history, newest first. The
+// entries come from the store's history table; a fresh install simply shows
+// an empty state.
+func (a *app) historyCard(r row) {
+	ui.Column().Style(styleCardQuiet).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Icon(icoHistory).Style(s.Width(15), s.Height(15), s.TextColor(cInkSecondary))
+			ui.Text("更新记录").Style(styleSection)
+			ui.Spacer()
+			ui.Text(func() string {
+				if n := len(a.hist.Get()); n > 0 {
+					return fmt.Sprintf("最近 %d 条", n)
+				}
+				return ""
+			}).Style(styleMeta)
+		})
+		ui.Show(func() bool { return len(a.hist.Get()) == 0 }, func() {
+			ui.Text("还没有这个 App 的更新记录。").Style(styleCaption)
+		}, func() {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
+				ui.For(func() []store.HistoryEntry { return a.hist.Get() },
+					func(h store.HistoryEntry) int64 { return h.ID },
+					func(h store.HistoryEntry) { a.historyBlock(h) })
+			})
+		})
+	})
+}
+
+func historyTone(st string) (tone, string) {
+	switch st {
+	case model.JobOK:
+		return tonePositive, "✓"
+	case model.JobRolledBack:
+		return toneWarning, "–"
+	default:
+		return toneNegative, "×"
+	}
+}
+
+func (a *app) historyBlock(h store.HistoryEntry) {
+	t, glyph := historyTone(h.Status)
+	ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Start)).Children(func() {
+		ui.Box().Style(s.Of(
+			s.Width(20), s.Height(20), s.Radius(999), s.Align(s.Center), s.Justify(s.Center),
+			s.Background(t.fill()),
+		)).Children(func() {
+			ui.Text(glyph).Style(s.Of(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(t.onFill())))
+		})
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
+			ui.Text(h.From + " → " + h.To).Style(s.Of(s.FontSize(lucentType.Caption), s.FontWeight(s.Medium), s.TextColor(cInkPrimary)))
+			if h.Error != "" {
+				ui.Text(h.Error).Style(s.Of(s.FontSize(lucentType.Caption), s.TextColor(cNegative)))
+			}
+		})
+		ui.Column().Style(s.Gap(1), s.Align(s.End)).Children(func() {
+			ui.Text(historyStatus(h.Status)).Style(s.Of(s.FontSize(lucentType.DenseMetadata), s.TextColor(t.text())))
+			ui.Text(formatWhen(h.At)).Style(styleMeta)
+		})
+	})
+}

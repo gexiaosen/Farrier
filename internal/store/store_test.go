@@ -181,18 +181,39 @@ func TestStateSkipHistoryStats(t *testing.T) {
 	if err := s.SaveHistory("com.example.a", "1.0", "2.0", "ok", "", at); err != nil {
 		t.Fatal(err)
 	}
+	if err := s.SaveHistory("com.example.a", "2.0", "3.0", "failed", "boom", at.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveHistory("com.example.b", "1.0", "1.5", "ok", "", at.Add(2*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
 	hist, err := s.History("com.example.a", 5)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(hist) != 1 || hist[0].From != "1.0" || hist[0].To != "2.0" || hist[0].Status != "ok" || hist[0].At != at.Unix() {
+	if len(hist) != 2 || hist[0].From != "2.0" || hist[0].To != "3.0" || hist[0].Status != "failed" || hist[0].Error != "boom" ||
+		hist[1].From != "1.0" || hist[1].To != "2.0" || hist[1].Status != "ok" || hist[1].At != at.Unix() {
 		t.Errorf("history = %+v", hist)
+	}
+	all, err := s.AllHistory(2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all) != 2 || all[0].BundleID != "com.example.b" || all[1].BundleID != "com.example.a" {
+		t.Errorf("all history = %+v", all)
+	}
+	all, err = s.AllHistory(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all) != 3 || all[0].BundleID != "com.example.b" || all[2].To != "2.0" {
+		t.Errorf("all history = %+v", all)
 	}
 	stats, err := s.Stats()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if stats.Apps != 1 || stats.SparkleApps != 0 || stats.PendingUpdates != 1 || stats.HistoryRows != 1 || stats.LastCheckedAt != at.Unix() {
+	if stats.Apps != 1 || stats.SparkleApps != 0 || stats.PendingUpdates != 1 || stats.HistoryRows != 3 || stats.LastCheckedAt != at.Unix() {
 		t.Errorf("stats = %+v", stats)
 	}
 	if err := s.ClearLatest("com.example.a"); err != nil {

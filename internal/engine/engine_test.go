@@ -193,3 +193,28 @@ func TestDoctorChecks(t *testing.T) {
 		t.Errorf("backups on a fresh home = %+v, want ok", c)
 	}
 }
+
+func TestHistoryAndHistoryAll(t *testing.T) {
+	e := newTestEngine(t, releaseServer(t, "v2.0.0"))
+	at := time.Unix(1_800_000_000, 0)
+	if err := e.Store.SaveHistory("com.acme.tool", "1.0", "1.5", "ok", "", at); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Store.SaveHistory("com.acme.other", "2.0", "2.1", "failed", "boom", at.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	hist, err := e.History("com.acme.tool", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hist) != 1 || hist[0].To != "1.5" {
+		t.Errorf("History = %+v", hist)
+	}
+	all, err := e.HistoryAll(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all) != 1 || all[0].BundleID != "com.acme.other" || all[0].Status != "failed" {
+		t.Errorf("HistoryAll = %+v", all)
+	}
+}

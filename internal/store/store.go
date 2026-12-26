@@ -310,6 +310,33 @@ FROM history WHERE bundle_id = ? ORDER BY at DESC, id DESC LIMIT ?`, bundleID, l
 	return out, nil
 }
 
+// AllHistory returns the most recent install attempts across every app,
+// newest first; limit <= 0 means 50.
+func (s *Store) AllHistory(limit int) ([]HistoryEntry, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	rows, err := s.db.Query(`
+SELECT id, bundle_id, from_version, to_version, status, error, at
+FROM history ORDER BY at DESC, id DESC LIMIT ?`, limit)
+	if err != nil {
+		return nil, fmt.Errorf("store: all history: %w", err)
+	}
+	defer rows.Close()
+	out := []HistoryEntry{}
+	for rows.Next() {
+		var h HistoryEntry
+		if err := rows.Scan(&h.ID, &h.BundleID, &h.From, &h.To, &h.Status, &h.Error, &h.At); err != nil {
+			return nil, fmt.Errorf("store: scan history: %w", err)
+		}
+		out = append(out, h)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: all history: %w", err)
+	}
+	return out, nil
+}
+
 // Stats summarises the database for doctor.
 type Stats struct {
 	Apps           int   `json:"apps"`

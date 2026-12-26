@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "coreVersion": "0.3.0-draft",
+  "project": {
+    "name": "Farrier",
+    "platforms": ["macos-mygo-native"],
+    "density": "regular",
+    "appearance": ["light", "dark"]
+  },
+  "overrides": {
+    "color": {
+      "light": {
+        "brand.text": "#8C431A",
+        "brand.fill": "#8C431A",
+        "brand.onFill": "#FFFFFF"
+      },
+      "dark": {
+        "brand.text": "#E7A876",
+        "brand.fill": "#F0B183",
+        "brand.onFill": "#17181D"
+      }
+    },
+    "radius": {
+      "hero": 24,
+      "card": 20,
+      "panel": 16,
+      "tile": 12,
+      "small": 8
+    }
+  }
+}

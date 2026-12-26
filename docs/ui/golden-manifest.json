@@ -1,0 +1,43 @@
+{
+  "project": "Farrier",
+  "coreVersion": "0.3.0-draft",
+  "resolvedTokenSHA256": "f604def1d5736dad3e2bcc8d5c2f32e5659b7e0ed402733d4ea91cc9843ef290",
+  "renderer": "ui.Tester.Image() CPU raster, fixed 16ms clock steps, no window",
+  "command": "cd app && FARRIER_GALLERY_DIR=../docs/ui/gallery go test -count=1 -run TestGallery .",
+  "note": "Gallery images are review evidence rendered from the real view; they are not pixel-exact cross-machine goldens (font rasterization differs by OS). Pixel comparisons and real-device motion traces remain unverified.",
+  "viewport": { "width": 1060, "height": 700 },
+  "goldens": [
+    { "id": "GAL-01", "file": "gallery/01-updates-light.jpg", "screen": "updates", "appearance": "light", "state": "two updates, Tingo selected", "status": "unverified" },
+    { "id": "GAL-02", "file": "gallery/02-updates-dark.jpg", "screen": "updates", "appearance": "dark", "state": "two updates, Tingo selected", "status": "unverified" },
+    { "id": "GAL-03", "file": "gallery/03-upgrade-progress.jpg", "screen": "detail", "appearance": "light", "state": "download 50% (7.3 MB / 14.6 MB)", "status": "unverified" },
+    { "id": "GAL-04", "file": "gallery/04-upgrade-failed.jpg", "screen": "detail", "appearance": "light", "state": "upgrade failed: helper exited with status 1", "status": "unverified" },
+    { "id": "GAL-05", "file": "gallery/05-skipped-empty.jpg", "screen": "updates", "appearance": "light", "state": "skipped tab empty", "status": "unverified" },
+    { "id": "GAL-06", "file": "gallery/06-search-empty.jpg", "screen": "updates", "appearance": "light", "state": "search zzz, no match", "status": "unverified" },
+    { "id": "GAL-07", "file": "gallery/07-history.jpg", "screen": "history", "appearance": "light", "state": "two attempts (one failed, one ok)", "status": "unverified" },
+    { "id": "GAL-08", "file": "gallery/08-permission-onboarding.jpg", "screen": "permission", "appearance": "light", "state": "App Management missing (onboarding + checks)", "status": "unverified" },
+    { "id": "GAL-09", "file": "gallery/09-diagnostics.jpg", "screen": "permission", "appearance": "light", "state": "all checks ready, scrolled to checks + about", "status": "unverified" },
+    { "id": "GAL-10", "file": "gallery/10-reduce-motion.jpg", "screen": "updates", "appearance": "light", "state": "Reduce Motion on: same information, static ambience", "status": "unverified" }
+  ],
+  "stateAssertions": {
+    "where": "app/view_test.go",
+    "status": "pass",
+    "tests": [
+      "TestViewShowsUpdates",
+      "TestSelectSkipAndClear",
+      "TestUpgradeOneWithProgress",
+      "TestUpgradeAllOneFails",
+      "TestCheckUpdates",
+      "TestSearchFiltersList",
+      "TestSortMenu",
+      "TestHistoryPage",
+      "TestHistoryPageEmpty",
+      "TestPermissionPage",
+      "TestDiagnosticsCopyAndRepo",
+      "TestRowContextMenu",
+      "TestReduceMotionAndDarkStillWork",
+      "TestNoDatabase",
+      "TestKeyboardShortcuts",
+      "TestKeyboardListNavigation"
+    ]
+  }
+}

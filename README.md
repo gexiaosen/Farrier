@@ -5,6 +5,7 @@
 Farrier（蹄铁匠）是一个开源的、跨平台的本机软件更新器：扫描本机已安装的 App，向软件自带的更新源（Sparkle appcast / GitHub Releases）询问有没有新版，严格校验签名后替你完成下载与替换。
 
 > 状态：macOS **0.1.0 已发布** → [Releases](https://github.com/gexiaosen/Farrier/releases/tag/v0.1.0)（Windows / Linux 在后续计划里）
+> `main` 分支的桌面 UI 已按 Lucent UI 重做（见 [app/DESIGN.md](app/DESIGN.md) 与 [状态图库](docs/ui/gallery/)），尚未发新版本。
 
 ## 设计要点
 
@@ -12,7 +13,8 @@ Farrier（蹄铁匠）是一个开源的、跨平台的本机软件更新器：�
 - **分级校验**：bundle id 相同、版本更新、minOS 兼容、`codesign --verify --deep --strict` 全架构有效；源侧签名（Sparkle EdDSA / GitHub digest）有则必验；身份连续性按已装 App 的签名形态决定（team id / 公证 / ad-hoc 需 EdDSA 或 digest）
 - **安全替换**：独立 `farrier-helper` 等目标 App 退出后原子替换，失败回滚，成功后重启
 - **CLI 一等公民**：`farrier list` / `check` / `verify` / `upgrade`（含 `--all`） / `skip` / `info` / `doctor`，全部支持 `--json`
-- **三端 UI**：MyGo（`github.com/egoist/mygo`），纯 Go、无 cgo
+- **三端 UI**：MyGo（`github.com/egoist/mygo`），纯 Go、无 cgo；界面按 [Lucent UI](app/DESIGN.md) 设计语言重做——浅/深色主题、Air/Content/Control 分层、语义令牌（`app/tokens.resolved.json` 由 resolver 审计，`app/lucent_tokens_gen.go` 确定性生成，CI 检查漂移）
+- **桌面窗口功能**：搜索（名称 / Bundle ID / 来源）、4 种排序、行右键菜单、`Cmd+R` 检查更新 / `Cmd+Shift+U` 全部更新、四步进度卡（下载→校验→安装→完成）、App 更新记录卡、全局「更新记录」页、「权限与自检」诊断页（8 项自检、安装助手、复制诊断信息）、Reduce Motion / Reduce Transparency 适配
 
 ## 安装（macOS）
 
@@ -58,10 +60,10 @@ internal/verify/      EdDSA 验签 + 分级校验链（Bundle）
 internal/update/      Prepare 管道：下载 → 解包 → 校验 → staging
 internal/install/     替换：job 文件、启动 helper、换包 / 回滚 / 崩溃自愈
 internal/engine/      CLI 与 UI 共用的核心：Check / Upgrade（带进度回调）/ Skip / Doctor
-app/                  MyGo 桌面 UI（原生 ui 组件：主窗口 + 权限引导 + 托盘）
+app/                  MyGo 桌面 UI（原生 ui 组件；Lucent UI：DESIGN.md、lucent.overrides.json、tokens.resolved.json、lucent_tokens_gen.go、theme/icons/view/detail/pages/model/actions）
 docs/                 架构选型（architecture.md）、开发计划（roadmap.md）、发布说明（releases/）
 recipes/              内置更新配方（YAML + schema.json，go:embed，Go 包）
-scripts/              打包与签名脚本：build-helper.sh、package-cli.sh、render-cask.sh、upload-signing-cert.sh
+scripts/              打包与签名脚本：build-helper.sh、package-cli.sh、render-cask.sh、upload-signing-cert.sh；以及 Lucent token → Go 生成器 gen_lucent_go.py
 ```
 
 ## 开发
@@ -91,6 +93,12 @@ go build -o /tmp/farrier-bin/ ./cmd/farrier ./cmd/farrier-helper
 go test ./app                  # UI 无窗口测试（ui.NewTester，不弹窗）
 cd app && go tool mygo vet .   # MyGo 专用静态检查
 
+# UI 令牌：差异只在 app/lucent.overrides.json；改完重新解析并生成 Go 层（CI 会检查漂移）
+#   （需要本机有 lucent-ui 技能目录，脚本路径按实际位置替换）
+python3 <lucent-ui>/scripts/resolve_tokens.py --overrides app/lucent.overrides.json --output app/tokens.resolved.json
+python3 scripts/gen_lucent_go.py            # 重新生成 app/lucent_tokens_gen.go；--check 只检查不写
+cd app && FARRIER_GALLERY_DIR=../docs/ui/gallery go test -count=1 -run TestGallery .   # 无窗口渲染状态图库
+
 # 本地打 macOS universal 包（ad-hoc 签名；CI 用证书签）
 ./scripts/build-helper.sh                                  # farrier-helper（arm64 + amd64）→ app/resources/darwin/bin/
 cd app && go tool mygo build -platform darwin/universal    # app/build/darwin-universal/Farrier.app + farrier-0.1.0.dmg
@@ -107,6 +115,8 @@ cd .. && ./scripts/package-cli.sh 0.1.0 dist               # CLI：farrier + far
 
 ## 文档
 
+- UI 契约：[app/DESIGN.md](app/DESIGN.md)
+- UI 一致性证据：[docs/ui/conformance.md](docs/ui/conformance.md)、[状态图库](docs/ui/gallery/)、[动效基准](docs/ui/motion-benchmark.md)
 - 架构选型：[docs/architecture.md](docs/architecture.md)
 - 开发计划：[docs/roadmap.md](docs/roadmap.md)
 - 发布说明：[docs/releases/v0.1.0.md](docs/releases/v0.1.0.md)

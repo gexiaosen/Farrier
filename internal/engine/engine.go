@@ -158,6 +158,18 @@ func (e *Engine) ClearSkip(bundleID string) error {
 	return e.Store.SetSkipped(bundleID, "")
 }
 
+// History returns the most recent install attempts for one app, newest
+// first; limit <= 0 means 10.
+func (e *Engine) History(bundleID string, limit int) ([]store.HistoryEntry, error) {
+	return e.Store.History(bundleID, limit)
+}
+
+// HistoryAll returns the most recent install attempts across every app,
+// newest first; limit <= 0 means 50.
+func (e *Engine) HistoryAll(limit int) ([]store.HistoryEntry, error) {
+	return e.Store.AllHistory(limit)
+}
+
 // Doctor checks the machine Farrier runs on; see the package function.
 func (e *Engine) Doctor() []DoctorCheck { return Doctor() }
 

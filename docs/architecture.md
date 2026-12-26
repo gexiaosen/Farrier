@@ -16,6 +16,7 @@
 4. **可脚本化**：CLI 是一等公民，`--json` 输出是 UI 与外部集成的稳定契约。
 5. **少造轮子**：平台能力（ditto / hdiutil / codesign / spctl）先调系统自带工具。
 6. **UI 做薄**：UI 只做展示与触发，决策和动作都在 core——将来换 UI 框架零成本。
+7. **UI 设计语言统一（Lucent UI）**：视觉与动效契约写在 `app/DESIGN.md`，令牌只在 `app/lucent.overrides.json` 声明差异，`app/tokens.resolved.json` 由 lucent-ui resolver 审计，`app/lucent_tokens_gen.go` 由 `scripts/gen_lucent_go.py` 确定性生成（CI 检查漂移）；组件只消费语义角色，不复制原始色值；原生 MyGo 控件保持原生，不引入 Web 前端。
 
 ## 3. 关键选型（决策表）
 
