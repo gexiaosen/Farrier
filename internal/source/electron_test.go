@@ -64,3 +64,37 @@ func TestFetchElectronFeed(t *testing.T) {
 		t.Error("PickFile accepted a missing asset")
 	}
 }
+
+func TestFetchElectronFeedAcceptsEmptyMapReleaseNotes(t *testing.T) {
+	// Shipped by Qoder CN's latest-mac.yml; yaml.v3 rejects it for a string
+	// field unless releaseNotes is decoded leniently.
+	feedYAML := `version: 0.6.12
+files:
+  - url: Qoder-CN-mac-arm64.zip
+    sha256: ee9e8d4477c46ac61771ce186f90e0780865442f84fbdf84d3813f692b34b3a6
+    size: 376185380
+path: Qoder-CN-mac-arm64.zip
+releaseDate: 2026-12-23T08:26:23.065Z
+releaseNotes: {}
+`
+	ts := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, feedYAML)
+	}))
+	defer ts.Close()
+	client := NewHTTPClient()
+	client.Transport = ts.Client().Transport
+	feed, err := FetchElectronFeed(context.Background(), client, ts.URL+"/releases/latest-mac.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if feed.Version != "0.6.12" || feed.ReleaseNotes != "" {
+		t.Fatalf("feed = %+v", feed)
+	}
+	file, err := feed.PickFile(regexp.MustCompile(`\.zip$`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if file.SHA256 != "ee9e8d4477c46ac61771ce186f90e0780865442f84fbdf84d3813f692b34b3a6" || file.Size != 376185380 {
+		t.Errorf("picked file = %+v", file)
+	}
+}

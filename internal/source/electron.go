@@ -29,7 +29,41 @@ type ElectronFeed struct {
 	SHA512       string         `yaml:"sha512"`
 	Size         int64          `yaml:"size"`
 	ReleaseDate  string         `yaml:"releaseDate"`
-	ReleaseNotes string         `yaml:"releaseNotes"`
+	ReleaseNotes string         `yaml:"-"`
+}
+
+// UnmarshalYAML accepts electron-builder feeds whose releaseNotes field is
+// not text. Some publishers emit an empty mapping (`releaseNotes: {}`) or a
+// list; those carry no markdown body and used to make the whole feed fail to
+// parse, turning an available update into a check error.
+func (f *ElectronFeed) UnmarshalYAML(node *yaml.Node) error {
+	type rawFeed struct {
+		Version     string         `yaml:"version"`
+		Files       []ElectronFile `yaml:"files"`
+		Path        string         `yaml:"path"`
+		SHA512      string         `yaml:"sha512"`
+		Size        int64          `yaml:"size"`
+		ReleaseDate string         `yaml:"releaseDate"`
+	}
+	var raw rawFeed
+	if err := node.Decode(&raw); err != nil {
+		return err
+	}
+	*f = ElectronFeed{
+		Version: raw.Version, Files: raw.Files, Path: raw.Path,
+		SHA512: raw.SHA512, Size: raw.Size, ReleaseDate: raw.ReleaseDate,
+	}
+	for i := 0; i+1 < len(node.Content); i += 2 {
+		if node.Content[i].Value != "releaseNotes" {
+			continue
+		}
+		var notes string
+		if err := node.Content[i+1].Decode(&notes); err == nil {
+			f.ReleaseNotes = notes
+		}
+		break
+	}
+	return nil
 }
 
 // PickFile returns the first listed file whose name matches re.

@@ -18,11 +18,11 @@ func (a *app) settingsPage() {
 		a.pageSubHeader("设置", nil, "返回更新")
 		a.banner()
 		ui.ScrollView().Style(s.Of(s.Grow(1), s.Width(s.Fill), s.MinHeight(0))).Children(func() {
-			ui.Column().Style(s.Of(s.Width(s.Fill), s.Padding(0, 0, 16, 0), s.Gap(14))).Children(func() {
+			ui.Column().Style(s.Of(s.Width(s.Fill), s.Padding(0, 0, 16, 0), s.Gap(lucentDensity.CardPadding))).Children(func() {
 				ui.Box().Style(s.Of(
 					s.Width(s.Fill),
 					s.Columns(s.RepeatAutoFit(s.Fr(1).Min(320))),
-					s.Gap(14),
+					s.Gap(lucentDensity.CardPadding),
 				)).Children(func() {
 					a.settingsGeneralCard()
 					a.settingsStorageCard()
@@ -37,7 +37,7 @@ func (a *app) settingsPage() {
 var settingsCardStyle = s.Of(
 	s.Width(s.Fill),
 	s.Padding(lucentDensity.CardPadding),
-	s.Gap(12),
+	s.Gap(lucentDensity.ContentGap),
 	s.Radius(lucentRadius.Card),
 	s.Background(cSurface.Alpha(0.94)),
 	s.BorderWidth(1), s.BorderColor(cHairline),
@@ -56,25 +56,19 @@ func settingsCard(icon *ui.SVG, title string, body func()) {
 	})
 }
 
-func settingsDivider() {
-	ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(cHairline))
-}
-
 var settingsRowLabel = s.Of(s.FontSize(lucentType.Body), s.FontWeight(s.Medium), s.TextColor(cInkPrimary))
 
 // settingsGeneralCard holds the appearance picker and behavior switches.
 func (a *app) settingsGeneralCard() {
 	settingsCard(icoGear, "通用", func() {
-		ui.Column().Style(s.Width(s.Fill), s.Gap(0)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Gap(lucentDensity.ContentGap)).Children(func() {
 			a.settingsAppearanceRow()
-			settingsDivider()
-			a.settingsToggleRow("登录时启动", a.launchAtLogin, "登录时启动", a.onLaunchAtLoginChange)
-			settingsDivider()
-			a.settingsToggleRow("启动后自动检查更新", a.autoCheck, "启动后自动检查更新", a.onAutoCheckChange)
-			settingsDivider()
-			a.settingsToggleRow("更新完成后重新打开 App", a.relaunch, "更新完成后重新打开 App", a.onRelaunchChange)
-			settingsDivider()
-			a.settingsToggleRow("使用系统代理", a.useSystemProxy, "使用系统代理", a.onUseSystemProxyChange)
+			ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
+				a.settingsToggleRow("登录时启动", a.launchAtLogin, "登录时启动", a.onLaunchAtLoginChange)
+				a.settingsToggleRow("启动后自动检查更新", a.autoCheck, "启动后自动检查更新", a.onAutoCheckChange)
+				a.settingsToggleRow("更新完成后重新打开 App", a.relaunch, "更新完成后重新打开 App", a.onRelaunchChange)
+				a.settingsToggleRow("使用系统代理", a.useSystemProxy, "使用系统代理", a.onUseSystemProxyChange)
+			})
 		})
 	})
 }
@@ -83,7 +77,7 @@ func (a *app) settingsGeneralCard() {
 // The segmented control uses a sliding brand lens like the sidebar filter,
 // so selection reads the same across the app.
 func (a *app) settingsAppearanceRow() {
-	ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(42), s.Gap(10), s.Align(s.Center))).Children(func() {
+	ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(lucentDensity.ControlRow), s.Gap(lucentDensity.ControlGap), s.Align(s.Center))).Children(func() {
 		ui.Text("外观").Style(s.Of(s.Grow(1), settingsRowLabel))
 		const segW float32 = 74
 		lensX := ui.AnimateTo(func() float32 {
@@ -96,7 +90,7 @@ func (a *app) settingsAppearanceRow() {
 		)).Label("外观").OnChange(a.onAppearanceChange)
 		seg.Group.Children(func() {
 			ui.Box().Style(s.Of(
-				s.Position(s.Absolute), s.Top(3), s.Left(0), s.Width(segW), s.Height(28), s.Radius(9),
+				s.Position(s.Absolute), s.Top(3), s.Left(0), s.Width(segW), s.Height(28), s.Radius(lucentRadius.Small),
 				s.Background(cSelFill),
 				s.Shadow(s.BoxShadow{Y: 1, Blur: 3, Color: cShadow.Alpha(0.16)}),
 			), ui.LivePose(ui.AnimatedPose{X: lensX}))
@@ -117,7 +111,7 @@ func (a *app) settingsAppearanceRow() {
 }
 
 func (a *app) settingsToggleRow(title string, on *ui.Signal[bool], label string, onChange func()) {
-	ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(42), s.Gap(12), s.Align(s.Center))).Children(func() {
+	ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(lucentDensity.ControlRow), s.Gap(lucentDensity.ControlGap), s.Align(s.Center))).Children(func() {
 		ui.Text(title).Style(s.Of(s.Grow(1), settingsRowLabel))
 		ui.Switch(on, "").Label(label).OnChange(onChange)
 	})
@@ -128,17 +122,17 @@ func (a *app) settingsToggleRow(title string, on *ui.Signal[bool], label string,
 // backups so they never pile up.
 func (a *app) settingsStorageCard() {
 	settingsCard(icoArchive, "存储与清理", func() {
-		ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
-			ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
-				ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(8), s.Align(s.Baseline))).Children(func() {
-					ui.Text("临时文件目录").Style(settingsRowLabel)
+		ui.Column().Style(s.Width(s.Fill), s.Gap(lucentDensity.ContentGap)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+				ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(8), s.Align(s.Center))).Children(func() {
+					ui.Text("临时文件目录").Style(s.Of(s.Grow(1), settingsRowLabel))
 					ui.Text(func() string { return a.cacheUsageText() }).Style(s.Of(styleMeta, s.SingleLine(true), s.FontFeatures("tnum")))
 				})
 				ui.Row().Style(s.Of(
-					s.Width(s.Fill), s.Height(36), s.Padding(0, 10), s.Gap(7), s.Align(s.Center),
-					s.Radius(lucentRadius.Small), s.Background(cSurfaceSoft), s.BorderWidth(1), s.BorderColor(cHairline),
+					s.Width(s.Fill), s.Height(lucentDensity.ControlRow), s.Padding(0, lucentDensity.ControlGap), s.Gap(8), s.Align(s.Center),
+					s.Radius(lucentRadius.Tile), s.Background(cSurfaceSoft),
 				)).Children(func() {
-					ui.Icon(icoFolder).Style(s.Width(14), s.Height(14), s.TextColor(cInkSecondary))
+					ui.Icon(icoFolder).Style(s.Width(15), s.Height(15), s.TextColor(cInkSecondary))
 					ui.Text(func() string { return a.cachePath.Get() }).Style(s.Of(s.FontSize(lucentType.Caption), s.TextColor(cInkPrimary), s.SingleLine(true), s.Grow(1)))
 					ui.Text(func() string {
 						if a.cacheDir.Get() != "" {
@@ -148,31 +142,35 @@ func (a *app) settingsStorageCard() {
 					}).Style(styleMeta)
 				})
 				ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(6), s.Align(s.Center))).Children(func() {
-					ui.Button("更改…").Tooltip("选择新的临时文件目录").Style(btnSecondary, s.Height(30)).
+					ui.Button("更改…").Tooltip("选择新的临时文件目录").Style(btnSecondary).
 						Disabled(func() bool { return a.busy.Get() || a.checking.Get() }).
 						OnClick(a.chooseCacheDir)
 					ui.Show(func() bool { return a.cacheDir.Get() != "" }, func() {
-						ui.Button("恢复默认").Style(btnSecondary, s.Height(30)).
+						ui.Button("恢复默认").Style(btnSecondary).
 							Disabled(func() bool { return a.busy.Get() || a.checking.Get() }).
 							OnClick(a.resetCacheDir)
 					})
-					ui.Button("打开").Tooltip("在访达中打开临时文件目录").Style(btnSecondary, s.Height(30)).
+					ui.Button("打开").Tooltip("在访达中打开临时文件目录").Style(btnSecondary).
 						OnClick(a.openCacheDir)
 					ui.Spacer()
-					ui.Button("清理").Tooltip("删除已下载的安装包与暂存副本").Style(btnSecondary, s.Height(30)).
+					ui.Button("清理").Tooltip("删除已下载的安装包与暂存副本").Style(btnSecondary).
 						Disabled(func() bool { return a.busy.Get() || a.checking.Get() || a.cacheBytes.Get() == 0 }).
 						OnClick(a.cleanCache)
 				})
 			})
-			settingsDivider()
-			ui.Column().Style(s.Width(s.Fill), s.Gap(7)).Children(func() {
-				ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(10), s.Align(s.Center))).Children(func() {
+			// Backup is a secondary group: a filled tile separates it from
+			// the temp directory without hairline rules.
+			ui.Column().Style(s.Of(
+				s.Width(s.Fill), s.Padding(lucentDensity.ControlGap), s.Gap(8),
+				s.Radius(lucentRadius.Tile), s.Background(cSurfaceSoft),
+			)).Children(func() {
+				ui.Row().Style(s.Of(s.Width(s.Fill), s.MinHeight(28), s.Gap(lucentDensity.ControlGap), s.Align(s.Center))).Children(func() {
 					ui.Text("保留旧版本备份").Style(s.Of(s.Grow(1), settingsRowLabel))
 					ui.Switch(a.keepBackups, "").Label("保留旧版本备份").OnChange(a.onKeepBackupsChange)
 				})
 				ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(8), s.Align(s.Center))).Children(func() {
-					ui.Text(func() string { return a.backupUsageText() }).Style(s.Of(s.Grow(1), styleMeta, s.SingleLine(true), s.FontFeatures("tnum")))
-					ui.Button("清理备份").Tooltip("删除所有旧版本备份").Style(btnSecondary, s.Height(28)).
+					ui.Text(func() string { return a.backupUsageText() }).Style(s.Of(s.FontSize(lucentType.Caption), s.TextColor(cInkSecondary), s.Grow(1), s.SingleLine(true), s.FontFeatures("tnum")))
+					ui.Button("清理备份").Tooltip("删除所有旧版本备份").Style(btnSecondary).
 						Disabled(func() bool { return a.busy.Get() || a.checking.Get() || a.backupCount.Get() == 0 }).
 						OnClick(a.cleanBackups)
 				})
@@ -191,7 +189,7 @@ func (a *app) settingsAccessCard() {
 			ui.Box().Style(s.Of(
 				s.Width(s.Fill),
 				s.Columns(s.RepeatAutoFit(s.Fr(1).Min(230))),
-				s.GapX(18), s.GapY(10),
+				s.Gap(lucentDensity.ContentGap),
 			)).Children(func() {
 				a.settingsStatusItem(icoShield, "App 管理权限", func() string {
 					if a.permStatus.Get() == engine.CheckFail {
@@ -203,8 +201,8 @@ func (a *app) settingsAccessCard() {
 			})
 			ui.Show(func() bool { return a.permStatus.Get() == engine.CheckFail }, func() {
 				ui.Row().Style(s.Of(
-					s.Width(s.Fill), s.Padding(10, 12), s.Gap(12), s.Align(s.Center),
-					s.Radius(lucentRadius.Tile), s.Background(cSurfaceSoft), s.BorderWidth(1), s.BorderColor(cHairline),
+					s.Width(s.Fill), s.Padding(10, lucentDensity.ControlGap), s.Gap(lucentDensity.ContentGap), s.Align(s.Center),
+					s.Radius(lucentRadius.Tile), s.Background(cSurfaceSoft),
 				)).Children(func() {
 					ui.Text("在系统设置 → 隐私与安全性 → App 管理里打开 Farrier 的开关。").Style(s.Of(styleCaption, s.Grow(1), s.MinWidth(0)))
 					ui.Row().Style(s.Of(s.Gap(6), s.Align(s.Center))).Children(func() {
@@ -223,18 +221,23 @@ func (a *app) settingsAccessCard() {
 	})
 }
 
-// settingsStatusItem is one compact health item: tinted icon tile, title,
-// live badge and, only when the check is not ready, its detail line.
+// settingsStatusItem is one compact health item laid out in a soft tile:
+// icon, title and badge share the same vertical center, and the detail line
+// appears only when the check needs attention.
 func (a *app) settingsStatusItem(ic *ui.SVG, title string, detail func() string, status *ui.Signal[string]) {
-	ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(10), s.Align(s.Start))).Children(func() {
+	ui.Row().Style(s.Of(
+		s.Width(s.Fill), s.MinHeight(48), s.Padding(10, lucentDensity.ControlGap),
+		s.Gap(10), s.Align(s.Center),
+		s.Radius(lucentRadius.Tile), s.Background(cSurfaceSoft),
+	)).Children(func() {
 		ui.Box().Style(s.Of(
-			s.Width(30), s.Height(30), s.Radius(10), s.Align(s.Center), s.Justify(s.Center),
+			s.Width(28), s.Height(28), s.Radius(lucentRadius.Small), s.Align(s.Center), s.Justify(s.Center),
 			s.Background(func() s.Color { return checkTone(status.Get()).fill() }),
 		)).Children(func() {
 			ui.Icon(ic).Style(s.Width(16), s.Height(16), s.TextColor(func() s.Color { return checkTone(status.Get()).onFill() }))
 		})
-		ui.Column().Style(s.Of(s.Grow(1), s.MinWidth(0), s.Gap(3))).Children(func() {
-			ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(8), s.Align(s.Center))).Children(func() {
+		ui.Column().Style(s.Of(s.Grow(1), s.MinWidth(0), s.Gap(4))).Children(func() {
+			ui.Row().Style(s.Of(s.Width(s.Fill), s.MinHeight(28), s.Gap(8), s.Align(s.Center))).Children(func() {
 				ui.Text(title).Style(s.Of(s.FontSize(lucentType.Body), s.FontWeight(s.Medium), s.TextColor(cInkPrimary), s.NoWrap(true)))
 				ui.Spacer()
 				ui.Row().Style(
@@ -285,8 +288,10 @@ func (a *app) settingsAboutCard() {
 				})
 			})
 			ui.Show(func() bool { return len(a.settingsIssues()) > 0 }, func() {
-				settingsDivider()
-				ui.Column().Style(s.Width(s.Fill), s.Gap(9)).Children(func() {
+				ui.Column().Style(s.Of(
+					s.Width(s.Fill), s.Padding(10, lucentDensity.ControlGap), s.Gap(9),
+					s.Radius(lucentRadius.Tile), s.Background(cSurfaceSoft),
+				)).Children(func() {
 					ui.Text("需要处理").Style(s.Of(s.FontSize(lucentType.Caption), s.FontWeight(s.Medium), s.TextColor(cInkSecondary)))
 					ui.For(func() []engine.DoctorCheck { return a.settingsIssues() },
 						func(c engine.DoctorCheck) string { return c.Name },

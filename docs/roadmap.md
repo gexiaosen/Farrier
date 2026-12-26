@@ -170,12 +170,13 @@
 - [ ] 未 push / tag / 发 Release（版本号保持 0.1.0）
 
 ### M17 设置页重做、继续安装复用已解包产物（2026-12-26，未发版）
-- [x] 设置页改为响应式双列卡片（`RepeatAutoFit(Fr(1).Min(320))`）：通用 + 存储与清理并排、权限与助手通栏健康条、关于与诊断通栏；统一 Card 半径/阴影/16 DIP 内边距、小图标标题、42 DIP 行高与分隔线
-- [x] 存储卡重构：占用内联到「临时文件目录」标题；路径栏 + 默认/自定义标签；更改/恢复默认/打开/清理单行；保留旧版本备份开关与份数体积/清理备份分行；正常/自定义/无备份三态均不挤压
-- [x] 权限与助手：两列状态项（图标色块 + 名称 + 徽章），正常只显示名称与「已就绪」，异常才显示详情；App 管理权限失败时显示单行引导与「打开系统设置 / 重新检查」
+- [x] 设置页改为响应式双列卡片（`RepeatAutoFit(Fr(1).Min(320))`）：通用 + 存储与清理并排、权限与助手通栏健康条、关于与诊断通栏；统一 Card 半径/阴影/16 DIP 内边距、小图标标题、`ControlRow` 40 DIP 行高；去掉全部横贯细线，用留白、4 DIP 间距与 `surface.soft` 分组块表达层次
+- [x] 存储卡重构：占用内联到「临时文件目录」标题（右对齐）；路径栏用 `surface.soft` 圆角 12 块；更改/恢复默认/打开/清理单行且使用标准 36 DIP 按钮；旧版本备份改为 `surface.soft` 分组块（首行标题+开关，次行份数/体积+清理备份）；正常/自定义/无备份三态均不挤压
+- [x] 权限与助手：两列 `surface.soft` 圆角磁贴，图标（28 DIP 色块）、名称、徽章统一垂直居中；正常只显示名称与「已就绪」，异常才显示详情；App 管理权限失败时显示单行引导与「打开系统设置 / 重新检查」
 - [x] 移除完整自检明细与 `checksOpen` 状态；关于卡仅在其它 doctor 检查 warn/fail 时列出「需要处理」项（`settingsIssues`，不重复权限/助手），复制诊断信息仍输出完整报告
 - [x] 新增 `TestSettingsShowsOnlyActionableIssues`、`TestSettingsResponsiveGrid`，调整 `TestNoDatabase` 与图库 `09-settings-overview.jpg`（原 `09-settings-diagnostics.jpg`），重渲染并复核 `08/09/13/17` 设置页图
 - [x] ad-hoc 身份拒绝后保留已解包 `Prepared` 到 `engine.pending`；「继续安装…」带 `AllowUnverifiedIdentity=true` 重试时跳过检查/下载，`Prepared.Reverify` 通过后直接安装；普通重试/跳过/清理缓存会丢弃 pending；新增 `TestContinueAfterAdhocReusesPreparedWithoutDownloading`
+- [x] 修复 Qoder CN 检查失败：`ElectronFeed` 兼容 `releaseNotes: {}` 非文本节点（自定义 `UnmarshalYAML`），不再整份 feed 解析失败；新增 `TestFetchElectronFeedAcceptsEmptyMapReleaseNotes`，实网复测 Qoder CN 返回 0.5.17 → 0.6.12 可更新
 - [x] 全量验证（fmt / token / vet / mygo vet / 全量单测 / race / 三端交叉编译）通过，构建 universal 并替换安装到 /Applications/Farrier.app
 - [ ] 未 push / tag / 发 Release（版本号保持 0.1.0）
 

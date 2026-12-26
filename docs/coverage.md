@@ -49,7 +49,7 @@
 | Cicada | 配方 · GitHub | 有更新 | 1.10.1 → 1.11.0 |
 | Filee | 配方 · GitHub | 有更新 | 2.5.0 → 2.8.0 |
 | Pulse | 配方 · GitHub | 已最新 | 0.1.31 → 0.1.31 |
-| Qoder CN | 配方 · Electron | 有更新 | 0.5.17 → 0.6.12 |
+| Qoder CN | 配方 · Electron | 有更新 | 0.5.17 → 0.6.12（已兼容 `releaseNotes: {}`） |
 | TeleAgent | 配方 · Electron | 已最新 | 3.2.0 → 2.3.1（本机版本更新） |
 | Tingo | 配方 | 已最新 | 0.8.1 → 0.8.1 |
 | uTools | 配方 · Electron | 已最新 | 8.0.0 → 7.8.0（本机版本更新） |

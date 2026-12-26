@@ -39,6 +39,7 @@ cd app && FARRIER_GALLERY_DIR=../docs/ui/gallery go test -count=1 -run TestGalle
 | 检查更新 / 错误 / 无源 | `TestCheckUpdates`（未检查空态 → 1 个更新 + 1 个失败 → 全部 tab 状态解释） | pass |
 | 搜索 / 排序 | `TestSearchFiltersList`（输入过滤、无匹配空态、清空恢复）、`TestSortMenu`（排序按钮显示所选规则、左侧不再重复规则；首次按体积为降序，再选同规则切升序；按名称升序 / 再选切降序；图标随方向切换；GAL-20） | pass |
 | 更新记录页 | `TestHistoryPage`（摘要计数、成功/失败行、返回与侧栏 toggle）、`TestHistoryPageEmpty` | pass |
+| Electron feed 容错 | `TestFetchElectronFeedAcceptsEmptyMapReleaseNotes`（`releaseNotes: {}` 空映射可解析、正确选中 `.zip` 与 sha256/size）；实网检查 Qoder CN 0.5.17 返回 0.6.12 | pass |
 | 设置页（替代权限与自检） | `TestSettingsPageOnboarding`（权限缺失启动直落设置页 + 权限引导与重新检查）、`TestSettingsShowsOnlyActionableIssues`（不再显示完整自检/展开收起；仅列 warn/fail 待处理项；全部健康时隐藏）、`TestSettingsResponsiveGrid`（1060 宽双列、860 宽单列不重叠）、`TestDiagnosticsCopyAndRepo`（剪贴板诊断文本、GitHub 链接）、`TestSettingsGeneralToggles`（自动检查/更新后重开开关保存）、`TestSettingsLaunchAtLogin`（登录项切换与失败回滚）、`TestSettingsStorageCard`（临时目录更改/自定义/恢复默认/清理）、`TestSettingsBackupsToggleAndClean`（备份占用、保留开关持久化并透传升级、清理备份）、`TestSettingsClickAppOpensDetail`（设置页点击其他/已选中 App 都跳详情）、`TestSettingsAutoCheckOnLaunch`（启动后自动检查）、`TestSettingsAppearanceMode`（跟随系统/白天/黑夜即时切换主题、保存与原生外观同步）、`TestSettingsDarkPreferenceAppliesOnOpen`（已保存深色在首帧生效）、`TestSettingsUseSystemProxy`（代理开关保存与失败回滚）；`internal/sysproxy` 覆盖 scutil HTTP/HTTPS/SOCKS/PAC 解析，`internal/engine` 覆盖按代理开关选择源/下载客户端与超时；`internal/settings` 覆盖旧配置缺字段默认与外观归一化 | pass |
 | 上下文菜单 | `TestRowContextMenu`（右键 → 复制 Bundle ID；右键 → 跳过此版本） | pass |
 | 键盘 | `TestKeyboardShortcuts`（`Cmd+R` 检查更新、`Cmd+Shift+U` 全部更新）、`TestKeyboardListNavigation`（列表 ↓/↑ 切换选中并刷新详情） | pass（结构） |
@@ -82,7 +83,7 @@ cd app && FARRIER_GALLERY_DIR=../docs/ui/gallery go test -count=1 -run TestGalle
 - **RTL / 200% 缩放 / 长英文**：本轮未测；`s.SingleLine(true)` 的文案在极窄宽度下会省略，但没有截图证据。
 - **选中行配色**：列表/分段选中透镜统一使用品牌角色 `brand.fill/onFill`（浅色靛蓝 `#4640B8`/`#FFFFFF`，深色淡紫 `#BDB8FF`/`#17181D`），由对比度审计保护；hover 是未选中时才显示的绝对定位半透明层，避免选中行叠灰。
 - **侧栏筛选与列表对齐**：三段顺序为 全部 / 已跳过 / 可更新，筛选控件无左右 padding，滑动透镜宽 271/3 DIP；选中行/悬浮层与筛选控件、搜索框共用 271 DIP 侧栏内容宽（左右边对齐），由 `TestFilterOrderAndRowAlignment` 几何断言与 `01-updates-light.jpg` 图库复核。
-- **设置页重做**：响应式双列卡片（通用 + 存储与清理并排，权限与助手/关于通栏）；正常态权限与助手隐藏技术路径，仅异常展示详情与单行引导；移除完整自检明细，仅保留待处理问题列表；图库 `08` / `09` / `13` / `17` 复核。
+- **设置页重做**：响应式双列卡片（通用 + 存储与清理并排，权限与助手/关于通栏）；无横贯细线，改用留白 + 4 DIP 间距 + `surface.soft` 圆角分组块；权限与助手状态磁贴图标/名称/徽章垂直居中；旧版本备份独立软色块（标题+开关、份数/体积+清理备份）；正常态隐藏技术路径，仅异常展示详情与单行引导；移除完整自检明细，仅保留待处理问题块；图库 `08` / `09` / `13` / `17` 复核。
 - **设置页精简**：移除页面副标题、外观/开关/临时目录说明文案；旧版本备份数量与体积内联在标题后（`3 份 · 356.0 MB`，无备份为 `暂无备份`）；图库 `08` / `13` / `17` 复核。
 - **侧栏待更新卡与版本箭头**：待更新卡使用整卡通铺的 `heroWash` + `heroHalo`（品牌色 alpha 渐变，层内收敛到透明、按卡圆角裁切），无独立矩形渐变块；详情版本区左右各 120 DIP 定宽居中、中间 24 DIP 箭头容器居中放置 18 DIP 自绘 `icoArrow`，箭头位于两个版本块中心的中点；状态图 `01-updates-light.jpg` / `02-updates-dark.jpg` 人工复核通过（仍是 CPU 图库，非桌面截图）。
 - **系统代理**：macOS 读取 `scutil --proxy` 的 HTTP/HTTPS/SOCKS 配置并每 2 秒短缓存；PAC 自动配置（ProxyAutoConfigEnable）不解析，仅 PAC 时直连；非 macOS 平台回退标准 `HTTP_PROXY`/`HTTPS_PROXY` 环境变量。
