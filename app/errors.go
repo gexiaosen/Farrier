@@ -98,5 +98,8 @@ func friendlyError(raw string) string {
 			return msg
 		}
 	}
+	if strings.Contains(lower, "unsupported archive type") {
+		return "这种更新包格式暂不支持自动安装，请前往官网下载。"
+	}
 	return "升级没有完成，请稍后重试。"
 }

@@ -14,7 +14,7 @@ Farrier（蹄铁匠）是一个开源的、跨平台的本机软件更新器：�
 - **安全替换**：独立 `farrier-helper` 等目标 App 退出后原子替换，失败回滚，成功后重启
 - **CLI 一等公民**：`farrier list` / `check` / `verify` / `upgrade`（含 `--all`） / `skip` / `info` / `doctor`，全部支持 `--json`
 - **三端 UI**：MyGo（`github.com/egoist/mygo`），纯 Go、无 cgo；界面按 [Lucent UI](app/DESIGN.md) 设计语言重做——轻盈空气层 Air/Content/Control 分层（靛蓝/淡紫品牌色）、明暗主题与跟随系统、语义令牌（`app/tokens.resolved.json` 由 resolver 审计，`app/lucent_tokens_gen.go` 确定性生成，CI 检查漂移）
-- **桌面窗口功能**：隐藏系统标题栏通铺窗口（自绘 Air 背景、红绿灯按 Lucent regular 16 DIP 边距定位并支持拖窗）、自有品牌应用图标（靛蓝渐变马蹄铁，随品牌色更新）、扫描到的 App 显示其真实应用图标（读取 bundle 的 `.icns`，读不到才回退首字母）、搜索（名称 / Bundle ID / 来源）、4 种排序、无滑块列表（选中底色与上方卡片等宽对齐）、行右键菜单、`Cmd+R` 检查更新 / `Cmd+Shift+U` 全部更新、四步进度卡（下载→校验→安装→完成）、单 App 与批量更新的暂停 / 继续 / 取消（下载保留部分文件并断点续传，取消清理缓存）、ad-hoc 身份拒绝后的「继续安装…」确认流（批量进行中点击会排队，当前任务结束后自动继续）、更新说明支持 Markdown / HTML / 纯文本 / 网页链接并在 Sparkle 指向 GitHub Release 时抓取 Release 正文、App 更新记录卡、全局「更新记录」页、「设置」页（外观：跟随系统 / 白天 / 黑夜；登录时启动 / 启动后自动检查 / 更新后重新打开 / 使用系统代理；存储与清理：临时文件目录更改/恢复默认/打开/清理、保留旧版本备份开关、旧版本备份占用与一键清理；App 管理权限与安装助手；关于与可折叠完整自检、复制诊断信息）、Reduce Motion / Reduce Transparency 适配
+- **桌面窗口功能**：隐藏系统标题栏通铺窗口（自绘 Air 背景、红绿灯按 Lucent regular 16 DIP 边距定位并支持拖窗）、自有品牌应用图标（靛蓝渐变马蹄铁，随品牌色更新）、扫描到的 App 显示其真实应用图标（读取 bundle 的 `.icns`，读不到才回退首字母）、搜索（名称 / Bundle ID / 来源）、4 种排序（排序按钮直接显示当前规则与升降序图标，再次选择同一规则切换升降序）、无滑块列表（选中底色与上方卡片等宽对齐）、行右键菜单、`Cmd+R` 检查更新 / `Cmd+Shift+U` 全部更新、四步进度卡（下载→校验→安装→完成）、单 App 与批量更新的暂停 / 继续 / 取消（下载保留部分文件并断点续传，取消清理缓存）、ad-hoc 身份拒绝后的「继续安装…」确认流（批量进行中点击会排队，当前任务结束后自动继续）、更新说明支持 Markdown / HTML / 纯文本 / 网页链接并在 Sparkle 指向 GitHub Release 时抓取 Release 正文、App 更新记录卡、全局「更新记录」页、「设置」页（外观：跟随系统 / 白天 / 黑夜；登录时启动 / 启动后自动检查 / 更新后重新打开 / 使用系统代理；存储与清理：临时文件目录更改/恢复默认/打开/清理、保留旧版本备份开关、旧版本备份占用与一键清理；App 管理权限与安装助手；关于与可折叠完整自检、复制诊断信息）、Reduce Motion / Reduce Transparency 适配
 
 ## 安装（macOS）
 
@@ -56,7 +56,7 @@ internal/host/        宿主信息（macOS 版本）
 internal/source/      Sparkle appcast 解析、选版与 EdDSA 签名、GitHub Releases、Electron latest-mac.yml
 internal/check/       并发检查调度（farrier check）
 internal/download/    下载器（仅 HTTPS、重试、暂停/续传 Range+If-Range、取消清理、流式 sha256）
-internal/unpack/      解包（dmg 挂载拷出 / zip）
+internal/unpack/      解包（dmg 挂载拷出 / zip / tar.xz·tar.gz）
 internal/verify/      EdDSA 验签 + 分级校验链（Bundle）
 internal/update/      Prepare 管道：下载 → 解包 → 校验 → staging
 internal/install/     替换：job 文件、启动 helper、换包 / 回滚 / 崩溃自愈

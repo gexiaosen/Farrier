@@ -110,6 +110,42 @@ func TestExtractDMG(t *testing.T) {
 	}
 }
 
+func TestExtractTarXZ(t *testing.T) {
+	src := t.TempDir()
+	makeApp(t, src, "Demo")
+	archive := filepath.Join(t.TempDir(), "Demo.tar.xz")
+	run(t, "tar", "-cJf", archive, "-C", src, "Demo.app")
+
+	dest := t.TempDir()
+	got, err := ExtractApp(archive, dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join(dest, "Demo.app"); got != want {
+		t.Errorf("ExtractApp = %q, want %q", got, want)
+	}
+	if _, err := os.Stat(filepath.Join(got, "Contents", "Info.plist")); err != nil {
+		t.Errorf("extracted app is incomplete: %v", err)
+	}
+}
+
+func TestExtractTarGzInFolder(t *testing.T) {
+	src := t.TempDir()
+	folder := filepath.Join(src, "Install")
+	makeApp(t, folder, "Demo")
+	archive := filepath.Join(t.TempDir(), "Demo.tgz")
+	run(t, "tar", "-czf", archive, "-C", src, "Install")
+
+	dest := t.TempDir()
+	got, err := ExtractApp(archive, dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join(dest, "Install", "Demo.app"); got != want {
+		t.Errorf("ExtractApp = %q, want %q", got, want)
+	}
+}
+
 func TestExtractAppRejectsUnknown(t *testing.T) {
 	if _, err := ExtractApp("Install.pkg", t.TempDir()); err == nil {
 		t.Error(".pkg was accepted")

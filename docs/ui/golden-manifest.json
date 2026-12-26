@@ -161,6 +161,14 @@
       "appearance": "light",
       "state": "batch upgrade paused: pause-all replaced by resume-all / cancel-all in header, queue stopped",
       "status": "unverified"
+    },
+    {
+      "id": "GAL-20",
+      "file": "gallery/20-sort-descending.jpg",
+      "screen": "updates",
+      "appearance": "light",
+      "state": "sort control shows the chosen rule with descending icon after selecting the same rule twice (name Z-A)",
+      "status": "unverified"
     }
   ],
   "stateAssertions": {

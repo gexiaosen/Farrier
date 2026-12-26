@@ -17,6 +17,10 @@ type markdownOptions = markdown.Options
 
 var filterLabels = [3]string{"可更新", "已跳过", "全部"}
 
+// rowTrailWidth reserves a fixed column for the row's right-hand status
+// ("下载 58%", "可更新", …) so progress updates never shift the name column.
+const rowTrailWidth float32 = 78
+
 // view is the window's whole content: a static Air layer, a Control-layer
 // sidebar, and the current page in the main area. It reads no signal
 // directly: everything that changes is a binding, a Show, a For or a Dynamic.
@@ -136,11 +140,11 @@ func (a *app) heroCard() {
 			ui.Text("待更新").Style(s.Of(s.FontSize(lucentType.Caption), s.FontWeight(s.Medium), s.TextColor(cInkSecondary)))
 			ui.Row().Style(s.Gap(6), s.Align(s.Baseline)).Children(func() {
 				ui.Text(func() string { return fmt.Sprintf("%d", a.pendingCount()) }).
-					Style(s.Of(s.FontSize(lucentType.Metric), s.FontWeight(lucentWeight.Metric), s.LineHeight(lucentLineHeight.Metric), s.TextColor(cInkPrimary))).
+					Style(s.Of(s.FontSize(lucentType.Metric), s.FontWeight(lucentWeight.Metric), s.LineHeight(lucentLineHeight.Metric), s.TextColor(cInkPrimary), s.FontFeatures("tnum"))).
 					ContentTransition(contentNumeric)
 				ui.Text(func() string { return a.heroUnit() }).Style(s.Of(s.FontSize(lucentType.Caption), s.TextColor(cInkSecondary)))
 			})
-			ui.Text(func() string { return a.heroSub() }).Style(s.Of(s.FontSize(lucentType.Caption), s.TextColor(cInkTertiary), s.SingleLine(true)))
+			ui.Text(func() string { return a.heroSub() }).Style(s.Of(s.FontSize(lucentType.Caption), s.TextColor(cInkTertiary), s.SingleLine(true), s.FontFeatures("tnum")))
 		})
 	})
 }
@@ -205,25 +209,38 @@ func (a *app) filterTabs() {
 				s.Checked(s.TextColor(cSelOnFill)),
 			)).Children(func() {
 				ui.Text(filterLabels[idx]).Style(s.Of(s.FontSize(12), s.FontWeight(s.Medium), s.NoWrap(true)))
-				ui.Text(func() string { return fmt.Sprintf("%d", a.tabCount(idx)) }).Style(s.Of(s.FontSize(lucentType.DenseMetadata), s.Opacity(0.72), s.NoWrap(true)))
+				ui.Text(func() string { return fmt.Sprintf("%d", a.tabCount(idx)) }).Style(s.Of(s.FontSize(lucentType.DenseMetadata), s.Opacity(0.72), s.NoWrap(true), s.FontFeatures("tnum")))
 			})
 		}
 	})
 }
 
-// listToolbar is the small caption above the list with the sort menu.
+// listToolbar is the count line above the list and the sort control. The
+// control itself names the chosen rule and shows the current direction;
+// picking the same rule again flips between ascending and descending.
 func (a *app) listToolbar() {
 	ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(6), s.Align(s.Center), s.Padding(2, 2))).Children(func() {
-		ui.Text(func() string { return a.listCaption() }).Style(s.Of(s.FontSize(lucentType.DenseMetadata), s.TextColor(cInkTertiary), s.Grow(1), s.SingleLine(true)))
-		ui.ButtonBase().Label("排序方式").Tooltip("排序方式").Style(btnChipStyle).PopoverMenuButton(func(m *ui.Menu) {
-			cur := a.sortBy.Peek()
-			for i, label := range [4]string{"默认顺序", "按名称", "按状态", "按更新包体积"} {
-				idx := i
-				m.Item(label).Checked(cur == idx).OnClick(func() { a.sortBy.Set(idx) })
-			}
-		}).Children(func() {
-			ui.Icon(icoSort).Style(s.Width(12), s.Height(12))
-			ui.Text("排序").Style(s.NoWrap(true))
+		ui.Text(func() string { return a.listCaption() }).Style(s.Of(s.FontSize(lucentType.DenseMetadata), s.TextColor(cInkTertiary), s.Grow(1), s.SingleLine(true), s.FontFeatures("tnum")))
+		ui.ButtonBase().
+			Label(func() string {
+				return fmt.Sprintf("排序方式：%s，%s", sortLabels[a.sortBy.Get()], sortDirectionLabel(a.sortDesc.Get()))
+			}).
+			Tooltip("选择排序规则；再次选择当前规则可切换升序或降序").
+			Style(btnChipStyle, s.Width(92), s.Justify(s.Center), s.Background(cSurfaceSoft), s.BorderColor(cHairline)).
+			PopoverMenuButton(func(m *ui.Menu) {
+				cur := a.sortBy.Peek()
+				for i, label := range sortLabels {
+					idx := i
+					m.Item(label).Checked(cur == idx).OnClick(func() { a.chooseSort(idx) })
+				}
+			}).Children(func() {
+			ui.Icon(func() *ui.SVG {
+				if a.sortDesc.Get() {
+					return icoSortDesc
+				}
+				return icoSortAsc
+			}).Style(s.Width(13), s.Height(13))
+			ui.Text(func() string { return sortLabels[a.sortBy.Get()] }).Style(s.NoWrap(true))
 		})
 	})
 }
@@ -342,15 +359,18 @@ func (a *app) appRow(r row, lr ui.ListRow) {
 						return cInkPrimary
 					}),
 				))
-				ui.Text(func() string { return a.rowTrailLabel(r) }).Style(s.Of(
-					s.FontSize(lucentType.DenseMetadata), s.FontWeight(s.Medium), s.NoWrap(true),
-					s.TextColor(func() s.Color {
-						if lr.Selected() {
-							return cSelOnFill
-						}
-						return a.rowTone(r).text()
-					}),
-				))
+				ui.Box().Style(s.Of(s.Width(rowTrailWidth), s.Align(s.Center), s.Justify(s.End))).Children(func() {
+					ui.Text(func() string { return a.rowTrailLabel(r) }).Style(s.Of(
+						s.FontSize(lucentType.DenseMetadata), s.FontWeight(s.Medium), s.NoWrap(true),
+						s.TextAlign(s.End), s.FontFeatures("tnum"),
+						s.TextColor(func() s.Color {
+							if lr.Selected() {
+								return cSelOnFill
+							}
+							return a.rowTone(r).text()
+						}),
+					))
+				})
 			})
 			ui.Row().Style(s.Width(s.Fill), s.Gap(4), s.Align(s.Center)).Children(func() {
 				ui.Text(versionLine(r)).Style(s.Of(
@@ -473,7 +493,7 @@ func (a *app) mainHeader() {
 	ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(8), s.Align(s.Center))).Children(func() {
 		ui.Column().DragWindow().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
 			ui.Text("更新中心").Style(stylePageTitle)
-			ui.Text(func() string { return a.summary() }).Style(s.Of(styleCaption, s.SingleLine(true)))
+			ui.Text(func() string { return a.summary() }).Style(s.Of(styleCaption, s.SingleLine(true), s.FontFeatures("tnum")))
 		})
 		ui.Button("").Label(func() string {
 			if a.checking.Get() {
@@ -549,13 +569,13 @@ func (a *app) mainHeader() {
 			})
 		}, func() {
 			ui.PrimaryButton("").Label("全部更新").
-				Tooltip("更新全部可更新 App（" + ui.ShortcutText(ui.Cmd|ui.Shift, ui.KeyU) + "）").
-				Style(btnPrimaryStyle).
+				Tooltip("更新全部可更新 App（"+ui.ShortcutText(ui.Cmd|ui.Shift, ui.KeyU)+"）").
+				Style(btnPrimaryStyle, s.Width(134)).
 				Disabled(func() bool { return a.pendingCount() == 0 || a.busy.Get() || a.checking.Get() }).
 				OnClick(a.startUpgradeAll).
 				Children(func() {
 					ui.Icon(icoBolt).Style(s.Width(14), s.Height(14))
-					ui.Text(func() string { return fmt.Sprintf("全部更新 (%d)", a.pendingCount()) }).Style(s.NoWrap(true))
+					ui.Text(func() string { return fmt.Sprintf("全部更新 (%d)", a.pendingCount()) }).Style(s.Of(s.NoWrap(true), s.FontFeatures("tnum")))
 				})
 		})
 	})

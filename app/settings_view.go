@@ -177,7 +177,7 @@ func (a *app) settingsStorageCard() {
 				ui.Button("打开").Tooltip("在访达中打开临时文件目录").Style(btnSecondary, s.Height(32)).
 					OnClick(a.openCacheDir)
 				ui.Spacer()
-				ui.Text(func() string { return a.cacheUsageText() }).Style(styleMeta)
+				ui.Text(func() string { return a.cacheUsageText() }).Style(s.Of(styleMeta, s.FontFeatures("tnum")))
 				ui.Button("清理").Tooltip("删除已下载的安装包与暂存副本").Style(btnSecondary, s.Height(32)).
 					Disabled(func() bool { return a.busy.Get() || a.checking.Get() || a.cacheBytes.Get() == 0 }).
 					OnClick(a.cleanCache)
@@ -186,7 +186,7 @@ func (a *app) settingsStorageCard() {
 			ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(12), s.Align(s.Center))).Children(func() {
 				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
 					ui.Text("保留旧版本备份").Style(s.Of(s.FontSize(lucentType.Body), s.FontWeight(s.Medium), s.TextColor(cInkPrimary)))
-					ui.Text(func() string { return a.backupUsageText() }).Style(s.Of(styleMeta, s.SingleLine(true)))
+					ui.Text(func() string { return a.backupUsageText() }).Style(s.Of(styleMeta, s.SingleLine(true), s.FontFeatures("tnum")))
 				})
 				ui.Button("清理备份").Tooltip("删除所有旧版本备份").Style(btnSecondary, s.Height(28)).
 					Disabled(func() bool { return a.busy.Get() || a.checking.Get() || a.backupCount.Get() == 0 }).

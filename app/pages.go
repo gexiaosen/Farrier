@@ -70,7 +70,7 @@ func (a *app) historyPageRow(h store.HistoryEntry) {
 				ui.Text(func() string { return a.appName(h.BundleID) }).Style(s.Of(
 					s.FontSize(lucentType.Body), s.FontWeight(s.Semibold), s.TextColor(cInkPrimary), s.SingleLine(true),
 				))
-				ui.Text(h.From + " → " + h.To).Style(s.Of(s.FontSize(lucentType.Caption), s.TextColor(cInkSecondary), s.NoWrap(true)))
+				ui.Text(h.From + " → " + h.To).Style(s.Of(s.FontSize(lucentType.Caption), s.TextColor(cInkSecondary), s.NoWrap(true), s.FontFeatures("tnum")))
 			})
 			ui.Text(h.BundleID).Style(s.Of(styleMeta, s.SingleLine(true)))
 			if h.Error != "" {
@@ -79,7 +79,7 @@ func (a *app) historyPageRow(h store.HistoryEntry) {
 		})
 		ui.Column().Style(s.Gap(1), s.Align(s.End)).Children(func() {
 			ui.Text(historyStatus(h.Status)).Style(s.Of(s.FontSize(lucentType.Caption), s.FontWeight(s.Medium), s.TextColor(t.text()), s.NoWrap(true)))
-			ui.Text(formatWhen(h.At)).Style(styleMeta)
+			ui.Text(formatWhen(h.At)).Style(s.Of(styleMeta, s.FontFeatures("tnum")))
 		})
 	})
 }

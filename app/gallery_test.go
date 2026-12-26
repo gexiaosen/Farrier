@@ -219,4 +219,13 @@ func TestGallery(t *testing.T) {
 		tt := ui.NewTester(a.view, 1060, 700)
 		snap(tt, "19-batch-paused")
 	}
+	// 20. Sort control showing the chosen rule and a descending-direction
+	// icon after choosing the same rule a second time.
+	{
+		a := newApp(fixture())
+		a.chooseSort(sortName)
+		a.chooseSort(sortName)
+		tt := ui.NewTester(a.view, 1060, 700)
+		snap(tt, "20-sort-descending")
+	}
 }

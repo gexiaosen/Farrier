@@ -78,6 +78,15 @@ const (
 	sortSize
 )
 
+// sortLabels is the single source for the sort button and its menu, so the
+// button always reads exactly like the chosen rule.
+var sortLabels = [4]string{"默认排序", "按名称", "按状态", "按体积"}
+
+// defaultSortDesc picks the natural direction of a rule when it is first
+// chosen: names and status go A→Z / needs-attention-first, size starts with
+// the largest update package. Choosing the current rule again flips it.
+func defaultSortDesc(mode int) bool { return mode == sortSize }
+
 // backend is what the window needs from the app core; *engine.Engine
 // implements it, tests use a fake.
 type backend interface {
@@ -124,6 +133,7 @@ type app struct {
 	notice    *ui.Signal[string]
 	query     *ui.Signal[string]
 	sortBy    *ui.Signal[int]
+	sortDesc  *ui.Signal[bool]
 
 	permStatus   *ui.Signal[string]
 	permDetail   *ui.Signal[string]
@@ -189,6 +199,7 @@ func newApp(b backend) *app {
 		notice:       ui.NewSignal(""),
 		query:        ui.NewSignal(""),
 		sortBy:       ui.NewSignal(sortDefault),
+		sortDesc:     ui.NewSignal(false),
 		permStatus:   ui.NewSignal(engine.CheckOK),
 		permDetail:   ui.NewSignal(""),
 		helperStatus: ui.NewSignal(engine.CheckOK),
@@ -383,7 +394,8 @@ func (a *app) visibleRows() []row {
 }
 
 func (a *app) sortRows(rows []row) {
-	switch a.sortBy.Get() {
+	mode := a.sortBy.Get()
+	switch mode {
 	case sortName:
 		slices.SortStableFunc(rows, func(x, y row) int {
 			return strings.Compare(strings.ToLower(x.Name), strings.ToLower(y.Name))
@@ -398,14 +410,38 @@ func (a *app) sortRows(rows []row) {
 	case sortSize:
 		slices.SortStableFunc(rows, func(x, y row) int {
 			switch {
-			case x.Size > y.Size:
-				return -1
 			case x.Size < y.Size:
+				return -1
+			case x.Size > y.Size:
 				return 1
 			}
 			return strings.Compare(strings.ToLower(x.Name), strings.ToLower(y.Name))
 		})
 	}
+	if a.sortDesc.Get() {
+		slices.Reverse(rows)
+	}
+}
+
+// chooseSort selects a rule, or flips its direction when the same rule is
+// picked a second time.
+func (a *app) chooseSort(idx int) {
+	if idx < 0 || idx >= len(sortLabels) {
+		return
+	}
+	if a.sortBy.Peek() == idx {
+		a.sortDesc.Set(!a.sortDesc.Peek())
+		return
+	}
+	a.sortBy.Set(idx)
+	a.sortDesc.Set(defaultSortDesc(idx))
+}
+
+func sortDirectionLabel(desc bool) string {
+	if desc {
+		return "降序"
+	}
+	return "升序"
 }
 
 func statusRank(st status) int {
@@ -697,22 +733,14 @@ func (a *app) historySummary() string {
 	return strings.Join(parts, " · ")
 }
 
-// listCaption is the small line above the app list.
+// listCaption is the small count line above the app list. The chosen sort
+// rule and direction live on the sort button itself.
 func (a *app) listCaption() string {
 	vis := len(a.visibleRows())
-	label := "默认排序"
-	switch a.sortBy.Get() {
-	case sortName:
-		label = "按名称"
-	case sortStatus:
-		label = "按状态"
-	case sortSize:
-		label = "按体积"
-	}
 	if q := strings.TrimSpace(a.query.Get()); q != "" {
-		return fmt.Sprintf("匹配 %d 个 · %s", vis, label)
+		return fmt.Sprintf("匹配 %d 个", vis)
 	}
-	return fmt.Sprintf("%d 个 App · %s", vis, label)
+	return fmt.Sprintf("%d 个 App", vis)
 }
 
 // rowTone is the semantic tone of a row's current status, including a
@@ -985,16 +1013,34 @@ func (a *app) actStageText(id string) string {
 	}
 }
 
-func (a *app) actPercentText(id string) string {
+// actPercentOnly and actSizeText split the download meta into two separately
+// reserved fields so changing digits never shift the row around them.
+func (a *app) actPercentOnly(id string) string {
 	act := a.lookupActValue(id)
 	if (act.Stage == "downloading" || act.Stage == "pausing" || act.Stage == "paused") && act.Total > 0 {
 		pct := act.Done * 100 / act.Total
 		if pct > 100 {
 			pct = 100
 		}
-		return fmt.Sprintf("%d%% · %s / %s", pct, sizeLabel(act.Done), sizeLabel(act.Total))
+		return fmt.Sprintf("%d%%", pct)
 	}
 	return ""
+}
+
+func (a *app) actSizeText(id string) string {
+	act := a.lookupActValue(id)
+	if (act.Stage == "downloading" || act.Stage == "pausing" || act.Stage == "paused") && act.Total > 0 {
+		return fmt.Sprintf("%s / %s", sizeLabel(act.Done), sizeLabel(act.Total))
+	}
+	return ""
+}
+
+func (a *app) actPercentText(id string) string {
+	pct, sz := a.actPercentOnly(id), a.actSizeText(id)
+	if pct == "" {
+		return ""
+	}
+	return pct + " · " + sz
 }
 
 func (a *app) actFraction(id string) float64 {

@@ -16,17 +16,24 @@ import (
 // returns the path of the single .app bundle it contains.
 //
 // On macOS a .dmg is mounted read-only with hdiutil and the app copied out
-// with ditto; a .zip is extracted with ditto -x -k. Anything else, or an
-// archive holding no app or several, is an error.
+// with ditto; a .zip is extracted with ditto -x -k; tar archives (including
+// .tar.xz / .tar.gz, which some Sparkle feeds publish) are extracted with
+// the system tar. Anything else, or an archive holding no app or several,
+// is an error.
 func ExtractApp(archivePath, destDir string) (string, error) {
 	if err := os.MkdirAll(destDir, 0o755); err != nil {
 		return "", err
 	}
-	switch strings.ToLower(filepath.Ext(archivePath)) {
-	case ".dmg":
+	lower := strings.ToLower(archivePath)
+	switch {
+	case strings.HasSuffix(lower, ".dmg"):
 		return extractDMG(archivePath, destDir)
-	case ".zip":
+	case strings.HasSuffix(lower, ".zip"):
 		return extractZip(archivePath, destDir)
+	case strings.HasSuffix(lower, ".tar.xz"), strings.HasSuffix(lower, ".txz"),
+		strings.HasSuffix(lower, ".tar.gz"), strings.HasSuffix(lower, ".tgz"),
+		strings.HasSuffix(lower, ".tar"):
+		return extractTar(archivePath, destDir)
 	default:
 		return "", fmt.Errorf("unsupported archive type %q", filepath.Ext(archivePath))
 	}
@@ -69,6 +76,20 @@ func extractZip(zipPath, destDir string) (string, error) {
 	}
 	if len(apps) != 1 {
 		return "", fmt.Errorf("zip contains %d apps, want exactly 1", len(apps))
+	}
+	return apps[0], nil
+}
+
+func extractTar(archivePath, destDir string) (string, error) {
+	if out, err := exec.Command("tar", "-xf", archivePath, "-C", destDir).CombinedOutput(); err != nil {
+		return "", fmt.Errorf("tar -xf: %v: %s", err, lastLine(out))
+	}
+	apps, err := findApps(destDir, 2)
+	if err != nil {
+		return "", err
+	}
+	if len(apps) != 1 {
+		return "", fmt.Errorf("archive contains %d apps, want exactly 1", len(apps))
 	}
 	return apps[0], nil
 }

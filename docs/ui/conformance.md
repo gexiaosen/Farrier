@@ -30,14 +30,14 @@ cd app && FARRIER_GALLERY_DIR=../docs/ui/gallery go test -count=1 -run TestGalle
 |---|---|---|
 | 令牌解析 + 对比度审计 | `resolve_tokens.py --overrides app/lucent.overrides.json --check` → `PASS: override is compatible`；`--output` 与仓库 `tokens.resolved.json` 逐字节一致；`audit.py --self-check` → `PASS: 733 static checks; minimum contrast 4.54:1 (light.control.disabledText)` | pass |
 | 生成物漂移 | `python3 scripts/gen_lucent_go.py --check` → `PASS: … matches tokens`；`app/lucent_tokens_gen.go` 首行标注生成来源与 sha256 | pass |
-| 平台编译 / 类型检查 | gofmt / `go vet ./...` / `go tool mygo vet .` / 三端交叉编译（darwin·windows·linux）全部通过 | pass |
+| 平台编译 / 类型检查 | gofmt / `go vet ./...` / `go tool mygo vet .` / 三端交叉编译（darwin·windows·linux）全部通过；`internal/unpack` 覆盖 tar.xz / tar.gz 解包（TablePro 类型更新包） | pass |
 | 核心渲染不变量 | 每个测试末尾断言 `tt.Untracked() == 0`：不存在「视图外读一次信号」的失效绑定 | pass |
 | 初始 / 选中 / 详情 | `TestViewShowsUpdates`（更新数、版本行、来源、体积、更新说明、更新记录卡）、`TestNotesFormats`（HTML 片段/HTML 文档/纯文本/URL 链接/混合 Markdown+HTML 五种更新日志）；另 `internal/changelog` 单测覆盖 HTML 结构转换（列表/嵌套列表/表格/代码块/details/安全链接）与类型识别；`TestAppIconFromBundleWithFallback`（bundle `.icns` → 128px 位图缓存，缺图标/空路径回退首字母）、`TestBuildRowsCarriesBundlePath`（行携带安装路径）；真实图标渲染见 GAL-01..16；侧栏品牌头已移除，顶部 48 DIP 留白避让红绿灯；红绿灯 16/16 DIP 由 `mygo.WindowOptions.TrafficLightPosition` 交给 MyGo（无窗口测试不可见，实机目检 unverified）；详情版本列固定 168 DIP ×2 + 16 DIP 箭头，切换 App 不跳动（视觉见 GAL-01..04） | pass（图标/结构）；红绿灯与 hover 指针态实机 unverified |
 | 跳过 / 取消跳过 / 空 tab | `TestSelectSkipAndClear`（列表、摘要、空态文案） | pass |
 | 升级进度 / 失败 / 全部更新 | `TestUpgradeOneWithProgress`（50% 数值、阶段文案、四步 chip）、`TestUpgradeAllOneFails`（顺序、失败保留；辅助失败不出现「继续安装…」）、`TestContinueAfterAdhocIdentityRefusal`（ad-hoc 失败 → 继续安装… → 取消不重试 → 确认弹窗 → 第二次带放行重试）、`TestOtherFailuresDoNotOfferContinue`、`TestKeyboardShortcuts`（`Cmd+Shift+U`）；失败原因经 `friendlyError` 映射为简短中文（详情卡/活动区/历史） | pass |
 | 暂停 / 继续 / 取消 | `TestSingleUpgradePauseResumeAndCancel`（单 App 下载中暂停 → 保留进度 → 继续 → 取消清理缓存）、`TestSingleUpgradeCancelWhileDownloading`、`TestBatchPauseResumeAndCancelAll`（批量暂停停住队列、继续全部、取消全部）、`TestContinueAlertDuringRunningBatchIsQueued`（批量进行中「继续安装…」排队并在任务结束后自动放行重试）；`internal/download` 覆盖 `.part`/`.meta`、`Range`+`If-Range`、206 `Content-Range` 与取消清理；图库 GAL-18/19 | pass（无窗口）；`-race` 并发用例通过 |
 | 检查更新 / 错误 / 无源 | `TestCheckUpdates`（未检查空态 → 1 个更新 + 1 个失败 → 全部 tab 状态解释） | pass |
-| 搜索 / 排序 | `TestSearchFiltersList`（输入过滤、无匹配空态、清空恢复）、`TestSortMenu`（popover 菜单按体积/按名称） | pass |
+| 搜索 / 排序 | `TestSearchFiltersList`（输入过滤、无匹配空态、清空恢复）、`TestSortMenu`（排序按钮显示所选规则、左侧不再重复规则；首次按体积为降序，再选同规则切升序；按名称升序 / 再选切降序；图标随方向切换；GAL-20） | pass |
 | 更新记录页 | `TestHistoryPage`（摘要计数、成功/失败行、返回与侧栏 toggle）、`TestHistoryPageEmpty` | pass |
 | 设置页（替代权限与自检） | `TestSettingsPageOnboarding`（权限缺失启动直落设置页 + 权限卡前置 + 8 项折叠摘要；重新检查刷新）、`TestSettingsDiagnosticsFold`（完整自检默认折叠，展开/收起）、`TestDiagnosticsCopyAndRepo`（剪贴板诊断文本、GitHub 链接）、`TestSettingsGeneralToggles`（自动检查/更新后重开开关保存）、`TestSettingsLaunchAtLogin`（登录项切换与失败回滚）、`TestSettingsStorageCard`（临时目录更改/自定义/恢复默认/清理）、`TestSettingsBackupsToggleAndClean`（备份占用、保留开关持久化并透传升级、清理备份）、`TestSettingsClickAppOpensDetail`（设置页点击其他/已选中 App 都跳详情）、`TestSettingsAutoCheckOnLaunch`（启动后自动检查）、`TestSettingsAppearanceMode`（跟随系统/白天/黑夜即时切换主题、保存与原生外观同步）、`TestSettingsDarkPreferenceAppliesOnOpen`（已保存深色在首帧生效）、`TestSettingsUseSystemProxy`（代理开关保存与失败回滚）；`internal/sysproxy` 覆盖 scutil HTTP/HTTPS/SOCKS/PAC 解析，`internal/engine` 覆盖按代理开关选择源/下载客户端与超时；`internal/settings` 覆盖旧配置缺字段默认与外观归一化 | pass |
 | 上下文菜单 | `TestRowContextMenu`（右键 → 复制 Bundle ID；右键 → 跳过此版本） | pass |
@@ -45,7 +45,7 @@ cd app && FARRIER_GALLERY_DIR=../docs/ui/gallery go test -count=1 -run TestGalle
 | Reduce Motion / Dark / Reduce Transparency | `TestReduceMotionAndDarkStillWork`：三种 `ui.TesterOptions` 下关键信息与操作可达、`Untracked()==0`；状态图 `10-reduce-motion.jpg` | pass（无窗口）；真机系统开关人工确认 unverified |
 | 无数据库降级 | `TestNoDatabase`：错误横幅、空列表、检查更新不 panic、历史空态、设置页自检未运行空态 | pass |
 | 200% 文本缩放 / 长英文 / RTL | 未执行 | unverified |
-| 视觉 golden 像素对照 | 图库 19 张（`golden-manifest.json`）由 `ui.Tester.Image()` 固定时钟渲染并人工目检；未建立跨机器阈值对照 | unverified |
+| 视觉 golden 像素对照 | 图库 20 张（`golden-manifest.json`）由 `ui.Tester.Image()` 固定时钟渲染并人工目检；未建立跨机器阈值对照 | unverified |
 | 真机读屏（VoiceOver） | 未执行 | unverified |
 | 丰富动效 / 120fps | 未采集 Release 设备 trace | unverified（见 [`motion-benchmark.md`](motion-benchmark.md)） |
 
@@ -74,6 +74,7 @@ cd app && FARRIER_GALLERY_DIR=../docs/ui/gallery go test -count=1 -run TestGalle
 | GAL-17 | `gallery/17-settings-dark-appearance.jpg` | 设置页 · 深色外观选择器（跟随系统/白天/黑夜）+ 使用系统代理开关 + 新品牌暗色侧栏英雄卡 |
 | GAL-18 | `gallery/18-upgrade-paused.jpg` | 升级中 · 单 App 下载已暂停（50% 保留，继续下载 / 取消更新；详情主按钮禁用） |
 | GAL-19 | `gallery/19-batch-paused.jpg` | 批量更新已暂停（头部继续全部 / 取消全部；当前项已暂停、队列停住） |
+| GAL-20 | `gallery/20-sort-descending.jpg` | 排序控件降序状态（按钮显示「按名称」+ 降序图标，左侧仅显示 App 数量） |
 
 ## 4. 已知偏差与未完成项
 

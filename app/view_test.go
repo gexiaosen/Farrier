@@ -516,23 +516,53 @@ func TestSortMenu(t *testing.T) {
 	a := newApp(fb)
 	tt := newTestTester(a)
 
-	mustClick(t, tt, "排序")
-	mustClick(t, tt, "按更新包体积")
-	waitFor(t, tt, "size sort", func() bool { return a.sortBy.Peek() == sortSize })
-	vis := a.visibleRows()
-	if len(vis) != 2 || vis[0].BundleID != "com.follow.clash" {
-		t.Errorf("size sort order = %v", vis)
+	// The control itself names the selected rule; the count caption no
+	// longer repeats the rule on the left.
+	if !tt.HasText("2 个 App") || !tt.HasText("默认排序") {
+		t.Errorf("initial sort control: %q", tt.Texts())
 	}
-	if !tt.HasText("按体积") {
-		t.Errorf("caption after sort: %q", tt.Texts())
+	if tt.HasText("默认顺序") || tt.HasText("按更新包体积") {
+		t.Errorf("stale sort labels remain: %q", tt.Texts())
 	}
 
-	mustClick(t, tt, "排序")
+	mustClick(t, tt, "默认排序")
+	mustClick(t, tt, "按体积")
+	waitFor(t, tt, "size sort", func() bool { return a.sortBy.Peek() == sortSize && a.sortDesc.Peek() })
+	vis := a.visibleRows()
+	if len(vis) != 2 || vis[0].BundleID != "com.follow.clash" {
+		t.Errorf("size sort descending order = %v", vis)
+	}
+	if !tt.HasText("按体积") || !tt.HasText("2 个 App") {
+		t.Errorf("button should show the chosen rule: %q", tt.Texts())
+	}
+
+	// Choosing the same rule again flips it to ascending: smallest first.
+	mustClick(t, tt, "排序方式：按体积，降序")
+	mustClick(t, tt, "按体积")
+	waitFor(t, tt, "size sort ascending", func() bool { return a.sortBy.Peek() == sortSize && !a.sortDesc.Peek() })
+	vis = a.visibleRows()
+	if len(vis) != 2 || vis[0].BundleID != "io.github.tancheng33.tingo" {
+		t.Errorf("size sort ascending order = %v", vis)
+	}
+
+	mustClick(t, tt, "排序方式：按体积，升序")
 	mustClick(t, tt, "按名称")
-	waitFor(t, tt, "name sort", func() bool { return a.sortBy.Peek() == sortName })
+	waitFor(t, tt, "name sort", func() bool { return a.sortBy.Peek() == sortName && !a.sortDesc.Peek() })
 	vis = a.visibleRows()
 	if len(vis) != 2 || vis[0].Name != "FlClash" || vis[1].Name != "Tingo" {
 		t.Errorf("name sort order = %v", vis)
+	}
+
+	// Name chosen a second time: descending Z→A.
+	mustClick(t, tt, "排序方式：按名称，升序")
+	mustClick(t, tt, "按名称")
+	waitFor(t, tt, "name sort descending", func() bool { return a.sortBy.Peek() == sortName && a.sortDesc.Peek() })
+	vis = a.visibleRows()
+	if len(vis) != 2 || vis[0].Name != "Tingo" || vis[1].Name != "FlClash" {
+		t.Errorf("name sort descending order = %v", vis)
+	}
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("signals read once, outside any binding, at %v", u)
 	}
 }
 

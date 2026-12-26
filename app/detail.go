@@ -172,11 +172,19 @@ const (
 	versionBlockHeight float32 = 40
 )
 
+// Fixed columns for the download progress meta (percent and sizes), so the
+// numbers update in place without moving the stage title.
+const (
+	progressMetaWidth    float32 = 160
+	progressPercentWidth float32 = 30
+	progressSizeWidth    float32 = 118
+)
+
 func (a *app) versionMetric(label, value string) {
 	ui.Column().Style(s.Of(s.Width(s.Fill), s.Height(versionBlockHeight), s.Justify(s.Center), s.Gap(1))).Children(func() {
 		ui.Text(label).Style(s.Of(s.FontSize(lucentType.Caption), s.TextColor(cInkSecondary)))
 		ui.Text(value).
-			Style(s.Of(s.FontSize(lucentType.Section), s.FontWeight(lucentWeight.Section), s.TextColor(cInkPrimary), s.NoWrap(true))).
+			Style(s.Of(s.FontSize(lucentType.Section), s.FontWeight(lucentWeight.Section), s.TextColor(cInkPrimary), s.NoWrap(true), s.FontFeatures("tnum"))).
 			ContentTransition(contentNumeric)
 	})
 }
@@ -191,7 +199,7 @@ func latestOrDash(v string) string {
 func (a *app) metaChip(ic *ui.SVG, text string) {
 	ui.Row().Style(chipBase).Children(func() {
 		ui.Icon(ic).Style(s.Width(12), s.Height(12), s.TextColor(cInkSecondary))
-		ui.Text(text).Style(s.Of(s.FontSize(lucentType.Caption), s.TextColor(cInkSecondary), s.NoWrap(true)))
+		ui.Text(text).Style(s.Of(s.FontSize(lucentType.Caption), s.TextColor(cInkSecondary), s.NoWrap(true), s.FontFeatures("tnum")))
 	})
 }
 
@@ -267,9 +275,30 @@ func (a *app) progressArea(r row) {
 				ui.Text(func() string { return a.actStageText(id) }).
 					Style(s.Of(s.FontSize(lucentType.CardTitle), s.FontWeight(s.Semibold), s.TextColor(cInkPrimary), s.Grow(1))).
 					ContentTransition(contentHero)
-				ui.Text(func() string { return a.actPercentText(id) }).
-					Style(s.Of(s.FontSize(lucentType.Caption), s.TextColor(cInkSecondary), s.NoWrap(true))).
-					ContentTransition(contentNumeric)
+				// Percent and sizes each keep a fixed, right-aligned box with
+				// tabular digits; the download meta updates several times a
+				// second and must never nudge the title or its neighbours.
+				ui.Row().Style(s.Of(
+					s.Width(progressMetaWidth), s.Align(s.Center), s.Justify(s.End), s.Gap(3),
+				)).Children(func() {
+					ui.Show(func() bool { return a.actPercentOnly(id) != "" }, func() {
+						ui.Text(func() string { return a.actPercentOnly(id) }).
+							Style(s.Of(
+								s.FontSize(lucentType.Caption), s.TextColor(cInkSecondary), s.NoWrap(true),
+								s.Width(progressPercentWidth), s.TextAlign(s.End), s.FontFeatures("tnum"),
+							)).
+							ContentTransition(contentNumeric)
+						ui.Text("·").Style(s.Of(s.FontSize(lucentType.Caption), s.TextColor(cInkTertiary)))
+						ui.Box().Style(s.Of(s.Width(progressSizeWidth), s.Align(s.Center), s.Justify(s.End))).Children(func() {
+							ui.Text(func() string { return a.actSizeText(id) }).
+								Style(s.Of(
+									s.FontSize(lucentType.Caption), s.TextColor(cInkSecondary), s.NoWrap(true),
+									s.TextAlign(s.End), s.FontFeatures("tnum"),
+								)).
+								ContentTransition(contentNumeric)
+						})
+					})
+				})
 			})
 
 			ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Align(s.Center)).Children(func() {
@@ -471,7 +500,7 @@ func (a *app) historyCard(r row) {
 					return fmt.Sprintf("最近 %d 条", n)
 				}
 				return ""
-			}).Style(styleMeta)
+			}).Style(s.Of(styleMeta, s.FontFeatures("tnum")))
 		})
 		ui.Show(func() bool { return len(a.hist.Get()) == 0 }, func() {
 			ui.Text("还没有这个 App 的更新记录。").Style(styleCaption)
@@ -506,14 +535,14 @@ func (a *app) historyBlock(h store.HistoryEntry) {
 			ui.Text(glyph).Style(s.Of(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(t.onFill())))
 		})
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
-			ui.Text(h.From + " → " + h.To).Style(s.Of(s.FontSize(lucentType.Caption), s.FontWeight(s.Medium), s.TextColor(cInkPrimary)))
+			ui.Text(h.From + " → " + h.To).Style(s.Of(s.FontSize(lucentType.Caption), s.FontWeight(s.Medium), s.TextColor(cInkPrimary), s.FontFeatures("tnum")))
 			if h.Error != "" {
 				ui.Text(friendlyError(h.Error)).Style(s.Of(s.FontSize(lucentType.Caption), s.TextColor(cNegative)))
 			}
 		})
 		ui.Column().Style(s.Gap(1), s.Align(s.End)).Children(func() {
 			ui.Text(historyStatus(h.Status)).Style(s.Of(s.FontSize(lucentType.DenseMetadata), s.TextColor(t.text())))
-			ui.Text(formatWhen(h.At)).Style(styleMeta)
+			ui.Text(formatWhen(h.At)).Style(s.Of(styleMeta, s.FontFeatures("tnum")))
 		})
 	})
 }

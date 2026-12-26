@@ -149,6 +149,19 @@
 - [x] 本地验证：gofmt / `gen_lucent_go.py --check` / `go vet ./...` / `mygo vet .` / `go test -count=1 ./...` / `-race` 并发用例 / 三端交叉编译 / helper 与 universal 构建（产物仅留在 `app/build/`）
 > 说明：按用户要求本轮不安装替换运行中的 `/Applications/Farrier.app`、不打开应用；不 push / tag / 发 Release；构建产物仅留在 `app/build/darwin-universal/Farrier.app`。
 
+### M14 数字防跳动、排序控件与失败修复（2026-12-26，未发版）
+- [x] 动态数字不跳动：所有随进度变化的数字启用 OpenType `tnum` 等宽数字（侧栏待更新数、筛选计数、列表计数、头部摘要、行尾状态、进度百分比与体积、版本号、历史时间与设置占用）；列表行尾预留 78 DIP 固定右对齐列；下载进度拆为固定宽度百分比列（30 DIP 右对齐）+ 固定宽度体积列（118 DIP 右对齐）；右上「全部更新 (N)」固定 134 DIP 宽，避免完成一项时按钮宽度变化推动相邻按钮
+- [x] 排序控件重做：移除左侧「默认排序」规则文案，左侧仅保留 App 数量；右侧按钮直接显示所选规则（默认排序 / 按名称 / 按状态 / 按体积）+ 升降序图标（新绘：上升/下降条形与上下箭头）；再次选择同一规则在升序/降序间切换；首次选择体积默认降序（大包在前），名称/状态默认升序；菜单项与按钮文案统一；新增图库 GAL-20 与 `TestSortMenu` 升降序断言
+- [x] 失败排查与修复：
+  - TablePro 0.88.0 → 0.92.1：Sparkle appcast 的 enclosure 是 `.tar.xz`，`internal/unpack` 之前只支持 `.dmg` / `.zip`，报 unsupported archive type。新增 `.tar.xz` / `.txz` / `.tar.gz` / `.tgz` / `.tar` 解包（系统 `tar -xf`）与单测；用临时 `FARRIER_HOME` 实测 `farrier verify TablePro` 下载、解包、EdDSA、team id 与公证校验 7 项全过
+  - DaisyDisk 4.34.2 → 4.34.5、Downie 4 4.12.8 → 4.13.9：已安装 App 无 team id（DaisyDisk 由非开发者身份签名、Downie 为 ad-hoc），更新源只有旧 DSA 或已装 App 缺 `SUPublicEDKey`，无法验证来源签名 → 按设计默认拒绝自动安装（身份连续性检查）；新界面对这两类失败只显示简短中文原因并提供「继续安装…」风险确认，批量忙碌时排队到当前任务结束后自动重试
+  - MiscKit 1.3.0 → 1.3.1：helper 等待 App 退出 30 秒超时（MiscKit 正在运行）→ 不改动用户正在使用的 App；新界面精简为「MiscKit 仍在运行，请先退出后再重试。」
+  - 未知包格式的友好文案补充：暂不支持这种更新包格式，请前往官网下载
+- [x] 测试与图库：`app` 无窗口测试 35 个（`TestSortMenu` 覆盖升降序切换）；`internal/unpack` 新增 `TestExtractTarXZ` / `TestExtractTarGzInFolder`；图库增至 20 张（GAL-20 排序降序状态）
+- [x] 文档同步：README、DESIGN.md、conformance.md、golden-manifest.json、roadmap.md
+- [x] 验证与安装：全量测试、竞态、三端交叉编译、helper 与 universal 构建后，按用户明确要求退出旧 Farrier、替换 `/Applications/Farrier.app` 并打开供验收
+- [ ] 未 push / tag / 发 Release（版本号保持 0.1.0）
+
 ## 排期
 
 | 周 | 日期 | 里程碑 |
