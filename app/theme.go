@@ -154,8 +154,18 @@ var (
 		{Color: cAirMint.Alpha(0.85), At: 0},
 		{Color: cAirMint.Alpha(0), At: 1},
 	}}
-	brandGlow = ui.RadialGradient{Stops: []ui.GradientStop{
-		{Color: cBrandFill.Alpha(0.16), At: 0},
+	// The hero card is painted edge to edge with two full-bleed washes: a
+	// horizontal brand tint and a radial halo anchored near the top-right.
+	// Both fade to zero before reaching their layer bounds, so there is no
+	// visible rectangular seam in either theme.
+	heroWash = ui.LinearGradient{Angle: 90, Oklab: true, Stops: []ui.GradientStop{
+		{Color: cBrandFill.Alpha(0), At: 0.28},
+		{Color: cBrandFill.Alpha(0.035), At: 0.68},
+		{Color: cBrandFill.Alpha(0.07), At: 1},
+	}}
+	heroHalo = ui.RadialGradient{Center: ui.Point{X: 0.86, Y: 0.18}, Radius: 215, Oklab: true, Stops: []ui.GradientStop{
+		{Color: cBrandFill.Alpha(0.12), At: 0},
+		{Color: cBrandFill.Alpha(0.045), At: 0.45},
 		{Color: cBrandFill.Alpha(0), At: 1},
 	}}
 	emblemGradient = ui.LinearGradient{Angle: 140, Oklab: true, Stops: []ui.GradientStop{

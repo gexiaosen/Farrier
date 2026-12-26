@@ -162,6 +162,13 @@
 - [x] 验证与安装：全量测试、竞态、三端交叉编译、helper 与 universal 构建后，按用户明确要求退出旧 Farrier、替换 `/Applications/Farrier.app` 并打开供验收
 - [ ] 未 push / tag / 发 Release（版本号保持 0.1.0）
 
+### M15 待更新卡渐变与版本箭头居中（2026-12-26，未发版）
+- [x] 侧栏「待更新」卡重做：去掉原先 190×140 独立 `brandGlow` 色块（径向渐变在盒子边缘未收敛到透明导致矩形边），改为铺满整卡的两层渐变 `heroWash`（横向品牌淡染 0→0.035→0.07）+ `heroHalo`（右上径向柔光 0.12→0.045→0，215 DIP 半径），按 `lucentRadius.Panel` 圆角裁切；颜色只用 `cBrandFill` 角色，浅色与深色模式自动适配；保留 `LiveOpacity` 呼吸柔光与 Reduce Motion 静止
+- [x] 详情版本区重排：左右版本列由 168 DIP 改为 120 DIP 定宽且标签/版本号居中，中间箭头容器 24 DIP，箭头由字体字符 `→` 换成 18 DIP 自绘 `icoArrow` 并严格居中；箭头位于两版本块中心的中点，切换 App 不跳动；`versionBlockHeight` 保持 40 DIP；新增 `TestVersionArrowCentered` 几何断言（箭头容器中心 X 等于两侧版本标签中心的中点，容器 24×40 DIP）
+- [x] 重新渲染 20 张图库并人工复核 `01-updates-light.jpg`、`02-updates-dark.jpg`：待更新卡渐变连续无方块边界，箭头居中；文档同步 DESIGN.md / conformance.md / roadmap.md
+- [x] 验证、构建并安装新版供验收
+- [ ] 未 push / tag / 发 Release（版本号保持 0.1.0）
+
 ## 排期
 
 | 周 | 日期 | 里程碑 |

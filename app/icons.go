@@ -28,6 +28,7 @@ var (
 	icoSortDesc = svgIcon(`<path d="M4 7h10M4 12h7M4 17h4"/><path d="M18 5v14"/><path d="M14.5 15.5L18 19l3.5-3.5"/>`)
 	icoInbox    = svgIcon(`<path d="M4 13l2.5-7h11L20 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-5z"/><path d="M4 13h4.5l1.2 2h4.6l1.2-2H20"/>`)
 	icoTray     = svgIcon(`<path d="M12 4v10"/><path d="M8 10.5l4 4 4-4"/><path d="M5 19h14"/>`)
+	icoArrow    = svgIcon(`<path d="M5 12h14"/><path d="M13 6l6 6-6 6"/>`)
 	icoSource   = svgIcon(`<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17"/><path d="M12 3.5c2.5 2.3 3.8 5.2 3.8 8.5s-1.3 6.2-3.8 8.5c-2.5-2.3-3.8-5.2-3.8-8.5S9.5 5.8 12 3.5z"/>`)
 	icoArchive  = svgIcon(`<path d="M4 8h16v11H4z"/><path d="M3 4h18v4H3z"/><path d="M10 12h4"/>`)
 	icoDoc      = svgIcon(`<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><path d="M9 12h6M9 16h6"/>`)

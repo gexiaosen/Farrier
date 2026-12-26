@@ -49,17 +49,19 @@ func (a *app) detailHero(r row) {
 			a.statusBadge(r)
 		})
 
-		// Both version columns keep a fixed width so switching apps never
+		// Both version columns keep the same fixed width and centre their
+		// contents; with equal gaps around the arrow it always sits at the
+		// visual midpoint of the two version blocks, and switching apps never
 		// shifts the arrow, the labels or the chips below.
-		ui.Row().Style(s.Width(s.Fill), s.Gap(12), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Box().Style(s.Of(s.Width(versionColumnWidth), s.Height(versionBlockHeight))).Children(func() {
 				a.versionMetric("已安装", r.Installed)
 			})
 			ui.Box().Style(s.Of(
-				s.Width(20), s.Height(versionBlockHeight),
+				s.Width(versionArrowWidth), s.Height(versionBlockHeight),
 				s.Align(s.Center), s.Justify(s.Center),
-			)).Children(func() {
-				ui.Text("→").Style(s.Of(s.FontSize(lucentType.Section), s.TextColor(cInkTertiary)))
+			)).Label("版本更新方向").Children(func() {
+				ui.Icon(icoArrow).Style(s.Width(18), s.Height(18), s.TextColor(cInkTertiary))
 			})
 			ui.Box().Style(s.Of(s.Width(versionColumnWidth), s.Height(versionBlockHeight))).Children(func() {
 				a.versionMetric("最新版本", latestOrDash(r.Latest))
@@ -168,7 +170,8 @@ func (a *app) heroTile(r row, size float32) {
 // version metrics and the arrow between them, so switching apps never shifts
 // the layout and the arrow stays vertically centred.
 const (
-	versionColumnWidth float32 = 168
+	versionColumnWidth float32 = 120
+	versionArrowWidth  float32 = 24
 	versionBlockHeight float32 = 40
 )
 
@@ -181,10 +184,16 @@ const (
 )
 
 func (a *app) versionMetric(label, value string) {
-	ui.Column().Style(s.Of(s.Width(s.Fill), s.Height(versionBlockHeight), s.Justify(s.Center), s.Gap(1))).Children(func() {
-		ui.Text(label).Style(s.Of(s.FontSize(lucentType.Caption), s.TextColor(cInkSecondary)))
+	ui.Column().Style(s.Of(
+		s.Width(s.Fill), s.Height(versionBlockHeight),
+		s.Align(s.Center), s.Justify(s.Center), s.Gap(1),
+	)).Children(func() {
+		ui.Text(label).Style(s.Of(s.FontSize(lucentType.Caption), s.TextColor(cInkSecondary), s.TextAlign(s.Center)))
 		ui.Text(value).
-			Style(s.Of(s.FontSize(lucentType.Section), s.FontWeight(lucentWeight.Section), s.TextColor(cInkPrimary), s.NoWrap(true), s.FontFeatures("tnum"))).
+			Style(s.Of(
+				s.FontSize(lucentType.Section), s.FontWeight(lucentWeight.Section),
+				s.TextColor(cInkPrimary), s.TextAlign(s.Center), s.NoWrap(true), s.FontFeatures("tnum"),
+			)).
 			ContentTransition(contentNumeric)
 	})
 }

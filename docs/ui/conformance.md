@@ -81,6 +81,7 @@ cd app && FARRIER_GALLERY_DIR=../docs/ui/gallery go test -count=1 -run TestGalle
 - **读屏**：控件有可读标签（按钮 `Label`、列表 `RowLabel`、搜索框 `Label`、popover 菜单项文本），但未做 VoiceOver 实机朗读与焦点顺序录音。
 - **RTL / 200% 缩放 / 长英文**：本轮未测；`s.SingleLine(true)` 的文案在极窄宽度下会省略，但没有截图证据。
 - **选中行配色**：列表/分段选中透镜统一使用品牌角色 `brand.fill/onFill`（浅色靛蓝 `#4640B8`/`#FFFFFF`，深色淡紫 `#BDB8FF`/`#17181D`），由对比度审计保护；hover 是未选中时才显示的绝对定位半透明层，避免选中行叠灰。
+- **侧栏待更新卡与版本箭头**：待更新卡使用整卡通铺的 `heroWash` + `heroHalo`（品牌色 alpha 渐变，层内收敛到透明、按卡圆角裁切），无独立矩形渐变块；详情版本区左右各 120 DIP 定宽居中、中间 24 DIP 箭头容器居中放置 18 DIP 自绘 `icoArrow`，箭头位于两个版本块中心的中点；状态图 `01-updates-light.jpg` / `02-updates-dark.jpg` 人工复核通过（仍是 CPU 图库，非桌面截图）。
 - **系统代理**：macOS 读取 `scutil --proxy` 的 HTTP/HTTPS/SOCKS 配置并每 2 秒短缓存；PAC 自动配置（ProxyAutoConfigEnable）不解析，仅 PAC 时直连；非 macOS 平台回退标准 `HTTP_PROXY`/`HTTPS_PROXY` 环境变量。
 - **外观模式**：设置内提供跟随系统/白天/黑夜，`mygo.Theme.SetSource` 同步原生窗口外观，`ui.Context.SetTheme(s)` 切换视图主题；已保存偏好下次启动首帧生效。
 - **像素 golden**：当前图库用于人工审查；若要升级为 CI 视觉回归，需要固定字体渲染环境再录基线。

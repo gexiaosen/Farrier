@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"errors"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -304,6 +305,31 @@ func TestViewShowsUpdates(t *testing.T) {
 	}
 	if u := tt.Untracked(); len(u) > 0 {
 		t.Errorf("signals read once, outside any binding, at %v", u)
+	}
+}
+
+func TestVersionArrowCentered(t *testing.T) {
+	a := newApp(fixture())
+	tt := newTestTester(a)
+	tt.Frame()
+	installed, ok := tt.Find("已安装")
+	if !ok {
+		t.Fatal("installed version label not found")
+	}
+	latest, ok := tt.Find("最新版本")
+	if !ok {
+		t.Fatal("latest version label not found")
+	}
+	arrow, ok := tt.Find("版本更新方向")
+	if !ok {
+		t.Fatal("version arrow container not found")
+	}
+	wantX := (installed.Center().X + latest.Center().X) / 2
+	if math.Abs(float64(arrow.Center().X-wantX)) > 0.5 {
+		t.Fatalf("arrow centre x = %.2f, want midpoint of version blocks %.2f", arrow.Center().X, wantX)
+	}
+	if arrow.W != versionArrowWidth || arrow.H != versionBlockHeight {
+		t.Fatalf("arrow box = %.1f×%.1f, want %.1f×%.1f", arrow.W, arrow.H, versionArrowWidth, versionBlockHeight)
 	}
 }
 

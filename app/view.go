@@ -118,9 +118,11 @@ func (a *app) emblem(size float32) {
 	})
 }
 
-// heroCard is the summary metric card at the top of the sidebar. Its glowing
-// orb is the one local ambience effect: bounded, paint-only (LiveOpacity),
-// and at rest under Reduce Motion because the loop rests.
+// heroCard is the summary metric card at the top of the sidebar. Its surface
+// carries a full-bleed two-layer wash (horizontal tint + radial halo) clipped
+// to the card shape, so the brand light blends into the card instead of
+// sitting on it as a separate patch. Only the halo's opacity breathes
+// (paint-only, bounded, resting under Reduce Motion).
 func (a *app) heroCard() {
 	loop := ui.Loop(seconds(lucentMotionMs.AmbientMs), ui.EaseInOut)
 	ui.Box().Style(s.Of(
@@ -132,8 +134,15 @@ func (a *app) heroCard() {
 		s.Shadow(s.BoxShadow{Y: lucentElevation.ContentShadowY, Blur: lucentElevation.ContentShadowBlur, Color: cShadow.Alpha(0.08)}),
 		s.Overflow(s.Clip),
 	)).Children(func() {
+		ui.Box().Style(s.Of(
+			s.Position(s.Absolute), s.Left(0), s.Top(0), s.Width(s.Fill), s.Height(s.Fill),
+			s.Radius(lucentRadius.Panel), ui.GradientFill(heroWash),
+		))
 		ui.Box().Style(
-			s.Of(s.Position(s.Absolute), s.Right(-46), s.Top(-52), s.Width(190), s.Height(140), ui.GradientFill(brandGlow)),
+			s.Of(
+				s.Position(s.Absolute), s.Left(0), s.Top(0), s.Width(s.Fill), s.Height(s.Fill),
+				s.Radius(lucentRadius.Panel), ui.GradientFill(heroHalo),
+			),
 			ui.LiveOpacity(ambientPulse(loop)),
 		)
 		ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
