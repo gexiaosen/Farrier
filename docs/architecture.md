@@ -220,7 +220,7 @@ Idle → Checking → UpdateAvailable → Downloading → Verifying → Ready
   2. 版本严格大于已装（防降级）
   3. `LSMinimumSystemVersion` ≤ 当前系统
   4. 全架构代码签名有效（`codesign --verify --deep --strict`）
-  5. 源侧完整性：Sparkle 用已装 App 的 `SUPublicEDKey` 验 `edSignature`（有则必验）；GitHub 用 `digest`(sha256)（有则必验）
+  5. 源侧完整性：Sparkle 源用已装 App 的 `SUPublicEDKey` 验 `edSignature`（Sparkle 源缺失即失败）；GitHub / Homebrew 用 `digest`(sha256)（有则必验）。走 Homebrew 更新但带 `SUPublicEDKey` 的 App（OrbStack、WeChat 等）不被误判为缺少 EdDSA，由 cask sha256 认证来源
 - 再按**已装 App 自己的签名形态**决定身份连续性：
 
 | 已装 App 的情况 | 候选包额外要求 |

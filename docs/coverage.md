@@ -14,18 +14,19 @@
 | ├ Homebrew Cask（按 cask `.app` 产物匹配） | 11 |
 | ├ 内置配方（GitHub Releases） | 8 |
 | └ 内置配方（Electron `latest-mac.yml`） | 3 |
-| 有更新 | 14 |
-| 已是最新 | 43 |
+| 有更新 | 10 |
+| 已跳过 | 1 |
+| 已是最新 | 46 |
 | 检查失败 | 3 |
 | 外部管理（Setapp / Adobe / Microsoft AutoUpdate） | 0 |
 | 没有更新源（未覆盖） | 33 |
 
-> 有更新的 14 个里，6 个来自 App Store（只提供「在 App Store 更新」入口，不下载覆盖商店副本）；其余 8 个可由 Farrier 自动下载安装。
+> 有更新的 10 个里，4 个来自 App Store（只提供「在 App Store 更新」入口，不下载覆盖商店副本）；其余 6 个可由 Farrier 自动下载安装。
 
 ## 渠道说明
 
 - **优先级**：手动覆盖（`farrier source`）> App Store > Sparkle > 内置配方 > Electron `app-update.yml` 自动发现 > Homebrew Cask。
-- **App Store**：通过 iTunes Lookup（`cn` 优先，回退 `us`）按 bundle id 查询；不下载/替换 MAS 副本，只打开 App Store 页面交给商店更新。
+- **App Store**：通过 iTunes Lookup（`cn` 优先，回退 `us`）按 bundle id 查询；universal purchase 的 Mac 版本再从 `?platform=mac` 商店页读取，避免把 iOS 版本当成 Mac 更新；不下载/替换 MAS 副本，更新按钮用 `macappstore://...?mt=12` 直接打开 Mac App Store。
 - **Homebrew Cask**：读取 `https://formulae.brew.sh/api/cask.json`（12 小时本地缓存 + ETag），仅在有未覆盖 App 时拉取；按 cask 的 `.app` artifact 名唯一匹配，使用 cask 的 `url + sha256` 作为候选。
 - **Electron 自动发现**：读取 `Contents/Resources/app-update.yml`（generic / s3 / github）；空或非法配置视为未覆盖，不报错。
 - **托管分类**：Setapp、Adobe Creative Cloud、Microsoft AutoUpdate 标记为外部管理，不直接替换、也不混入「已是最新」；本机当前未扫描到这类 App。
@@ -56,7 +57,7 @@
 | Compositor | Sparkle | 已最新 | 2.2.1 → 2.2.1 |
 | DaisyDisk | Sparkle | 已最新 | 4.34.5 → 4.34.5 |
 | DingTalk | App Store | 已最新 | 9.0.15 → 9.0.15 |
-| Downie 4 | Sparkle | 有更新 | 4.12.8 → 4.13.9 |
+| Downie 4 | Sparkle | 已跳过 | 4.12.8 → 4.13.9 |
 | FastZip | App Store | 已最新 | 3.0.8 → 3.0.8 |
 | Filee | 配方 · GitHub | 已最新 | 2.8.0 → 2.8.0 |
 | FlClash | 配方 · GitHub | 已最新 | 0.9.7 → 0.9.7 |
@@ -64,11 +65,11 @@
 | Gemini | Homebrew | 有更新 | 1.147.5.1526 → 1.159.5.1849 |
 | IINA | Sparkle | 已最新 | 1.5.2 → 1.5.2 |
 | iMenuX | App Store | 已最新 | 2.7 → 2.7 |
-| IT之家 | App Store | 有更新 | 9.31 → 9.56 |
+| IT之家 | App Store | 已最新 | 9.31 → 9.31 |
 | Kiri | Homebrew | 已最新 | 0.3.4 → 0.3.4 |
 | Ladybird | Sparkle | 已最新 | 2026.52.0 → 2026.52.0 |
 | Mac Mouse Fix | Sparkle | 已最新 | 3.1.0 → 3.1.0 |
-| Microsoft Edge | Homebrew | 有更新 | 149.0.4022.80 → 159.0.4402.72 |
+| Microsoft Edge | Homebrew | 已最新 | 159.0.4402.72 → 159.0.4402.72 |
 | Microsoft To Do | App Store | 已最新 | 2.185 → 2.185 |
 | MiscKit | Sparkle | 已最新 | 1.4.0 → 1.4.0 |
 | Navicat Premium | App Store | 有更新 | 17.3.11 → 18.0.7 |
@@ -90,7 +91,7 @@
 | TablePro | Sparkle | 已最新 | 0.92.1 → 0.92.1 |
 | TeleAgent | 配方 · Electron | 已最新 | 3.2.0 → 2.3.1（本机版本更新） |
 | Telegram | Sparkle | 已最新 | 13.5.0 → 13.5.0 |
-| TencentMeeting | App Store | 有更新 | 3.50.0 → 3.50.10 |
+| TencentMeeting | App Store | 已最新 | 3.50.0 → 3.50.0 |
 | Tingo | 配方 · GitHub | 已最新 | 0.8.1 → 0.8.1 |
 | Triwarden | Sparkle | 已最新 | 0.16.0 → 0.16.0 |
 | UPDF | Homebrew | 有更新 | 2.5.3 → 3.1.1 |

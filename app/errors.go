@@ -33,6 +33,8 @@ func friendlyError(raw string) string {
 			name = "App"
 		}
 		return name + " 仍在运行，请先退出后再重试。"
+	case strings.Contains(lower, "verification failed: ed_signature"):
+		return "更新源的 Sparkle 签名校验未通过，安装包可能已被篡改。"
 	case strings.Contains(lower, "verification failed: identity") || strings.Contains(lower, "signature mismatch"):
 		return "App 的签名与已安装版本不一致，无法确认来自同一发布者。"
 	case strings.Contains(lower, "rate limit"):

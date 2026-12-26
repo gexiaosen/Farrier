@@ -199,6 +199,14 @@
 - [x] 单测：App Store / Homebrew / Electron 发现 / 多源优先级 / override / engine handoff / store schema v4 + 迁移 / UI 行状态与动作
 - [ ] 待后续：App Store not-found 回退到下一候选源；Homebrew `auto_updates` 语义；Tauri/SOFA 等 P2 通道；`docs/ui` 图库新增 App Store / 外部管理态
 
+## M15 App Store Mac 版本修正、详情页图标与升级校验修正（2026-12-26，未发版）
+
+- [x] App Store universal purchase：iTunes Lookup 返回的是 iOS 版本（IT之家 9.56 / TencentMeeting 3.50.10），改为读取 `?platform=mac` 商店页取 Mac 版本（9.31 / 3.50.0）；候选链接改为 `macappstore://...?mt=12` 直接打开 Mac App Store；页面不可用时按 lookup 不新于本机视为最新
+- [x] 详情页大图标直接用 App 原始图标，不再套阴影/外框
+- [x] 升级校验修正：EdDSA 仅在 Sparkle 源强制，Homebrew 源（OrbStack / WeChat / UPDF）按 cask sha256 认证，修复「已发布 SUPublicEDKey 但 Homebrew 更新没有 edSignature」导致的多 App 升级失败；补 `ed_signature` 中文错误映射
+- [x] 真机验证：`farrier verify OrbStack`、`farrier verify WeChat` 全项通过；UPDF 为 ad-hoc 且 cask 无 sha256，按设计走「继续安装…」确认
+- [x] 覆盖率复核：60 个源命中，10 个可更新 + 1 个已跳过 + 3 个 App Store not-found 错误；详见 [docs/coverage.md](coverage.md)
+
 ## 排期
 
 | 周 | 日期 | 里程碑 |

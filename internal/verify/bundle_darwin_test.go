@@ -370,6 +370,27 @@ func TestBundleEdDSA(t *testing.T) {
 	})
 }
 
+func TestBundleNonSparkleSourceIgnoresSparkleKey(t *testing.T) {
+	// OrbStack / WeChat publish SUPublicEDKey for their Sparkle feed, but
+	// their Homebrew Cask updates are authenticated by the cask sha256.
+	// A missing EdDSA signature must not reject that update.
+	staged, archive, sha := newStaged(t)
+	installed := installedDemo()
+	installed.SparklePubKey = "cHVibGljIGtleQ=="
+	r := Bundle(BundleOptions{
+		Installed: installed,
+		Candidate: model.UpdateCandidate{
+			Version: "20", Source: model.SourceHomebrew, SHA256: sha,
+		},
+		StagedPath: staged, ArchivePath: archive, ArchiveSHA256: sha, OSVersion: "27.4",
+	})
+	if !r.OK {
+		t.Fatalf("homebrew update with digest rejected: %+v", r.Checks)
+	}
+	wantStatus(t, r, "ed_signature", StatusSkip)
+	wantStatus(t, r, "digest", StatusPass)
+}
+
 func TestBundleFeedVersionMismatchWarns(t *testing.T) {
 	staged, archive, sha := newStaged(t)
 	r := Bundle(BundleOptions{

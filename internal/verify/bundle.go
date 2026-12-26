@@ -133,9 +133,15 @@ func Bundle(o BundleOptions) *Report {
 		add("code_signature", StatusPass, "codesign --verify --deep --strict --all-architectures")
 	}
 
-	// 5a. Sparkle EdDSA signature (SUPublicEDKey)
+	// 5a. Sparkle EdDSA signature (SUPublicEDKey). Only Sparkle feeds sign
+	// updates this way: an app that publishes SUPublicEDKey may also be
+	// updated through Homebrew or GitHub, where a sha256 digest is the
+	// source-side integrity proof instead.
+	sparkleSource := o.Candidate.Source == "" || o.Candidate.Source == model.SourceSparkle
 	edOK := false
 	switch {
+	case o.Candidate.EdSignature == "" && !sparkleSource:
+		add("ed_signature", StatusSkip, "update source is not Sparkle; no EdDSA signature required")
 	case o.Installed.SparklePubKey != "" && o.Candidate.EdSignature == "":
 		add("ed_signature", StatusFail, "the app publishes SUPublicEDKey but the update carries no edSignature")
 	case o.Installed.SparklePubKey == "" && o.Candidate.EdSignature != "":

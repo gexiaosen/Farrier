@@ -131,7 +131,7 @@ func TestRunAppStoreAndManaged(t *testing.T) {
 		t.Fatalf("mas result = %+v", r)
 	}
 	if r.Candidate == nil || r.Candidate.Source != model.SourceAppStore || r.Candidate.Version != "4.0" ||
-		r.Candidate.DownloadURL != "https://apps.apple.com/cn/app/id42" || r.Candidate.ReleaseNotes != "商店更新说明" {
+		r.Candidate.DownloadURL != "macappstore://apps.apple.com/app/id42?mt=12" || r.Candidate.ReleaseNotes != "商店更新说明" {
 		t.Errorf("mas candidate = %+v", r.Candidate)
 	}
 	r2 := results[1]
@@ -282,5 +282,98 @@ func TestRunStaticSourceBeatsHomebrewCatalog(t *testing.T) {
 	}
 	if catalogHits != 0 {
 		t.Errorf("catalog fetched %d times, want 0: Sparkle covers the app", catalogHits)
+	}
+}
+
+func TestRunAppStoreUniversalAppUsesMacVersion(t *testing.T) {
+	var pageHits int
+	var ts *httptest.Server
+	ts = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/lookup":
+			w.Header().Set("Content-Type", "application/json")
+			if r.URL.Query().Get("country") != "cn" {
+				io.WriteString(w, `{"resultCount":0,"results":[]}`)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"resultCount": 1,
+				"results": []map[string]any{{
+					"trackId": 570610859, "bundleId": "com.example.universal",
+					// The iOS version; the Mac storefront page still offers 9.31.
+					"version": "9.56", "kind": "software",
+					"features":         []string{"iosUniversal"},
+					"supportedDevices": []string{"MacDesktop-MacDesktop", "iPhone17-iPhone17", "iPad16-iPad16"},
+					"releaseNotes":     "iPad 更新说明",
+					"trackViewUrl":     ts.URL + "/cn/app/it/id570610859",
+				}},
+			})
+		case "/cn/app/it/id570610859":
+			pageHits++
+			if r.URL.Query().Get("platform") != "mac" {
+				t.Errorf("page platform = %q", r.URL.Query().Get("platform"))
+			}
+			io.WriteString(w, `<html><script type="application/json" id="serialized-server-data">`+
+				`{"data":[{"data":{"shelfMapping":{"mostRecentVersion":{"items":[{"primarySubtitle":"版本 9.31"}]}}}}]}`+
+				`</script></html>`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+
+	apps := []model.InstalledApp{
+		{BundleID: "com.example.universal", Name: "IT之家", ShortVersion: "9.31", AppStore: true},
+	}
+	results := Run(context.Background(), apps, Options{Client: newTLSClient(ts), Recipes: []recipes.Recipe{}, AppStoreBase: ts.URL})
+	if len(results) != 1 {
+		t.Fatalf("results = %+v", results)
+	}
+	if r := results[0]; r.Status != StatusUpToDate || r.Source != model.SourceAppStore || r.Latest != "9.31" || r.Candidate != nil {
+		t.Errorf("universal app result = %+v", r)
+	}
+	if pageHits != 1 {
+		t.Errorf("Mac page fetched %d times, want 1", pageHits)
+	}
+}
+
+func TestRunAppStoreUniversalPageFailure(t *testing.T) {
+	var ts *httptest.Server
+	ts = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/lookup" {
+			http.NotFound(w, r)
+			return
+		}
+		ver, name, id := "1.0.33", "Old", 1
+		if r.URL.Query().Get("bundleId") == "com.example.new" {
+			ver, name, id = "9.56", "New", 2
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"resultCount": 1,
+			"results": []map[string]any{{
+				"trackId": id, "trackName": name, "bundleId": r.URL.Query().Get("bundleId"),
+				"version": ver, "kind": "software", "features": []string{"iosUniversal"},
+				"supportedDevices": []string{"MacDesktop-MacDesktop"},
+				"trackViewUrl":     ts.URL + "/cn/app/id" + map[bool]string{true: "2", false: "1"}[id == 2],
+			}},
+		})
+	}))
+	defer ts.Close()
+	apps := []model.InstalledApp{
+		// Lookup version is already older than installed: page failure must not turn into an error.
+		{BundleID: "com.example.old", Name: "Old", ShortVersion: "1.0.34", AppStore: true},
+		// Lookup claims an update and the Mac page cannot be verified: must be an error, never a false update.
+		{BundleID: "com.example.new", Name: "New", ShortVersion: "9.31", AppStore: true},
+	}
+	results := Run(context.Background(), apps, Options{Client: newTLSClient(ts), Recipes: []recipes.Recipe{}, AppStoreBase: ts.URL})
+	if len(results) != 2 {
+		t.Fatalf("results = %+v", results)
+	}
+	if r := results[0]; r.Status != StatusUpToDate || r.Candidate != nil {
+		t.Errorf("old listing result = %+v", r)
+	}
+	if r := results[1]; r.Status != StatusError || !strings.Contains(r.Error, "无法读取 Mac App Store 版本") {
+		t.Errorf("new listing result = %+v", r)
 	}
 }

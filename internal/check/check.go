@@ -367,8 +367,26 @@ func checkAppStore(ctx context.Context, client *http.Client, app model.Installed
 	if err != nil {
 		return "", nil, err.Error()
 	}
-	latest = strings.TrimSpace(rel.Version)
+	// Universal-purchase apps (iPhone/iPad + Mac under one App Store ID)
+	// return the iOS version from Lookup; ask the Mac storefront page for the
+	// Mac version so we never report an iOS-only update the Mac App Store
+	// does not offer (IT之家 9.56 vs Mac 9.31, TencentMeeting 3.50.10 vs 3.50.0).
 	installed := installedCompareVersion(app)
+	if rel.NeedsMacVersionPage() {
+		lookupLatest := strings.TrimSpace(rel.Version)
+		macVer, pageErr := source.FetchMacAppStoreVersion(ctx, client, rel.TrackViewURL)
+		if pageErr == nil {
+			rel.Version = macVer
+		} else if installed == "" || lookupLatest == "" || version.IsNewer(lookupLatest, installed) {
+			// The lookup value claims an update but we could not verify the
+			// Mac version; fail instead of reporting a possible iOS-only update.
+			return "", nil, "无法读取 Mac App Store 版本：" + pageErr.Error()
+		}
+		// Otherwise the lookup version is not newer than what is installed,
+		// so there is no update to report even if the Mac page is unavailable
+		// (e.g. an app whose storefront page redirects away).
+	}
+	latest = strings.TrimSpace(rel.Version)
 	if latest == "" || installed == "" || !version.IsNewer(latest, installed) {
 		return latest, nil, ""
 	}
@@ -376,7 +394,7 @@ func checkAppStore(ctx context.Context, client *http.Client, app model.Installed
 		App:          app,
 		Version:      latest,
 		ShortVersion: latest,
-		DownloadURL:  rel.TrackViewURL,
+		DownloadURL:  source.AppStoreDeepLink(rel.TrackID, rel.TrackViewURL),
 		ReleaseNotes: rel.ReleaseNotes,
 		Source:       model.SourceAppStore,
 	}

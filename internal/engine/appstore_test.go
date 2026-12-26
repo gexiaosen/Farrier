@@ -21,7 +21,10 @@ import (
 
 func TestAppStoreCheckAndUpgradeHandoff(t *testing.T) {
 	var downloads int
-	const viewURL = "https://apps.apple.com/cn/app/id42"
+	const (
+		viewURL     = "https://apps.apple.com/cn/app/id42"
+		deepLinkURL = "macappstore://apps.apple.com/app/id42?mt=12"
+	)
 	ts := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/lookup":
@@ -75,7 +78,7 @@ func TestAppStoreCheckAndUpgradeHandoff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if stt := states["com.example.mas"]; stt.LatestVersion != "3.0" || stt.LatestURL != viewURL || stt.Source != "appstore" {
+	if stt := states["com.example.mas"]; stt.LatestVersion != "3.0" || stt.LatestURL != deepLinkURL || stt.Source != "appstore" {
 		t.Errorf("state = %+v", stt)
 	}
 
@@ -84,10 +87,10 @@ func TestAppStoreCheckAndUpgradeHandoff(t *testing.T) {
 	if !errors.Is(err, ErrHandoff) {
 		t.Fatalf("Upgrade error = %v, want ErrHandoff", err)
 	}
-	if res.HandoffURL != viewURL || res.From != "2.0" || res.To != "3.0" {
+	if res.HandoffURL != deepLinkURL || res.From != "2.0" || res.To != "3.0" {
 		t.Errorf("UpgradeResult = %+v", res)
 	}
-	if last.Stage != StageHandoff || last.Message != viewURL {
+	if last.Stage != StageHandoff || last.Message != deepLinkURL {
 		t.Errorf("last progress = %+v", last)
 	}
 	if downloads != 0 {
