@@ -157,7 +157,6 @@ type app struct {
 	keepBackups     *ui.Signal[bool] // keep the last previous-version backup
 	backupCount     *ui.Signal[int]  // previous-version backups on disk
 	backupBytes     *ui.Signal[int64]
-	checksOpen      *ui.Signal[bool]
 	forceAsk        *ui.Signal[bool]   // ad-hoc override confirmation dialog
 	forceTarget     *ui.Signal[string] // app whose update waits for confirmation
 	pendingContinue string             // app queued to retry after the current busy work
@@ -220,7 +219,6 @@ func newApp(b backend) *app {
 		keepBackups:    ui.NewSignal(false),
 		backupCount:    ui.NewSignal(0),
 		backupBytes:    ui.NewSignal(int64(0)),
-		checksOpen:     ui.NewSignal(false),
 		forceAsk:       ui.NewSignal(false),
 		forceTarget:    ui.NewSignal(""),
 		batchState:     ui.NewSignal(""),

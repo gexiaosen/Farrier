@@ -34,12 +34,12 @@ cd app && FARRIER_GALLERY_DIR=../docs/ui/gallery go test -count=1 -run TestGalle
 | 核心渲染不变量 | 每个测试末尾断言 `tt.Untracked() == 0`：不存在「视图外读一次信号」的失效绑定 | pass |
 | 初始 / 选中 / 详情 | `TestViewShowsUpdates`（更新数、版本行、来源、体积、更新说明、更新记录卡）、`TestNotesFormats`（HTML 片段/HTML 文档/纯文本/URL 链接/混合 Markdown+HTML 五种更新日志）；另 `internal/changelog` 单测覆盖 HTML 结构转换（列表/嵌套列表/表格/代码块/details/安全链接）与类型识别；`TestAppIconFromBundleWithFallback`（bundle `.icns` → 128px 位图缓存，缺图标/空路径回退首字母）、`TestBuildRowsCarriesBundlePath`（行携带安装路径）；真实图标渲染见 GAL-01..16；侧栏品牌头已移除，顶部 48 DIP 留白避让红绿灯；红绿灯 16/16 DIP 由 `mygo.WindowOptions.TrafficLightPosition` 交给 MyGo（无窗口测试不可见，实机目检 unverified）；详情版本列固定 168 DIP ×2 + 16 DIP 箭头，切换 App 不跳动（视觉见 GAL-01..04） | pass（图标/结构）；红绿灯与 hover 指针态实机 unverified |
 | 跳过 / 取消跳过 / 空 tab | `TestSelectSkipAndClear`（列表、摘要、空态文案） | pass |
-| 升级进度 / 失败 / 全部更新 | `TestUpgradeOneWithProgress`（50% 数值、阶段文案、四步 chip）、`TestUpgradeAllOneFails`（顺序、失败保留；辅助失败不出现「继续安装…」）、`TestContinueAfterAdhocIdentityRefusal`（ad-hoc 失败 → 继续安装… → 取消不重试 → 确认弹窗 → 第二次带放行重试）、`TestOtherFailuresDoNotOfferContinue`、`TestKeyboardShortcuts`（`Cmd+Shift+U`）；失败原因经 `friendlyError` 映射为简短中文（详情卡/活动区/历史） | pass |
+| 升级进度 / 失败 / 全部更新 | `TestUpgradeOneWithProgress`（50% 数值、阶段文案、四步 chip）、`TestUpgradeAllOneFails`（顺序、失败保留；辅助失败不出现「继续安装…」）、`TestContinueAfterAdhocIdentityRefusal`（ad-hoc 失败 → 继续安装… → 取消不重试 → 确认弹窗 → 第二次带放行重试）、`internal/engine` `TestContinueAfterAdhocReusesPreparedWithoutDownloading`（继续安装复用已解包 staging，Prepare 只调用一次且不发下载阶段）、`TestOtherFailuresDoNotOfferContinue`、`TestKeyboardShortcuts`（`Cmd+Shift+U`）；失败原因经 `friendlyError` 映射为简短中文（详情卡/活动区/历史） | pass |
 | 暂停 / 继续 / 取消 | `TestSingleUpgradePauseResumeAndCancel`（单 App 下载中暂停 → 保留进度 → 继续 → 取消清理缓存）、`TestSingleUpgradeCancelWhileDownloading`、`TestBatchPauseResumeAndCancelAll`（批量暂停停住队列、继续全部、取消全部）、`TestContinueAlertDuringRunningBatchIsQueued`（批量进行中「继续安装…」排队并在任务结束后自动放行重试）；`internal/download` 覆盖 `.part`/`.meta`、`Range`+`If-Range`、206 `Content-Range` 与取消清理；图库 GAL-18/19 | pass（无窗口）；`-race` 并发用例通过 |
 | 检查更新 / 错误 / 无源 | `TestCheckUpdates`（未检查空态 → 1 个更新 + 1 个失败 → 全部 tab 状态解释） | pass |
 | 搜索 / 排序 | `TestSearchFiltersList`（输入过滤、无匹配空态、清空恢复）、`TestSortMenu`（排序按钮显示所选规则、左侧不再重复规则；首次按体积为降序，再选同规则切升序；按名称升序 / 再选切降序；图标随方向切换；GAL-20） | pass |
 | 更新记录页 | `TestHistoryPage`（摘要计数、成功/失败行、返回与侧栏 toggle）、`TestHistoryPageEmpty` | pass |
-| 设置页（替代权限与自检） | `TestSettingsPageOnboarding`（权限缺失启动直落设置页 + 权限卡前置 + 8 项折叠摘要；重新检查刷新）、`TestSettingsDiagnosticsFold`（完整自检默认折叠，展开/收起）、`TestDiagnosticsCopyAndRepo`（剪贴板诊断文本、GitHub 链接）、`TestSettingsGeneralToggles`（自动检查/更新后重开开关保存）、`TestSettingsLaunchAtLogin`（登录项切换与失败回滚）、`TestSettingsStorageCard`（临时目录更改/自定义/恢复默认/清理）、`TestSettingsBackupsToggleAndClean`（备份占用、保留开关持久化并透传升级、清理备份）、`TestSettingsClickAppOpensDetail`（设置页点击其他/已选中 App 都跳详情）、`TestSettingsAutoCheckOnLaunch`（启动后自动检查）、`TestSettingsAppearanceMode`（跟随系统/白天/黑夜即时切换主题、保存与原生外观同步）、`TestSettingsDarkPreferenceAppliesOnOpen`（已保存深色在首帧生效）、`TestSettingsUseSystemProxy`（代理开关保存与失败回滚）；`internal/sysproxy` 覆盖 scutil HTTP/HTTPS/SOCKS/PAC 解析，`internal/engine` 覆盖按代理开关选择源/下载客户端与超时；`internal/settings` 覆盖旧配置缺字段默认与外观归一化 | pass |
+| 设置页（替代权限与自检） | `TestSettingsPageOnboarding`（权限缺失启动直落设置页 + 权限引导与重新检查）、`TestSettingsShowsOnlyActionableIssues`（不再显示完整自检/展开收起；仅列 warn/fail 待处理项；全部健康时隐藏）、`TestSettingsResponsiveGrid`（1060 宽双列、860 宽单列不重叠）、`TestDiagnosticsCopyAndRepo`（剪贴板诊断文本、GitHub 链接）、`TestSettingsGeneralToggles`（自动检查/更新后重开开关保存）、`TestSettingsLaunchAtLogin`（登录项切换与失败回滚）、`TestSettingsStorageCard`（临时目录更改/自定义/恢复默认/清理）、`TestSettingsBackupsToggleAndClean`（备份占用、保留开关持久化并透传升级、清理备份）、`TestSettingsClickAppOpensDetail`（设置页点击其他/已选中 App 都跳详情）、`TestSettingsAutoCheckOnLaunch`（启动后自动检查）、`TestSettingsAppearanceMode`（跟随系统/白天/黑夜即时切换主题、保存与原生外观同步）、`TestSettingsDarkPreferenceAppliesOnOpen`（已保存深色在首帧生效）、`TestSettingsUseSystemProxy`（代理开关保存与失败回滚）；`internal/sysproxy` 覆盖 scutil HTTP/HTTPS/SOCKS/PAC 解析，`internal/engine` 覆盖按代理开关选择源/下载客户端与超时；`internal/settings` 覆盖旧配置缺字段默认与外观归一化 | pass |
 | 上下文菜单 | `TestRowContextMenu`（右键 → 复制 Bundle ID；右键 → 跳过此版本） | pass |
 | 键盘 | `TestKeyboardShortcuts`（`Cmd+R` 检查更新、`Cmd+Shift+U` 全部更新）、`TestKeyboardListNavigation`（列表 ↓/↑ 切换选中并刷新详情） | pass（结构） |
 | Reduce Motion / Dark / Reduce Transparency | `TestReduceMotionAndDarkStillWork`：三种 `ui.TesterOptions` 下关键信息与操作可达、`Untracked()==0`；状态图 `10-reduce-motion.jpg` | pass（无窗口）；真机系统开关人工确认 unverified |
@@ -63,7 +63,7 @@ cd app && FARRIER_GALLERY_DIR=../docs/ui/gallery go test -count=1 -run TestGalle
 | GAL-06 | `gallery/06-search-empty.jpg` | 搜索无匹配空态 |
 | GAL-07 | `gallery/07-history.jpg` | 更新记录页（1 失败 1 成功，侧栏入口高亮） |
 | GAL-08 | `gallery/08-settings-permission.jpg` | 设置页 · 权限缺失引导（权限与助手卡展开引导） |
-| GAL-09 | `gallery/09-settings-diagnostics.jpg` | 设置页 · 全部就绪 · 通用 + 存储与清理 + 权限与助手 + 关于与诊断 |
+| GAL-09 | `gallery/09-settings-overview.jpg` | 设置页 · 全部就绪 · 响应式双列卡片（通用 + 存储与清理）· 权限与助手 · 关于与诊断（无完整自检） |
 | GAL-10 | `gallery/10-reduce-motion.jpg` | Reduce Motion：同一信息，局部柔光静止 |
 | GAL-11 | `gallery/11-upgrade-adhoc-continue.jpg` | 升级失败 · ad-hoc 身份拒绝 · 进度卡提供「继续安装…」 |
 | GAL-12 | `gallery/12-settings-adhoc-confirm.jpg` | 「仍然继续安装这个更新？」确认弹窗（破坏性按钮） |
@@ -82,6 +82,7 @@ cd app && FARRIER_GALLERY_DIR=../docs/ui/gallery go test -count=1 -run TestGalle
 - **RTL / 200% 缩放 / 长英文**：本轮未测；`s.SingleLine(true)` 的文案在极窄宽度下会省略，但没有截图证据。
 - **选中行配色**：列表/分段选中透镜统一使用品牌角色 `brand.fill/onFill`（浅色靛蓝 `#4640B8`/`#FFFFFF`，深色淡紫 `#BDB8FF`/`#17181D`），由对比度审计保护；hover 是未选中时才显示的绝对定位半透明层，避免选中行叠灰。
 - **侧栏筛选与列表对齐**：三段顺序为 全部 / 已跳过 / 可更新，筛选控件无左右 padding，滑动透镜宽 271/3 DIP；选中行/悬浮层与筛选控件、搜索框共用 271 DIP 侧栏内容宽（左右边对齐），由 `TestFilterOrderAndRowAlignment` 几何断言与 `01-updates-light.jpg` 图库复核。
+- **设置页重做**：响应式双列卡片（通用 + 存储与清理并排，权限与助手/关于通栏）；正常态权限与助手隐藏技术路径，仅异常展示详情与单行引导；移除完整自检明细，仅保留待处理问题列表；图库 `08` / `09` / `13` / `17` 复核。
 - **设置页精简**：移除页面副标题、外观/开关/临时目录说明文案；旧版本备份数量与体积内联在标题后（`3 份 · 356.0 MB`，无备份为 `暂无备份`）；图库 `08` / `13` / `17` 复核。
 - **侧栏待更新卡与版本箭头**：待更新卡使用整卡通铺的 `heroWash` + `heroHalo`（品牌色 alpha 渐变，层内收敛到透明、按卡圆角裁切），无独立矩形渐变块；详情版本区左右各 120 DIP 定宽居中、中间 24 DIP 箭头容器居中放置 18 DIP 自绘 `icoArrow`，箭头位于两个版本块中心的中点；状态图 `01-updates-light.jpg` / `02-updates-dark.jpg` 人工复核通过（仍是 CPU 图库，非桌面截图）。
 - **系统代理**：macOS 读取 `scutil --proxy` 的 HTTP/HTTPS/SOCKS 配置并每 2 秒短缓存；PAC 自动配置（ProxyAutoConfigEnable）不解析，仅 PAC 时直连；非 macOS 平台回退标准 `HTTP_PROXY`/`HTTPS_PROXY` 环境变量。

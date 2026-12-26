@@ -43,6 +43,12 @@ type Engine struct {
 
 	mu    sync.RWMutex
 	prefs *settings.Settings // nil until loaded or saved; literal engines see defaults
+
+	// pending holds an unpacked update whose verification only failed the
+	// ad-hoc identity gate. Retrying with explicit user confirmation reuses
+	// it instead of downloading the archive again.
+	pendingMu sync.Mutex
+	pending   map[string]*pendingUpgrade
 }
 
 // Open opens the database at config.DBPath() and returns an Engine with the
@@ -164,6 +170,8 @@ func (e *Engine) Skip(bundleID string) (string, error) {
 	if err := e.Store.SetSkipped(bundleID, state.LatestVersion); err != nil {
 		return "", err
 	}
+	// Skipping abandons any retained ad-hoc preparation for this version.
+	e.discardPending(bundleID)
 	return state.LatestVersion, nil
 }
 

@@ -358,28 +358,3 @@ func (a *app) settingsNeedsAttention() bool {
 	st := a.helperStatus.Get()
 	return st == engine.CheckFail || st == engine.CheckWarn
 }
-
-// checksSummary is the one-line outcome of the doctor report.
-func (a *app) checksSummary() string {
-	checks := a.checks.Get()
-	if len(checks) == 0 {
-		return ""
-	}
-	var warn, fail int
-	for _, c := range checks {
-		switch c.Status {
-		case engine.CheckWarn:
-			warn++
-		case engine.CheckFail:
-			fail++
-		}
-	}
-	switch {
-	case fail > 0:
-		return fmt.Sprintf("%d 项需要处理", fail)
-	case warn > 0:
-		return fmt.Sprintf("%d 项注意", warn)
-	default:
-		return "全部就绪"
-	}
-}

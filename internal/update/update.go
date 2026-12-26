@@ -68,6 +68,26 @@ func (p *Prepared) Cleanup() {
 	}
 }
 
+// Reverify runs the verification chain again against the already unpacked
+// staging copy. It is used when the user explicitly continues an ad-hoc app
+// installation after the identity refusal, so the retained download does not
+// need to be fetched a second time.
+func (p *Prepared) Reverify(installed model.InstalledApp, osVersion string, allowUnverifiedIdentity bool) *verify.Report {
+	if p == nil {
+		return nil
+	}
+	p.Report = verify.Bundle(verify.BundleOptions{
+		Installed:               installed,
+		Candidate:               p.Candidate,
+		StagedPath:              p.StagedPath,
+		ArchivePath:             p.ArchivePath,
+		ArchiveSHA256:           p.ArchiveSHA256,
+		OSVersion:               osVersion,
+		AllowUnverifiedIdentity: allowUnverifiedIdentity,
+	})
+	return p.Report
+}
+
 // Prepare downloads the candidate, unpacks it and runs the verification
 // chain. The Prepared value is returned even when verification fails, so the
 // caller can show the report; err is non-nil whenever anything went wrong.

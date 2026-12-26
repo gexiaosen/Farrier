@@ -169,6 +169,16 @@
 - [x] 验证、构建并安装新版供验收
 - [ ] 未 push / tag / 发 Release（版本号保持 0.1.0）
 
+### M17 设置页重做、继续安装复用已解包产物（2026-12-26，未发版）
+- [x] 设置页改为响应式双列卡片（`RepeatAutoFit(Fr(1).Min(320))`）：通用 + 存储与清理并排、权限与助手通栏健康条、关于与诊断通栏；统一 Card 半径/阴影/16 DIP 内边距、小图标标题、42 DIP 行高与分隔线
+- [x] 存储卡重构：占用内联到「临时文件目录」标题；路径栏 + 默认/自定义标签；更改/恢复默认/打开/清理单行；保留旧版本备份开关与份数体积/清理备份分行；正常/自定义/无备份三态均不挤压
+- [x] 权限与助手：两列状态项（图标色块 + 名称 + 徽章），正常只显示名称与「已就绪」，异常才显示详情；App 管理权限失败时显示单行引导与「打开系统设置 / 重新检查」
+- [x] 移除完整自检明细与 `checksOpen` 状态；关于卡仅在其它 doctor 检查 warn/fail 时列出「需要处理」项（`settingsIssues`，不重复权限/助手），复制诊断信息仍输出完整报告
+- [x] 新增 `TestSettingsShowsOnlyActionableIssues`、`TestSettingsResponsiveGrid`，调整 `TestNoDatabase` 与图库 `09-settings-overview.jpg`（原 `09-settings-diagnostics.jpg`），重渲染并复核 `08/09/13/17` 设置页图
+- [x] ad-hoc 身份拒绝后保留已解包 `Prepared` 到 `engine.pending`；「继续安装…」带 `AllowUnverifiedIdentity=true` 重试时跳过检查/下载，`Prepared.Reverify` 通过后直接安装；普通重试/跳过/清理缓存会丢弃 pending；新增 `TestContinueAfterAdhocReusesPreparedWithoutDownloading`
+- [x] 全量验证（fmt / token / vet / mygo vet / 全量单测 / race / 三端交叉编译）通过，构建 universal 并替换安装到 /Applications/Farrier.app
+- [ ] 未 push / tag / 发 Release（版本号保持 0.1.0）
+
 ### M16 筛选对齐、顺序调整与设置页精简（2026-12-26，未发版）
 - [x] 侧栏筛选段顺序改为 全部 / 已跳过 / 可更新，默认仍选中「可更新」；新增 tab 常量统一 `visibleRows`、`tabCount`、空列表与空详情文案
 - [x] 去掉 `filterTabs` 组左右 4 DIP padding，透镜宽改为 `sidebarContentWidth/3 = 271/3 = 90.33 DIP`（`sidebarContentWidth = 304 - 1 右边框 - 32 页边距`），位置 `tab*filterSegmentWidth`；最左/最右段透镜与搜索框、列表选中行/悬浮层左右边对齐；新增 `TestFilterOrderAndRowAlignment` 几何与顺序断言

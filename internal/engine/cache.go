@@ -81,6 +81,7 @@ func (e *Engine) CacheUsage() (int64, error) {
 // CleanCache removes downloaded archives and staged copies under the
 // active cache directory and returns the bytes freed.
 func (e *Engine) CleanCache() (int64, error) {
+	e.discardAllPending()
 	root := e.cacheRoot()
 	var freed int64
 	for _, sub := range tempDirs {
@@ -100,6 +101,7 @@ func (e *Engine) CleanCache() (int64, error) {
 // CleanAppCache removes the downloads and staging cache for one app and
 // returns the bytes freed. It is used when a paused update is cancelled.
 func (e *Engine) CleanAppCache(bundleID string) (int64, error) {
+	e.discardPending(bundleID)
 	root := e.cacheRoot()
 	downloads, staging := update.AppCacheDirs(root, bundleID)
 	var freed int64

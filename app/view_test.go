@@ -731,33 +731,64 @@ func TestSettingsPageOnboarding(t *testing.T) {
 	}
 }
 
-func TestSettingsDiagnosticsFold(t *testing.T) {
+func TestSettingsResponsiveGrid(t *testing.T) {
+	fb := fixture()
+	a := newApp(fb)
+	tt := ui.NewTester(a.view, 1060, 700)
+	mustClick(t, tt, "设置")
+	general, ok := tt.Find("通用")
+	storage, ok2 := tt.Find("存储与清理")
+	if !ok || !ok2 || general.W == 0 || storage.W == 0 {
+		t.Fatalf("settings cards missing: general=%+v storage=%+v", general, storage)
+	}
+	if d := general.Y - storage.Y; d > 0.5 || d < -0.5 || storage.X <= general.X {
+		t.Errorf("default width should place 通用 and 存储与清理 side by side: general=%+v storage=%+v", general, storage)
+	}
+
+	// Narrow windows collapse the grid to a single column without overlap.
+	a2 := newApp(fb)
+	tt2 := ui.NewTester(a2.view, 860, 700)
+	mustClick(t, tt2, "设置")
+	general2, ok3 := tt2.Find("通用")
+	storage2, ok4 := tt2.Find("存储与清理")
+	if !ok3 || !ok4 {
+		t.Fatalf("narrow settings cards missing: general=%+v storage=%+v", general2, storage2)
+	}
+	if d := general2.X - storage2.X; d > 0.5 || d < -0.5 || storage2.Y <= general2.Y {
+		t.Errorf("narrow width should stack settings cards: general=%+v storage=%+v", general2, storage2)
+	}
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("signals read once, outside any binding, at %v", u)
+	}
+	if u := tt2.Untracked(); len(u) > 0 {
+		t.Errorf("narrow signals read once, outside any binding, at %v", u)
+	}
+}
+
+func TestSettingsShowsOnlyActionableIssues(t *testing.T) {
 	fb := fixture()
 	a := newApp(fb)
 	tt := newTestTester(a)
 
 	mustClick(t, tt, "设置")
-	for _, want := range []string{"完整自检明细（8 项）", "1 项注意", "展开"} {
+	for _, want := range []string{"关于与诊断", "需要处理", "备份目录", "1.2 GB free", "注意"} {
 		if !tt.HasText(want) {
-			t.Errorf("settings diagnostics missing %q: %q", want, tt.Texts())
+			t.Errorf("settings issue list missing %q: %q", want, tt.Texts())
 		}
 	}
-	if tt.HasText("系统环境") || tt.HasText("备份目录") {
-		t.Errorf("full self-check should start folded: %q", tt.Texts())
-	}
-	tt.Scroll(ui.Point{X: 700, Y: 480}, 0, 900)
-	tt.Frame()
-	mustClick(t, tt, "展开")
-	tt.Scroll(ui.Point{X: 700, Y: 480}, 0, 600)
-	tt.Frame()
-	for _, want := range []string{"系统环境", "数据库", "更新源", "暂存区", "备份目录", "数据目录", "注意", "/usr/local/bin/farrier-helper", "收起"} {
-		if !tt.HasText(want) {
-			t.Errorf("expanded diagnostics missing %q: %q", want, tt.Texts())
+	for _, gone := range []string{"完整自检明细", "展开", "收起", "系统环境", "数据库", "更新源", "暂存区", "数据目录", "/usr/local/bin/farrier-helper", "backups directory is writable"} {
+		if tt.HasText(gone) {
+			t.Errorf("settings should not show full self-check text %q: %q", gone, tt.Texts())
 		}
 	}
-	mustClick(t, tt, "收起")
-	if tt.HasText("系统环境") {
-		t.Errorf("self-check did not fold back: %q", tt.Texts())
+
+	// When every check is healthy the issue section disappears completely.
+	setCheck(fb, engine.BackupsCheck, engine.CheckOK, "backups directory is writable")
+	a2 := newApp(fb)
+	tt2 := newTestTester(a2)
+	mustClick(t, tt2, "设置")
+	if tt2.HasText("需要处理") || tt2.HasText("完整自检明细") || tt2.HasText("备份目录") {
+		t.Errorf("healthy settings should hide issues list: %q", tt2.Texts())
 	}
 	if u := tt.Untracked(); len(u) > 0 {
 		t.Errorf("signals read once, outside any binding, at %v", u)
@@ -1083,13 +1114,13 @@ func TestNoDatabase(t *testing.T) {
 		t.Errorf("history without database: %q", tt.Texts())
 	}
 	mustClick(t, tt, "设置")
-	tt.Scroll(ui.Point{X: 700, Y: 480}, 0, 900)
-	tt.Frame()
-	mustClick(t, tt, "展开")
-	tt.Scroll(ui.Point{X: 700, Y: 480}, 0, 600)
-	tt.Frame()
-	if !tt.HasText("自检还没有运行。") {
-		t.Errorf("diagnostics without database: %q", tt.Texts())
+	for _, want := range []string{"设置", "通用", "存储与清理", "权限与助手", "关于与诊断"} {
+		if !tt.HasText(want) {
+			t.Errorf("settings without database missing %q: %q", want, tt.Texts())
+		}
+	}
+	if tt.HasText("完整自检明细") || tt.HasText("展开") || tt.HasText("自检还没有运行。") {
+		t.Errorf("settings should not render a full self-check panel: %q", tt.Texts())
 	}
 }
 

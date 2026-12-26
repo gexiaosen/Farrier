@@ -106,18 +106,14 @@ func TestGallery(t *testing.T) {
 		tt := ui.NewTester(a.view, 1060, 700)
 		snap(tt, "08-settings-permission")
 	}
-	// 9. Settings with the full self-check expanded (all ready).
+	// 9. Settings overview (all checks ready; no full self-check list).
 	{
 		fb := fixture()
 		setCheck(fb, engine.BackupsCheck, engine.CheckOK, "backups directory is writable")
 		a := newApp(fb)
 		tt := ui.NewTester(a.view, 1060, 700)
 		mustClick(t, tt, "设置")
-		tt.Scroll(ui.Point{X: 680, Y: 480}, 0, 900)
-		tt.Frame()
-		mustClick(t, tt, "展开")
-		tt.Scroll(ui.Point{X: 680, Y: 480}, 0, 700)
-		snap(tt, "09-settings-diagnostics")
+		snap(tt, "09-settings-overview")
 	}
 	// 10. Reduce Motion: same information, static ambience.
 	{

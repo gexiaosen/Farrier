@@ -3,52 +3,55 @@
 package main
 
 import (
-	"fmt"
-
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/gexiaosen/farrier/internal/engine"
 )
 
-// settingsPage groups the preferences that used to live under 权限与自检
-// into four compact cards: general switches, temp storage, permissions and
-// the about / diagnostics block. The full doctor report is folded away.
+// settingsPage lays preferences out as a calm dashboard: General and
+// Storage sit in a responsive two-column card grid, the permission/helper
+// health strip follows, and About closes the page. The full doctor list is
+// not shown; only checks that need attention surface, inside the About card.
 func (a *app) settingsPage() {
 	ui.Column().Style(stylePageBody, a.pagePadding(12, 20, 12, 20)).Children(func() {
 		a.pageSubHeader("设置", nil, "返回更新")
 		a.banner()
 		ui.ScrollView().Style(s.Of(s.Grow(1), s.Width(s.Fill), s.MinHeight(0))).Children(func() {
-			// While a permission blocks upgrades, bring its card directly
-			// under General so its actions stay on the first screen at the
-			// default window height; otherwise storage comes first.
-			ui.Column().Style(s.Of(s.Width(s.Fill), s.Padding(0), s.Gap(8))).Children(func() {
-				a.settingsGeneralCard()
-				ui.Show(func() bool { return a.permStatus.Get() == engine.CheckFail }, func() {
-					a.settingsAccessCard()
+			ui.Column().Style(s.Of(s.Width(s.Fill), s.Padding(0, 0, 16, 0), s.Gap(14))).Children(func() {
+				ui.Box().Style(s.Of(
+					s.Width(s.Fill),
+					s.Columns(s.RepeatAutoFit(s.Fr(1).Min(320))),
+					s.Gap(14),
+				)).Children(func() {
+					a.settingsGeneralCard()
 					a.settingsStorageCard()
-				}, func() {
-					a.settingsStorageCard()
-					a.settingsAccessCard()
 				})
+				a.settingsAccessCard()
 				a.settingsAboutCard()
 			})
 		})
 	})
 }
 
-// settingsCard is one titled settings group.
-func settingsCard(title string, body func()) {
-	ui.Column().Style(s.Of(
-		s.Width(s.Fill),
-		s.Padding(11, 14),
-		s.Gap(7),
-		s.Radius(lucentRadius.Panel),
-		s.Background(cSurface.Alpha(0.94)),
-		s.BorderWidth(1), s.BorderColor(cHairline),
-		s.Overflow(s.Clip),
-	)).Children(func() {
-		ui.Text(title).Style(s.Of(s.FontSize(lucentType.CardTitle), s.FontWeight(s.Semibold), s.TextColor(cInkPrimary)))
+var settingsCardStyle = s.Of(
+	s.Width(s.Fill),
+	s.Padding(lucentDensity.CardPadding),
+	s.Gap(12),
+	s.Radius(lucentRadius.Card),
+	s.Background(cSurface.Alpha(0.94)),
+	s.BorderWidth(1), s.BorderColor(cHairline),
+	s.Shadow(s.BoxShadow{Y: lucentElevation.ContentShadowY, Blur: lucentElevation.ContentShadowBlur, Color: cShadow.Alpha(lucentOpacity.ShadowContent)}),
+	s.Overflow(s.Clip),
+)
+
+// settingsCard is one titled settings group with a small section icon.
+func settingsCard(icon *ui.SVG, title string, body func()) {
+	ui.Column().Style(settingsCardStyle).Children(func() {
+		ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(8), s.Align(s.Center))).Children(func() {
+			ui.Icon(icon).Style(s.Width(16), s.Height(16), s.TextColor(cInkSecondary))
+			ui.Text(title).Style(styleCardTitle)
+		})
 		body()
 	})
 }
@@ -57,10 +60,12 @@ func settingsDivider() {
 	ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(cHairline))
 }
 
+var settingsRowLabel = s.Of(s.FontSize(lucentType.Body), s.FontWeight(s.Medium), s.TextColor(cInkPrimary))
+
 // settingsGeneralCard holds the appearance picker and behavior switches.
 func (a *app) settingsGeneralCard() {
-	settingsCard("通用", func() {
-		ui.Column().Style(s.Width(s.Fill), s.Gap(7)).Children(func() {
+	settingsCard(icoGear, "通用", func() {
+		ui.Column().Style(s.Width(s.Fill), s.Gap(0)).Children(func() {
 			a.settingsAppearanceRow()
 			settingsDivider()
 			a.settingsToggleRow("登录时启动", a.launchAtLogin, "登录时启动", a.onLaunchAtLoginChange)
@@ -78,8 +83,8 @@ func (a *app) settingsGeneralCard() {
 // The segmented control uses a sliding brand lens like the sidebar filter,
 // so selection reads the same across the app.
 func (a *app) settingsAppearanceRow() {
-	ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(14), s.Align(s.Center))).Children(func() {
-		ui.Text("外观").Style(s.Of(s.Grow(1), s.FontSize(lucentType.Body), s.FontWeight(s.Medium), s.TextColor(cInkPrimary)))
+	ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(42), s.Gap(10), s.Align(s.Center))).Children(func() {
+		ui.Text("外观").Style(s.Of(s.Grow(1), settingsRowLabel))
 		const segW float32 = 74
 		lensX := ui.AnimateTo(func() float32 {
 			return 3 + float32(a.appearance.Get())*segW
@@ -112,8 +117,8 @@ func (a *app) settingsAppearanceRow() {
 }
 
 func (a *app) settingsToggleRow(title string, on *ui.Signal[bool], label string, onChange func()) {
-	ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(14), s.Align(s.Center))).Children(func() {
-		ui.Text(title).Style(s.Of(s.Grow(1), s.FontSize(lucentType.Body), s.FontWeight(s.Medium), s.TextColor(cInkPrimary)))
+	ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(42), s.Gap(12), s.Align(s.Center))).Children(func() {
+		ui.Text(title).Style(s.Of(s.Grow(1), settingsRowLabel))
 		ui.Switch(on, "").Label(label).OnChange(onChange)
 	})
 }
@@ -122,178 +127,203 @@ func (a *app) settingsToggleRow(title string, on *ui.Signal[bool], label string,
 // downloads and staging, and controls cleanup of leftovers and old-version
 // backups so they never pile up.
 func (a *app) settingsStorageCard() {
-	settingsCard("存储与清理", func() {
-		ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
-			ui.Column().Style(s.Width(s.Fill), s.Gap(3)).Children(func() {
-				ui.Text("临时文件目录").Style(s.Of(s.FontSize(lucentType.Body), s.FontWeight(s.Medium), s.TextColor(cInkPrimary)))
-			})
-			ui.Row().Style(s.Of(
-				s.Width(s.Fill), s.Height(36), s.Padding(0, 10), s.Gap(7), s.Align(s.Center),
-				s.Radius(lucentRadius.Small), s.Background(cSurfaceSoft), s.BorderWidth(1), s.BorderColor(cHairline),
-			)).Children(func() {
-				ui.Icon(icoFolder).Style(s.Width(14), s.Height(14), s.TextColor(cInkSecondary))
-				ui.Text(func() string { return a.cachePath.Get() }).Style(s.Of(s.FontSize(lucentType.Caption), s.TextColor(cInkPrimary), s.SingleLine(true), s.Grow(1)))
-				ui.Text(func() string {
-					if a.cacheDir.Get() != "" {
-						return "自定义"
-					}
-					return "默认"
-				}).Style(styleMeta)
-			})
-			ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(8), s.Align(s.Center))).Children(func() {
-				ui.Button("更改…").Tooltip("选择新的临时文件目录").Style(btnSecondary, s.Height(32)).
-					Disabled(func() bool { return a.busy.Get() || a.checking.Get() }).
-					OnClick(a.chooseCacheDir)
-				ui.Show(func() bool { return a.cacheDir.Get() != "" }, func() {
-					ui.Button("恢复默认").Style(btnSecondary, s.Height(32)).
-						Disabled(func() bool { return a.busy.Get() || a.checking.Get() }).
-						OnClick(a.resetCacheDir)
+	settingsCard(icoArchive, "存储与清理", func() {
+		ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
+				ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(8), s.Align(s.Baseline))).Children(func() {
+					ui.Text("临时文件目录").Style(settingsRowLabel)
+					ui.Text(func() string { return a.cacheUsageText() }).Style(s.Of(styleMeta, s.SingleLine(true), s.FontFeatures("tnum")))
 				})
-				ui.Button("打开").Tooltip("在访达中打开临时文件目录").Style(btnSecondary, s.Height(32)).
-					OnClick(a.openCacheDir)
-				ui.Spacer()
-				ui.Text(func() string { return a.cacheUsageText() }).Style(s.Of(styleMeta, s.FontFeatures("tnum")))
-				ui.Button("清理").Tooltip("删除已下载的安装包与暂存副本").Style(btnSecondary, s.Height(32)).
-					Disabled(func() bool { return a.busy.Get() || a.checking.Get() || a.cacheBytes.Get() == 0 }).
-					OnClick(a.cleanCache)
+				ui.Row().Style(s.Of(
+					s.Width(s.Fill), s.Height(36), s.Padding(0, 10), s.Gap(7), s.Align(s.Center),
+					s.Radius(lucentRadius.Small), s.Background(cSurfaceSoft), s.BorderWidth(1), s.BorderColor(cHairline),
+				)).Children(func() {
+					ui.Icon(icoFolder).Style(s.Width(14), s.Height(14), s.TextColor(cInkSecondary))
+					ui.Text(func() string { return a.cachePath.Get() }).Style(s.Of(s.FontSize(lucentType.Caption), s.TextColor(cInkPrimary), s.SingleLine(true), s.Grow(1)))
+					ui.Text(func() string {
+						if a.cacheDir.Get() != "" {
+							return "自定义"
+						}
+						return "默认"
+					}).Style(styleMeta)
+				})
+				ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(6), s.Align(s.Center))).Children(func() {
+					ui.Button("更改…").Tooltip("选择新的临时文件目录").Style(btnSecondary, s.Height(30)).
+						Disabled(func() bool { return a.busy.Get() || a.checking.Get() }).
+						OnClick(a.chooseCacheDir)
+					ui.Show(func() bool { return a.cacheDir.Get() != "" }, func() {
+						ui.Button("恢复默认").Style(btnSecondary, s.Height(30)).
+							Disabled(func() bool { return a.busy.Get() || a.checking.Get() }).
+							OnClick(a.resetCacheDir)
+					})
+					ui.Button("打开").Tooltip("在访达中打开临时文件目录").Style(btnSecondary, s.Height(30)).
+						OnClick(a.openCacheDir)
+					ui.Spacer()
+					ui.Button("清理").Tooltip("删除已下载的安装包与暂存副本").Style(btnSecondary, s.Height(30)).
+						Disabled(func() bool { return a.busy.Get() || a.checking.Get() || a.cacheBytes.Get() == 0 }).
+						OnClick(a.cleanCache)
+				})
 			})
 			settingsDivider()
-			ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(12), s.Align(s.Center))).Children(func() {
-				ui.Row().Style(s.Of(s.Grow(1), s.MinWidth(0), s.Gap(8), s.Align(s.Baseline))).Children(func() {
-					ui.Text("保留旧版本备份").Style(s.Of(s.FontSize(lucentType.Body), s.FontWeight(s.Medium), s.TextColor(cInkPrimary), s.NoWrap(true)))
-					ui.Text(func() string { return a.backupUsageText() }).Style(s.Of(styleMeta, s.SingleLine(true), s.FontFeatures("tnum")))
+			ui.Column().Style(s.Width(s.Fill), s.Gap(7)).Children(func() {
+				ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(10), s.Align(s.Center))).Children(func() {
+					ui.Text("保留旧版本备份").Style(s.Of(s.Grow(1), settingsRowLabel))
+					ui.Switch(a.keepBackups, "").Label("保留旧版本备份").OnChange(a.onKeepBackupsChange)
 				})
-				ui.Button("清理备份").Tooltip("删除所有旧版本备份").Style(btnSecondary, s.Height(28)).
-					Disabled(func() bool { return a.busy.Get() || a.checking.Get() || a.backupCount.Get() == 0 }).
-					OnClick(a.cleanBackups)
-				ui.Switch(a.keepBackups, "").Label("保留旧版本备份").OnChange(a.onKeepBackupsChange)
+				ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(8), s.Align(s.Center))).Children(func() {
+					ui.Text(func() string { return a.backupUsageText() }).Style(s.Of(s.Grow(1), styleMeta, s.SingleLine(true), s.FontFeatures("tnum")))
+					ui.Button("清理备份").Tooltip("删除所有旧版本备份").Style(btnSecondary, s.Height(28)).
+						Disabled(func() bool { return a.busy.Get() || a.checking.Get() || a.backupCount.Get() == 0 }).
+						OnClick(a.cleanBackups)
+				})
 			})
 		})
 	})
 }
 
 // settingsAccessCard keeps only the two checks that gate a real upgrade:
-// App Management permission and the install helper.
+// App Management permission and the install helper. A healthy row shows
+// just the name and its ready badge; technical detail appears only when a
+// check needs attention.
 func (a *app) settingsAccessCard() {
-	settingsCard("权限与助手", func() {
-		ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
-			a.settingsStatusRow(icoShield, "App 管理权限", func() string {
-				if a.permStatus.Get() == engine.CheckFail {
-					return "需要允许 Farrier 修改 /Applications，才能替换已安装的 App。"
-				}
-				return a.permDetail.Get()
-			}, a.permStatus)
+	settingsCard(icoShield, "权限与助手", func() {
+		ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
+			ui.Box().Style(s.Of(
+				s.Width(s.Fill),
+				s.Columns(s.RepeatAutoFit(s.Fr(1).Min(230))),
+				s.GapX(18), s.GapY(10),
+			)).Children(func() {
+				a.settingsStatusItem(icoShield, "App 管理权限", func() string {
+					if a.permStatus.Get() == engine.CheckFail {
+						return "需要允许 Farrier 修改 /Applications，才能替换已安装的 App。"
+					}
+					return a.permDetail.Get()
+				}, a.permStatus)
+				a.settingsStatusItem(icoTray, "安装助手", a.helperDetail.Get, a.helperStatus)
+			})
 			ui.Show(func() bool { return a.permStatus.Get() == engine.CheckFail }, func() {
-				ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(6), s.Padding(8, 10), s.Radius(lucentRadius.Small), s.Background(cSurfaceSoft), s.BorderWidth(1), s.BorderColor(cHairline))).Children(func() {
-					ui.Text("前往 系统设置 → 隐私与安全性 → App 管理，打开 Farrier 的开关，再回来点「重新检查」。").Style(styleCaption)
-					ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
-						ui.Button("").Label("打开系统设置").Style(btnSecondary, s.Height(32)).OnClick(a.openSettings).Children(func() {
+				ui.Row().Style(s.Of(
+					s.Width(s.Fill), s.Padding(10, 12), s.Gap(12), s.Align(s.Center),
+					s.Radius(lucentRadius.Tile), s.Background(cSurfaceSoft), s.BorderWidth(1), s.BorderColor(cHairline),
+				)).Children(func() {
+					ui.Text("在系统设置 → 隐私与安全性 → App 管理里打开 Farrier 的开关。").Style(s.Of(styleCaption, s.Grow(1), s.MinWidth(0)))
+					ui.Row().Style(s.Of(s.Gap(6), s.Align(s.Center))).Children(func() {
+						ui.Button("").Label("打开系统设置").Style(btnSecondary, s.Height(30)).OnClick(a.openSettings).Children(func() {
 							ui.Icon(icoExternal).Style(s.Width(13), s.Height(13))
 							ui.Text("打开系统设置").Style(s.NoWrap(true))
 						})
-						ui.Button("").Label("重新检查").Style(btnSecondary, s.Height(32)).OnClick(a.recheckPermissions).Children(func() {
+						ui.Button("").Label("重新检查").Style(btnSecondary, s.Height(30)).OnClick(a.recheckPermissions).Children(func() {
 							ui.Icon(icoRefresh).Style(s.Width(13), s.Height(13))
 							ui.Text("重新检查").Style(s.NoWrap(true))
 						})
 					})
 				})
 			})
-			settingsDivider()
-			a.settingsStatusRow(icoTray, "安装助手", a.helperDetail.Get, a.helperStatus)
 		})
 	})
 }
 
-// settingsStatusRow is one named doctor check with its live status badge.
-func (a *app) settingsStatusRow(ic *ui.SVG, title string, detail func() string, status *ui.Signal[string]) {
-	ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(10), s.Align(s.Center))).Children(func() {
-		ui.Icon(ic).Style(s.Width(18), s.Height(18), s.TextColor(func() s.Color {
-			return checkTone(status.Get()).text()
-		}))
-		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-			ui.Text(title).Style(s.Of(s.FontSize(lucentType.Body), s.FontWeight(s.Medium), s.TextColor(cInkPrimary)))
-			ui.Text(detail).Style(styleCaption)
-		})
-		ui.Row().Style(
-			badgeBase,
+// settingsStatusItem is one compact health item: tinted icon tile, title,
+// live badge and, only when the check is not ready, its detail line.
+func (a *app) settingsStatusItem(ic *ui.SVG, title string, detail func() string, status *ui.Signal[string]) {
+	ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(10), s.Align(s.Start))).Children(func() {
+		ui.Box().Style(s.Of(
+			s.Width(30), s.Height(30), s.Radius(10), s.Align(s.Center), s.Justify(s.Center),
 			s.Background(func() s.Color { return checkTone(status.Get()).fill() }),
-			s.TextColor(func() s.Color { return checkTone(status.Get()).onFill() }),
-			s.BorderColor(func() s.Color { return checkTone(status.Get()).border() }),
-		).Children(func() {
-			ui.Text(func() string { return checkGlyph(status.Get()) }).Style(s.Of(s.FontSize(11), s.FontWeight(s.Bold)))
-			ui.Text(func() string { return checkBadge(status.Get()) }).Style(s.Of(s.FontSize(lucentType.Caption), s.FontWeight(s.Medium), s.NoWrap(true)))
+		)).Children(func() {
+			ui.Icon(ic).Style(s.Width(16), s.Height(16), s.TextColor(func() s.Color { return checkTone(status.Get()).onFill() }))
+		})
+		ui.Column().Style(s.Of(s.Grow(1), s.MinWidth(0), s.Gap(3))).Children(func() {
+			ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(8), s.Align(s.Center))).Children(func() {
+				ui.Text(title).Style(s.Of(s.FontSize(lucentType.Body), s.FontWeight(s.Medium), s.TextColor(cInkPrimary), s.NoWrap(true)))
+				ui.Spacer()
+				ui.Row().Style(
+					badgeBase,
+					s.Background(func() s.Color { return checkTone(status.Get()).fill() }),
+					s.TextColor(func() s.Color { return checkTone(status.Get()).onFill() }),
+					s.BorderColor(func() s.Color { return checkTone(status.Get()).border() }),
+				).Children(func() {
+					ui.Text(func() string { return checkGlyph(status.Get()) }).Style(s.Of(s.FontSize(11), s.FontWeight(s.Bold)))
+					ui.Text(func() string { return checkBadge(status.Get()) }).Style(s.Of(s.FontSize(lucentType.Caption), s.FontWeight(s.Medium), s.NoWrap(true)))
+				})
+			})
+			ui.Show(func() bool { return status.Get() != engine.CheckOK && detail() != "" }, func() {
+				ui.Text(detail).Style(s.Of(s.FontSize(lucentType.Caption), s.TextColor(cInkSecondary)))
+			})
 		})
 	})
 }
 
-// settingsAboutCard holds the version, diagnostics actions and the folded
-// full self-check report.
+// settingsAboutCard holds the version, diagnostics actions and—only when
+// something is wrong—the checks that need attention. There is no full
+// self-check list to expand.
 func (a *app) settingsAboutCard() {
-	settingsCard("关于与诊断", func() {
-		ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
-			ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Align(s.Center)).Children(func() {
-				a.emblem(32)
-				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
+	settingsCard(icoMark, "关于与诊断", func() {
+		ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
+			ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(12), s.Align(s.Center))).Children(func() {
+				a.emblem(34)
+				ui.Column().Style(s.Of(s.Grow(1), s.MinWidth(0), s.Gap(2))).Children(func() {
 					ui.Text(a.aboutTitle()).Style(s.Of(s.FontSize(lucentType.Body), s.FontWeight(s.Semibold), s.TextColor(cInkPrimary)))
-					ui.Text("GPL-3.0-or-later · 本机软件更新器 · 开源在 GitHub").Style(s.Of(styleCaption, s.SingleLine(true)))
+					ui.Text("GPL-3.0-or-later · 本机软件更新器 · 开源在 GitHub").Style(styleCaption)
 				})
-				ui.Text("Lucent UI tokens " + shortToken()).Style(styleMeta)
-			})
-			ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
-				ui.Button("").Label("复制诊断信息").Style(btnSecondary, s.Height(32)).OnClick(a.copyDiagnostics).Children(func() {
-					ui.Icon(icoCopy).Style(s.Width(13), s.Height(13))
-					ui.Text("复制诊断信息").Style(s.NoWrap(true))
-				})
-				ui.Button("").Label("GitHub 仓库").Style(btnSecondary, s.Height(32)).OnClick(func() {
-					if a.ctx != nil {
-						a.ctx.OpenURL(repoURL)
-					}
-				}).Children(func() {
-					ui.Icon(icoExternal).Style(s.Width(13), s.Height(13))
-					ui.Text("GitHub 仓库").Style(s.NoWrap(true))
-				})
-			})
-			settingsDivider()
-			ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
-				ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
-					ui.Icon(icoShield).Style(s.Width(14), s.Height(14), s.TextColor(cInkSecondary))
-					ui.Text(func() string { return fmt.Sprintf("完整自检明细（%d 项）", len(a.checks.Get())) }).Style(s.Of(s.FontSize(lucentType.Body), s.FontWeight(s.Medium), s.TextColor(cInkPrimary)))
-					ui.Text(func() string { return a.checksSummary() }).Style(styleMeta)
-					ui.Spacer()
-					ui.Button(func() string {
-						if a.checksOpen.Get() {
-							return "收起"
-						}
-						return "展开"
-					}).Tooltip("展开或收起完整自检明细").Style(btnChipStyle).
-						OnClick(func() { a.checksOpen.Set(!a.checksOpen.Peek()) })
-				})
-				ui.Show(a.checksOpen, func() {
-					ui.Show(func() bool { return len(a.checks.Get()) == 0 }, func() {
-						ui.Text("自检还没有运行。").Style(styleCaption)
-					}, func() {
-						ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
-							ui.For(func() []engine.DoctorCheck { return a.checks.Get() },
-								func(c engine.DoctorCheck) string { return c.Name },
-								func(c engine.DoctorCheck) { a.checkRow(c) })
+				ui.Column().Style(s.Of(s.Gap(5), s.Align(s.End))).Children(func() {
+					ui.Row().Style(s.Of(s.Gap(6), s.Align(s.Center))).Children(func() {
+						ui.Button("").Label("复制诊断信息").Style(btnSecondary, s.Height(30)).OnClick(a.copyDiagnostics).Children(func() {
+							ui.Icon(icoCopy).Style(s.Width(13), s.Height(13))
+							ui.Text("复制诊断信息").Style(s.NoWrap(true))
+						})
+						ui.Button("").Label("GitHub 仓库").Style(btnSecondary, s.Height(30)).OnClick(func() {
+							if a.ctx != nil {
+								a.ctx.OpenURL(repoURL)
+							}
+						}).Children(func() {
+							ui.Icon(icoExternal).Style(s.Width(13), s.Height(13))
+							ui.Text("GitHub 仓库").Style(s.NoWrap(true))
 						})
 					})
+					ui.Text("Lucent UI tokens " + shortToken()).Style(styleMeta)
+				})
+			})
+			ui.Show(func() bool { return len(a.settingsIssues()) > 0 }, func() {
+				settingsDivider()
+				ui.Column().Style(s.Width(s.Fill), s.Gap(9)).Children(func() {
+					ui.Text("需要处理").Style(s.Of(s.FontSize(lucentType.Caption), s.FontWeight(s.Medium), s.TextColor(cInkSecondary)))
+					ui.For(func() []engine.DoctorCheck { return a.settingsIssues() },
+						func(c engine.DoctorCheck) string { return c.Name },
+						func(c engine.DoctorCheck) { a.settingsIssueRow(c) })
 				})
 			})
 		})
 	})
 }
 
-func (a *app) checkRow(c engine.DoctorCheck) {
+// settingsIssues returns only doctor checks that need attention. App
+// Management and the helper already have their own rows in 权限与助手, so
+// they are not repeated here.
+func (a *app) settingsIssues() []engine.DoctorCheck {
+	checks := a.checks.Get()
+	var out []engine.DoctorCheck
+	for _, c := range checks {
+		if c.Name == engine.AppManagementCheck || c.Name == engine.HelperCheck {
+			continue
+		}
+		if c.Status == engine.CheckFail || c.Status == engine.CheckWarn {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+func (a *app) settingsIssueRow(c engine.DoctorCheck) {
 	t := checkTone(c.Status)
-	ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Start)).Children(func() {
+	ui.Row().Style(s.Width(s.Fill), s.Gap(9), s.Align(s.Start)).Children(func() {
 		ui.Box().Style(s.Of(
 			s.Width(20), s.Height(20), s.Radius(999), s.Align(s.Center), s.Justify(s.Center),
 			s.Background(t.fill()),
 		)).Children(func() {
 			ui.Text(checkGlyph(c.Status)).Style(s.Of(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(t.onFill())))
 		})
-		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
+		ui.Column().Style(s.Of(s.Grow(1), s.MinWidth(0), s.Gap(1))).Children(func() {
 			ui.Text(checkName(c.Name)).Style(s.Of(s.FontSize(lucentType.Caption), s.FontWeight(s.Semibold), s.TextColor(cInkPrimary)))
 			if c.Detail != "" {
 				ui.Text(c.Detail).Style(s.Of(s.FontSize(lucentType.Caption), s.TextColor(cInkSecondary)))

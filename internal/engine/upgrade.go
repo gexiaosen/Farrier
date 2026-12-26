@@ -24,6 +24,61 @@ import (
 // it is downloading. The partial download is kept for a later resume.
 var ErrPaused = download.ErrPaused
 
+// Seams for tests: keep the real preparation, helper lookup, verification
+// retry and installer unless a test swaps them out.
+var (
+	upgradePrepare    = update.Prepare
+	upgradeFindHelper = install.FindHelper
+	upgradeReverify   = func(p *update.Prepared, installed model.InstalledApp, osVersion string, allow bool) *verify.Report {
+		return p.Reverify(installed, osVersion, allow)
+	}
+	upgradeInstall = install.Run
+)
+
+// pendingUpgrade is an unpacked update retained after an ad-hoc identity
+// refusal. Only the explicit "continue anyway" retry may reuse it.
+type pendingUpgrade struct {
+	prepared *update.Prepared
+	from, to string
+}
+
+func (e *Engine) putPending(bundleID string, p *pendingUpgrade) {
+	e.pendingMu.Lock()
+	if e.pending == nil {
+		e.pending = map[string]*pendingUpgrade{}
+	}
+	old := e.pending[bundleID]
+	e.pending[bundleID] = p
+	e.pendingMu.Unlock()
+	if old != nil && old.prepared != p.prepared {
+		old.prepared.Cleanup()
+	}
+}
+
+func (e *Engine) takePending(bundleID string) *pendingUpgrade {
+	e.pendingMu.Lock()
+	defer e.pendingMu.Unlock()
+	p := e.pending[bundleID]
+	delete(e.pending, bundleID)
+	return p
+}
+
+func (e *Engine) discardPending(bundleID string) {
+	if p := e.takePending(bundleID); p != nil {
+		p.prepared.Cleanup()
+	}
+}
+
+func (e *Engine) discardAllPending() {
+	e.pendingMu.Lock()
+	pending := e.pending
+	e.pending = nil
+	e.pendingMu.Unlock()
+	for _, p := range pending {
+		p.prepared.Cleanup()
+	}
+}
+
 // Stage names a step of Upgrade reported through Options.Progress.
 type Stage string
 
@@ -133,6 +188,46 @@ func (e *Engine) Upgrade(ctx context.Context, app model.InstalledApp, opts Upgra
 			opts.Progress(p)
 		}
 	}
+	// A normal upgrade attempt supersedes any retained ad-hoc preparation
+	// for the same app. An explicit "continue anyway" attempt reuses it so
+	// the user does not have to download the update a second time.
+	if !opts.AllowUnverifiedIdentity {
+		e.discardPending(app.BundleID)
+	} else if pend := e.takePending(app.BundleID); pend != nil {
+		reusable := displayVersion(app) == pend.from && pend.prepared != nil
+		if reusable {
+			if st, err := os.Stat(pend.prepared.StagedPath); err != nil || !st.IsDir() {
+				reusable = false
+			}
+		}
+		if reusable {
+			report := upgradeReverify(pend.prepared, app, e.OSVersion, true)
+			if report != nil && report.OK {
+				helper, herr := upgradeFindHelper()
+				if herr != nil {
+					pend.prepared.Cleanup()
+					out.Error = herr.Error()
+					emit(Progress{Stage: StageFailed, From: pend.from, To: pend.to, Error: herr.Error()})
+					return out, herr
+				}
+				out.From, out.To = pend.from, pend.to
+				return e.installPrepared(ctx, app, pend.prepared, helper, opts, out, emit)
+			}
+			// The retained staging copy exists but no longer passes the
+			// verification chain. Report it rather than silently downloading
+			// again behind the user's back.
+			pend.prepared.Cleanup()
+			msg := "verification failed: unknown failure"
+			if report != nil && !report.OK {
+				msg = "verification failed: " + failedChecks(report)
+			}
+			out.Checks = report
+			out.Error = msg
+			emit(Progress{Stage: StagePrepareFailed, From: pend.from, To: pend.to, Prepared: pend.prepared, Error: msg})
+			return out, fmt.Errorf("%s", msg)
+		}
+		pend.prepared.Cleanup()
+	}
 	if !check.HasSource(app, e.Recipes) {
 		err := fmt.Errorf("%s has no update source: no Sparkle feed and no built-in recipe", app.Name)
 		out.Error = err.Error()
@@ -178,7 +273,7 @@ func (e *Engine) Upgrade(ctx context.Context, app model.InstalledApp, opts Upgra
 	out.From, out.To = from, to
 
 	// Fail before downloading anything when there is no helper to run.
-	helper, err := install.FindHelper()
+	helper, err := upgradeFindHelper()
 	if err != nil {
 		out.Error = err.Error()
 		emit(Progress{Stage: StageFailed, From: from, To: to, Error: err.Error()})
@@ -192,7 +287,7 @@ func (e *Engine) Upgrade(ctx context.Context, app model.InstalledApp, opts Upgra
 			emit(Progress{Stage: StageDownload, From: from, To: to, Message: cand.DownloadURL, Done: done, Total: total})
 		}
 	}
-	prepared, perr := update.Prepare(ctx, app, cand, update.Options{
+	prepared, perr := upgradePrepare(ctx, app, cand, update.Options{
 		Dir:       e.cacheRoot(),
 		OSVersion: e.OSVersion,
 		Client:    downloadClient,
@@ -217,13 +312,6 @@ func (e *Engine) Upgrade(ctx context.Context, app model.InstalledApp, opts Upgra
 			emit(Progress{Stage: stage, From: from, To: to})
 			return out, cause
 		}
-		// Verification or unpack failed: drop the downloaded archive and
-		// staged copy now; the report is already in memory.
-		if prepared != nil {
-			prepared.Cleanup()
-		} else {
-			cleanupDownloadDir(e.cacheRoot(), app.BundleID, cand.Version)
-		}
 		msg := perr.Error()
 		var report *verify.Report
 		if prepared != nil {
@@ -232,17 +320,35 @@ func (e *Engine) Upgrade(ctx context.Context, app model.InstalledApp, opts Upgra
 		if report != nil && !report.OK {
 			msg = "verification failed: " + failedChecks(report)
 		}
+		// An ad-hoc identity refusal is the one failure the user may
+		// explicitly override. Keep the already unpacked update on disk so
+		// "继续安装…" installs it directly instead of downloading it again.
+		if prepared != nil && report != nil && report.AdHocIdentityRefusal() {
+			e.putPending(app.BundleID, &pendingUpgrade{prepared: prepared, from: from, to: to})
+		} else if prepared != nil {
+			prepared.Cleanup()
+		} else {
+			cleanupDownloadDir(e.cacheRoot(), app.BundleID, cand.Version)
+		}
 		out.Checks = report
 		out.Error = msg
 		emit(Progress{Stage: StagePrepareFailed, From: from, To: to, Prepared: prepared, Error: msg})
 		return out, fmt.Errorf("%s", msg)
 	}
+	return e.installPrepared(ctx, app, prepared, helper, opts, out, emit)
+}
+
+// installPrepared hands an already verified staging copy to the helper and
+// records the outcome. Both a fresh Prepare and a retained ad-hoc retry end
+// here.
+func (e *Engine) installPrepared(ctx context.Context, app model.InstalledApp, prepared *update.Prepared, helper string, opts UpgradeOptions, out UpgradeResult, emit func(Progress)) (UpgradeResult, error) {
+	from, to := out.From, out.To
 	out.Checks = prepared.Report
 	emit(Progress{Stage: StageVerified, From: from, To: to, Prepared: prepared})
 
 	pid := install.RunningPID(app.Path)
 	emit(Progress{Stage: StageInstalling, From: from, To: to, PID: pid})
-	outcome, ierr := install.Run(ctx, install.Request{
+	outcome, ierr := upgradeInstall(ctx, install.Request{
 		BundleID:         app.BundleID,
 		TargetPath:       app.Path,
 		StagedPath:       prepared.StagedPath,

@@ -71,15 +71,15 @@
       "file": "gallery/08-settings-permission.jpg",
       "screen": "settings",
       "appearance": "light",
-      "state": "App Management missing: settings page with onboarding card expanded",
+      "state": "App Management missing: settings dashboard with inline permission guidance",
       "status": "unverified"
     },
     {
       "id": "GAL-09",
-      "file": "gallery/09-settings-diagnostics.jpg",
+      "file": "gallery/09-settings-overview.jpg",
       "screen": "settings",
       "appearance": "light",
-      "state": "all checks ready, settings general + storage + permissions + about",
+      "state": "all checks ready: responsive two-column settings cards, no full self-check list",
       "status": "unverified"
     },
     {
