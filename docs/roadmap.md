@@ -70,10 +70,13 @@
 - [x] 真机实测（2026-12-26）：`farrier check` 21 个源（17 Sparkle + 4 配方）→ 4 个 GitHub App 全检到：Clash Verge 2.6.0 已最新、FlClash 0.9.6→0.9.7、Readest 0.12.20→0.12.26、Tingo 0.6.1→0.8.1；`farrier upgrade tingo --relaunch=false` → 14.6 MB dmg（sha256 digest ✓、team id ✓）约 17s 升级成功，备份保留、DB 刷新、history `ok`；`skip`→`check` 显示 skipped→`--clear` 正常；`doctor` 全 ✓（仅 staging 2 个 verify 残留 `!`）。`upgrade --all` 未在本机全量跑（避免一次批量改大量真实 App），逻辑复用已测的单 App 路径
 
 ### M6 MyGo UI（W3）
-- [ ] `app/`：MyGo 工程（Web 前端为主，托盘用 MyGo API）
-- [ ] 主窗口：可更新列表、版本 / 体积 / 来源 / 更新说明、「全部更新」、跳过此版本
-- [ ] 调 `internal/`（同进程直调，不用走 CLI 子进程）
-- [ ] 权限引导页（App Management）
+- [x] `internal/engine`：CLI 与 UI 共用的共享核心——`Open / Scan / Check / States / Skip / ClearSkip / Doctor / RecipeList / Upgrade`（带 `Progress` 回调：下载字节、校验、安装、完成/失败）；`farrier check / upgrade / doctor` 改为调 engine，输出不变（真机回归通过）
+- [x] `internal/store` schema v2：`apps.latest_size` 记录新版本体积（`SaveCheck` 带 size、`ClearLatest` 清 0、v1→v2 迁移单测）；`internal/download` 增 `Options.Progress(done, total)`（100ms 节流）
+- [x] `app/`：改用 MyGo 原生 `ui` 组件（`ui.View` + signal 绑定，不引 Web 前端）；托盘菜单「Open Farrier / Check for Updates / 退出」；窗口 880×580（最小 700×460，`StateKey: main` 记住位置尺寸）
+- [x] 主窗口：「可更新 / 已跳过 / 全部」分段；列表行 = 名称、版本（旧 → 新）、来源、体积、状态（有更新 / 已跳过 / 检查失败 / 已是最新 / 无法检测）；详情 = 版本、来源、体积、状态徽章、错误信息、更新说明（`markdown.View` 渲染，无说明给空态）、「更新到 X」「跳过此版本」「取消跳过」；顶部「检查更新」「权限」「全部更新 (N)」与摘要行、检查错误提示；进度卡片（下载百分比与字节、校验中、安装中、完成 / 失败原因）；Toast 提示；升级走同进程 `engine.Upgrade`（后台 goroutine + `ctx.Post` 回到 UI 线程），`--relaunch` 等价行为 = 完成后重启被更新的 App
+- [x] 权限引导页：App 管理权限卡片（状态徽章、三步指引、自检结果、「打开系统设置」直达 `x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension`、「重新检查」）与 farrier-helper 卡片；启动时 `doctor` 的 App 管理项为 fail 则直接进引导页，就绪后回主页面；顶栏「权限」可随时进入
+- [x] 无窗口单测 `app/view_test.go`（`ui.NewTester` + fake backend，不启动 GUI）：初始渲染 + `Untracked()==0`、选择/跳过/取消跳过与分段切换、「更新到 X」进度 50%→完成、全部更新一成一败（顺序、失败提示、剩余计数）、检查更新（含 1 个失败 + 全部页状态）、权限页全流程（打开系统设置 URL、重新检查仍缺权 → 授权后回主页面、返回）
+- [x] 验证：gofmt / `go vet ./...` / `go test -count=1 ./...` 全绿；`go tool mygo vet .` 通过；darwin·windows·linux 交叉编译通过；`go build ./cmd/farrier ./cmd/farrier-helper` 真机 CLI 复跑（doctor / check / upgrade 已是最新）正常。未打开 GUI 窗口（遵循不操控电脑约定）
 
 ### M7 打包发布（W3 末–W4）
 - [ ] `mygo build` 出 .app / .dmg；macOS universal（arm64 + amd64 + `lipo`）

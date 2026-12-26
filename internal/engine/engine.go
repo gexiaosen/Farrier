@@ -1,0 +1,191 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// Package engine is Farrier's application core: the operations behind the
+// CLI and the desktop UI, callable in-process. It owns the store, runs
+// checks, drives upgrades and reports their progress, and answers the
+// doctor checks.
+package engine
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"path/filepath"
+	"time"
+
+	"github.com/gexiaosen/farrier/internal/check"
+	"github.com/gexiaosen/farrier/internal/config"
+	"github.com/gexiaosen/farrier/internal/host"
+	"github.com/gexiaosen/farrier/internal/model"
+	"github.com/gexiaosen/farrier/internal/scan"
+	"github.com/gexiaosen/farrier/internal/source"
+	"github.com/gexiaosen/farrier/internal/store"
+	"github.com/gexiaosen/farrier/recipes"
+)
+
+// ErrSkipped is returned by Upgrade (wrapped) when the pending update of an
+// app is one the user chose to skip.
+var ErrSkipped = errors.New("skipped")
+
+// Engine ties the store to the update sources. The zero value is not
+// usable; start from Open or fill the fields of a literal.
+type Engine struct {
+	Store     *store.Store
+	OSVersion string               // "" skips the minimum system version check
+	Recipes   []recipes.Recipe     // nil uses the built-in recipes
+	GitHub    source.GitHubOptions // token, ETag cache, API base
+	Client    *http.Client         // nil uses the default https-only clients
+	CacheDir  string               // download/staging root; "" means config.CacheDir()
+	Now       func() time.Time     // nil means time.Now
+}
+
+// Open opens the database at config.DBPath() and returns an Engine with the
+// default locations.
+func Open() (*Engine, error) {
+	st, err := store.Open(config.DBPath())
+	if err != nil {
+		return nil, err
+	}
+	return &Engine{
+		Store:     st,
+		OSVersion: host.OSVersion(),
+		GitHub:    source.GitHubOptions{CacheDir: filepath.Join(config.CacheDir(), "github")},
+	}, nil
+}
+
+// Close closes the underlying store.
+func (e *Engine) Close() error { return e.Store.Close() }
+
+func (e *Engine) now() time.Time {
+	if e.Now != nil {
+		return e.Now()
+	}
+	return time.Now()
+}
+
+// Apps returns the scanned apps as the store last saw them.
+func (e *Engine) Apps() ([]model.InstalledApp, error) { return e.Store.Apps() }
+
+// Scan scans the default application folders and syncs the store with what
+// is installed now. It returns the number of apps found.
+func (e *Engine) Scan() (int, error) {
+	apps, err := scan.Scan()
+	if err != nil {
+		return 0, err
+	}
+	if err := e.Store.SyncApps(apps, e.now()); err != nil {
+		return 0, err
+	}
+	return len(apps), nil
+}
+
+// Check asks every app that has an update source whether a newer version
+// exists and saves the answers in the store. On a first run, an empty store
+// is scanned first. It returns one result per checked app.
+func (e *Engine) Check(ctx context.Context) ([]check.Result, error) {
+	apps, err := e.Store.Apps()
+	if err != nil {
+		return nil, err
+	}
+	if len(apps) == 0 {
+		if _, err := e.Scan(); err != nil {
+			return nil, err
+		}
+		if apps, err = e.Store.Apps(); err != nil {
+			return nil, err
+		}
+	}
+	results := check.Run(ctx, apps, check.Options{
+		OSVersion: e.OSVersion,
+		Recipes:   e.Recipes,
+		GitHub:    e.GitHub,
+		Client:    e.Client,
+	})
+	now := e.now()
+	for _, r := range results {
+		var ver, url, notes string
+		var size int64
+		var src model.SourceKind
+		switch r.Status {
+		case check.StatusUpdateAvailable, check.StatusSkipped:
+			ver, url, notes, src = r.Latest, r.Candidate.DownloadURL, r.Candidate.ReleaseNotes, r.Candidate.Source
+			size = r.Candidate.Size
+		}
+		if err := e.Store.SaveCheck(r.App.BundleID, ver, url, notes, size, src, now); err != nil {
+			return nil, err
+		}
+	}
+	return results, nil
+}
+
+// States returns the stored check/skip state of every scanned app.
+func (e *Engine) States() (map[string]store.AppState, error) {
+	apps, err := e.Store.Apps()
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]store.AppState, len(apps))
+	for _, a := range apps {
+		s, err := e.Store.State(a.BundleID)
+		if err != nil {
+			return nil, err
+		}
+		out[a.BundleID] = s
+	}
+	return out, nil
+}
+
+// Skip records that the pending update of an app should not be offered
+// until a newer version appears. It returns the version skipped; an app
+// with no recorded pending update is an error.
+func (e *Engine) Skip(bundleID string) (string, error) {
+	state, err := e.Store.State(bundleID)
+	if err != nil {
+		return "", err
+	}
+	if state.LatestVersion == "" {
+		return "", fmt.Errorf("no pending update recorded: run a check first")
+	}
+	if err := e.Store.SetSkipped(bundleID, state.LatestVersion); err != nil {
+		return "", err
+	}
+	return state.LatestVersion, nil
+}
+
+// ClearSkip offers the pending update of an app again.
+func (e *Engine) ClearSkip(bundleID string) error {
+	return e.Store.SetSkipped(bundleID, "")
+}
+
+// Doctor checks the machine Farrier runs on; see the package function.
+func (e *Engine) Doctor() []DoctorCheck { return Doctor() }
+
+// RecipeList returns the recipes the engine knows: its own or the built-in
+// ones.
+func (e *Engine) RecipeList() []recipes.Recipe {
+	if e.Recipes != nil {
+		return e.Recipes
+	}
+	list, _ := recipes.All()
+	return list
+}
+
+// displayVersion is the version people see for an installed app.
+func displayVersion(a model.InstalledApp) string {
+	if a.ShortVersion != "" {
+		return a.ShortVersion
+	}
+	if a.BuildVersion != "" {
+		return "(" + a.BuildVersion + ")"
+	}
+	return "—"
+}
+
+// candidateVersion is the version people see for a candidate.
+func candidateVersion(c model.UpdateCandidate) string {
+	if c.ShortVersion != "" {
+		return c.ShortVersion
+	}
+	return c.Version
+}

@@ -22,6 +22,48 @@ func testClient(ts *httptest.Server) *http.Client {
 	return c
 }
 
+func TestFileProgress(t *testing.T) {
+	payload := strings.Repeat("0123456789abcdef", 4096) // 64 KiB
+	ts := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "65536")
+		// Write in chunks so the throttle sees bytes arrive over time.
+		for i := 0; i < len(payload); i += 8192 {
+			w.Write([]byte(payload[i : i+8192]))
+			if f, ok := w.(http.Flusher); ok {
+				f.Flush()
+			}
+		}
+	}))
+	defer ts.Close()
+
+	type report struct{ done, total int64 }
+	var got []report
+	_, err := File(context.Background(), testClient(ts), ts.URL+"/App.dmg", t.TempDir(), Options{
+		Retries: -1,
+		Progress: func(done, total int64) {
+			got = append(got, report{done, total})
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) < 2 {
+		t.Fatalf("progress called %d times, want at least the start and the end: %v", len(got), got)
+	}
+	if got[0].done != 0 || got[0].total != 65536 {
+		t.Errorf("first report = %+v, want 0 of 65536", got[0])
+	}
+	last := got[len(got)-1]
+	if last.done != 65536 || last.total != 65536 {
+		t.Errorf("last report = %+v, want 65536 of 65536", last)
+	}
+	for i := 1; i < len(got); i++ {
+		if got[i].done < got[i-1].done {
+			t.Errorf("progress went backwards: %v", got)
+		}
+	}
+}
+
 func TestFile(t *testing.T) {
 	payload := strings.Repeat("farrier-", 1000)
 	var gotUA string

@@ -1,0 +1,250 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package engine
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/gexiaosen/farrier/internal/check"
+	"github.com/gexiaosen/farrier/internal/config"
+	"github.com/gexiaosen/farrier/internal/download"
+	"github.com/gexiaosen/farrier/internal/install"
+	"github.com/gexiaosen/farrier/internal/model"
+	"github.com/gexiaosen/farrier/internal/scan"
+	"github.com/gexiaosen/farrier/internal/update"
+	"github.com/gexiaosen/farrier/internal/verify"
+)
+
+// Stage names a step of Upgrade reported through Options.Progress.
+type Stage string
+
+const (
+	// StageUpToDate: the app is already the newest version.
+	StageUpToDate Stage = "up_to_date"
+	// StageSkipped: the pending update was skipped by the user.
+	StageSkipped Stage = "skipped"
+	// StageDownload: the candidate was chosen and is downloading; Done and
+	// Total are bytes, Total is 0 when unknown. The first report carries
+	// Message with the download URL.
+	StageDownload Stage = "download"
+	// StageVerified: downloaded, unpacked and every check passed; Prepared
+	// holds the report.
+	StageVerified Stage = "verified"
+	// StageInstalling: the helper is taking over; PID is the running app's
+	// process id when it had to be waited for.
+	StageInstalling Stage = "installing"
+	// StageDone: the app was replaced; Job holds the helper's result.
+	StageDone Stage = "done"
+	// StageFailed: nothing ran (no update source, no helper, bad options).
+	StageFailed Stage = "failed"
+	// StageCheckFailed: asking the update source failed.
+	StageCheckFailed Stage = "check_failed"
+	// StagePrepareFailed: download, unpack or verification failed; Prepared
+	// is set when a download happened.
+	StagePrepareFailed Stage = "prepare_failed"
+	// StageInstallFailed: the swap failed or was rolled back; Job is set
+	// when the helper reported one.
+	StageInstallFailed Stage = "install_failed"
+)
+
+// Progress is one report of an upgrade in flight.
+type Progress struct {
+	Stage    Stage
+	From     string
+	To       string
+	Message  string // download URL on StageDownload
+	Done     int64  // bytes downloaded (StageDownload)
+	Total    int64  // bytes total, 0 when unknown (StageDownload)
+	PID      int    // running app's pid (StageInstalling), 0 when not running
+	Prepared *update.Prepared
+	Job      *model.JobResult
+	Error    string
+}
+
+// UpgradeOptions controls Upgrade.
+type UpgradeOptions struct {
+	Relaunch bool
+	// Wait is how long the helper waits for a running app to quit before
+	// giving up. It is used as given: zero means do not wait.
+	Wait time.Duration
+	// Progress, when set, is called in order as the upgrade advances. It is
+	// called from the goroutine running Upgrade; a UI marshals to its main
+	// thread.
+	Progress func(Progress)
+}
+
+// UpgradeResult is what Upgrade did (or refused to do) for one app.
+type UpgradeResult struct {
+	BundleID string           `json:"bundle_id"`
+	Name     string           `json:"name,omitempty"`
+	UpToDate bool             `json:"up_to_date,omitempty"`
+	Skipped  bool             `json:"skipped,omitempty"`
+	From     string           `json:"from,omitempty"`
+	To       string           `json:"to,omitempty"`
+	Checks   *verify.Report   `json:"checks,omitempty"`
+	Job      *model.JobResult `json:"job,omitempty"`
+	Error    string           `json:"error,omitempty"`
+}
+
+// Upgrade checks the app for updates, downloads and verifies the newest
+// version, hands it to farrier-helper and records the outcome in the store
+// and the history. It returns an error whenever the app was not upgraded;
+// errors.Is(err, ErrSkipped) tells a skipped update apart.
+func (e *Engine) Upgrade(ctx context.Context, app model.InstalledApp, opts UpgradeOptions) (UpgradeResult, error) {
+	// Take the app as the store knows it now: the caller's copy may hold a
+	// stale version or a skip recorded since it was read.
+	if current, err := e.Store.Apps(); err == nil {
+		for _, a := range current {
+			if a.BundleID == app.BundleID {
+				app = a
+				break
+			}
+		}
+	}
+	out := UpgradeResult{BundleID: app.BundleID, Name: app.Name}
+	emit := func(p Progress) {
+		if opts.Progress != nil {
+			opts.Progress(p)
+		}
+	}
+	if !check.HasSource(app, e.Recipes) {
+		err := fmt.Errorf("%s has no update source: no Sparkle feed and no built-in recipe", app.Name)
+		out.Error = err.Error()
+		emit(Progress{Stage: StageFailed, Error: err.Error()})
+		return out, err
+	}
+	res := check.Run(ctx, []model.InstalledApp{app}, check.Options{
+		OSVersion: e.OSVersion,
+		Recipes:   e.Recipes,
+		GitHub:    e.GitHub,
+		Client:    e.Client,
+	})[0]
+
+	switch res.Status {
+	case check.StatusError:
+		out.Error = res.Error
+		emit(Progress{Stage: StageCheckFailed, Error: res.Error})
+		return out, fmt.Errorf("check %s: %s", app.Name, res.Error)
+	case check.StatusUpToDate:
+		out.UpToDate = true
+		emit(Progress{Stage: StageUpToDate})
+		return out, nil
+	case check.StatusSkipped:
+		out.Skipped = true
+		out.To = res.Latest
+		err := fmt.Errorf("%s %s is skipped (run `farrier skip %s --clear` to allow upgrading): %w", app.Name, res.Latest, app.Name, ErrSkipped)
+		out.Error = err.Error()
+		emit(Progress{Stage: StageSkipped, To: res.Latest, Error: err.Error()})
+		return out, err
+	}
+
+	cand := *res.Candidate
+	from, to := displayVersion(app), candidateVersion(cand)
+	out.From, out.To = from, to
+
+	// Fail before downloading anything when there is no helper to run.
+	helper, err := install.FindHelper()
+	if err != nil {
+		out.Error = err.Error()
+		emit(Progress{Stage: StageFailed, From: from, To: to, Error: err.Error()})
+		return out, err
+	}
+
+	emit(Progress{Stage: StageDownload, From: from, To: to, Message: cand.DownloadURL, Total: cand.Size})
+	var dlOpts download.Options
+	if opts.Progress != nil {
+		dlOpts.Progress = func(done, total int64) {
+			emit(Progress{Stage: StageDownload, From: from, To: to, Message: cand.DownloadURL, Done: done, Total: total})
+		}
+	}
+	cacheRoot := e.CacheDir
+	if cacheRoot == "" {
+		cacheRoot = config.CacheDir()
+	}
+	prepared, perr := update.Prepare(ctx, app, cand, update.Options{
+		Dir:       cacheRoot,
+		OSVersion: e.OSVersion,
+		Client:    e.Client,
+		Download:  dlOpts,
+	})
+	if perr != nil {
+		msg := perr.Error()
+		var report *verify.Report
+		if prepared != nil {
+			report = prepared.Report
+		}
+		if report != nil && !report.OK {
+			msg = "verification failed: " + failedChecks(report)
+		}
+		out.Checks = report
+		out.Error = msg
+		emit(Progress{Stage: StagePrepareFailed, From: from, To: to, Prepared: prepared, Error: msg})
+		return out, fmt.Errorf("%s", msg)
+	}
+	out.Checks = prepared.Report
+	emit(Progress{Stage: StageVerified, From: from, To: to, Prepared: prepared})
+
+	pid := install.RunningPID(app.Path)
+	emit(Progress{Stage: StageInstalling, From: from, To: to, PID: pid})
+	outcome, ierr := install.Run(ctx, install.Request{
+		BundleID:         app.BundleID,
+		TargetPath:       app.Path,
+		StagedPath:       prepared.StagedPath,
+		InstalledVersion: from,
+		WaitPID:          pid,
+		WaitTimeout:      opts.Wait,
+		Relaunch:         opts.Relaunch,
+		HelperPath:       helper,
+	})
+
+	now := e.now()
+	status, errMsg := model.JobFailed, ""
+	var jobRes *model.JobResult
+	if outcome != nil && outcome.Result.Status != "" {
+		jobRes = &outcome.Result
+		status, errMsg = jobRes.Status, jobRes.Error
+		if ierr != nil {
+			errMsg = strings.Trim(errMsg+"; "+ierr.Error(), "; ")
+		}
+	} else if ierr != nil {
+		errMsg = ierr.Error()
+	}
+	_ = e.Store.SaveHistory(app.BundleID, from, to, status, errMsg, now)
+	ok := jobRes != nil && jobRes.Status == model.JobOK
+	if ok {
+		// Refresh the stored row for this app and drop the staging copy.
+		if updated, found := scan.InspectBundle(app.Path); found {
+			_ = e.Store.UpsertApp(updated, now)
+		}
+		_ = e.Store.ClearLatest(app.BundleID)
+		_ = os.RemoveAll(filepath.Dir(prepared.StagedPath))
+		_ = os.Remove(filepath.Dir(filepath.Dir(prepared.StagedPath)))
+	}
+	out.Job = jobRes
+	if !ok {
+		out.Error = errMsg
+		emit(Progress{Stage: StageInstallFailed, From: from, To: to, Job: jobRes, Error: errMsg})
+		return out, fmt.Errorf("upgrade %s: %s", app.Name, errMsg)
+	}
+	emit(Progress{Stage: StageDone, From: from, To: to, Job: jobRes})
+	return out, nil
+}
+
+// failedChecks summarises the failing checks of a verification report.
+func failedChecks(r *verify.Report) string {
+	var parts []string
+	for _, c := range r.Checks {
+		if c.Status == verify.StatusFail {
+			parts = append(parts, c.Name+": "+c.Detail)
+		}
+	}
+	if len(parts) == 0 {
+		return "unknown failure"
+	}
+	return strings.Join(parts, "; ")
+}

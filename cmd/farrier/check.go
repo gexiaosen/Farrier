@@ -7,19 +7,12 @@ import (
 	"io"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"text/tabwriter"
-	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/gexiaosen/farrier/internal/check"
-	"github.com/gexiaosen/farrier/internal/config"
-	"github.com/gexiaosen/farrier/internal/host"
-	"github.com/gexiaosen/farrier/internal/model"
-	"github.com/gexiaosen/farrier/internal/scan"
-	"github.com/gexiaosen/farrier/internal/source"
-	"github.com/gexiaosen/farrier/internal/store"
+	"github.com/gexiaosen/farrier/internal/engine"
 )
 
 // checkOutput is the shape of `farrier check --json`.
@@ -44,51 +37,25 @@ Results are saved so list, info and upgrade know about them.`,
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt)
 			defer stop()
 
-			st, err := store.Open(config.DBPath())
+			eng, err := engine.Open()
 			if err != nil {
 				return err
 			}
-			defer st.Close()
+			defer eng.Close()
 
-			apps, err := st.Apps()
+			results, err := eng.Check(ctx)
 			if err != nil {
 				return err
 			}
-			if len(apps) == 0 { // first run: scan before checking
-				scanned, err := scan.Scan()
-				if err != nil {
-					return err
-				}
-				if err := st.SyncApps(scanned, time.Now()); err != nil {
-					return err
-				}
-				if apps, err = st.Apps(); err != nil {
-					return err
-				}
-			}
-
-			results := check.Run(ctx, apps, check.Options{
-				OSVersion: host.OSVersion(),
-				GitHub:    source.GitHubOptions{CacheDir: filepath.Join(config.CacheDir(), "github")},
-			})
-			now := time.Now()
 			out := checkOutput{Checked: len(results), Results: results}
 			for i := range results {
-				r := &results[i]
-				var ver, url, notes string
-				var src model.SourceKind
-				switch r.Status {
+				switch results[i].Status {
 				case check.StatusUpdateAvailable:
 					out.Updates++
-					ver, url, notes, src = r.Latest, r.Candidate.DownloadURL, r.Candidate.ReleaseNotes, r.Candidate.Source
 				case check.StatusSkipped:
 					out.Skipped++
-					ver, url, notes, src = r.Latest, r.Candidate.DownloadURL, r.Candidate.ReleaseNotes, r.Candidate.Source
 				case check.StatusError:
 					out.Errors++
-				}
-				if err := st.SaveCheck(r.App.BundleID, ver, url, notes, src, now); err != nil {
-					return err
 				}
 			}
 

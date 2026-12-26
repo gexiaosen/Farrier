@@ -2,97 +2,50 @@
 
 // Command app is Farrier's desktop UI, built with MyGo (github.com/egoist/mygo).
 //
-// This is the M0 spike: a tray icon, a main window and a 200-row virtualized
-// list, enough to prove the toolchain, the native widgets and the build
-// before the real UI lands in M6.
+// It is a thin native window over internal/engine: the same core the CLI
+// drives, called in-process. The window lists the apps with updates, shows
+// versions, size, source and release notes, upgrades one or all of them and
+// skips a version; a permission page walks through App Management when macOS
+// has not granted it yet.
 package main
 
 import (
 	"bytes"
-	"fmt"
 	"image"
 	"image/color"
 	"image/png"
 	"log"
 	"math"
 	"runtime"
-	"slices"
 
 	"github.com/egoist/mygo"
-	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"github.com/gexiaosen/farrier/internal/engine"
 )
 
-// row is one fake app in the spike list.
-type row struct {
-	ID      int
-	Name    string
-	Version string
-}
-
-const rowCount = 200
-
-// app is the state the window shows, in signals: the elements that show
-// them change as they do.
-type app struct {
-	rows *ui.Signal[[]row]
-	win  *mygo.Window
-	tray *mygo.Tray
-}
-
-func newApp() *app {
-	rows := make([]row, rowCount)
-	for i := range rows {
-		rows[i] = row{
-			ID:      i,
-			Name:    fmt.Sprintf("Example App %03d", i+1),
-			Version: fmt.Sprintf("%d.%d.%d", i%5+1, i/3%10, i%10),
-		}
-	}
-	return &app{rows: ui.NewSignalFunc(rows, slices.Equal)}
-}
-
-var (
-	page     = s.Of(s.Width(s.Fill), s.Height(s.Fill))
-	header   = s.Of(s.Width(s.Fill), s.Padding(16), s.Gap(12), s.Align(s.Center))
-	title    = s.Of(s.FontSize(20), s.FontWeight(s.Bold), s.Grow(1))
-	muted    = s.TextColor(s.Palette.TextMuted)
-	listPane = s.Of(s.Grow(1), s.Padding(12, 0))
-	rowStyle = s.Of(s.Gap(12), s.Align(s.Center), s.Padding(8, 4))
-)
-
-// view makes the window's interface. It runs once, as the window opens.
-func (a *app) view() {
-	ui.Column().Style(page).Children(func() {
-		ui.Row().Style(header).Children(func() {
-			ui.Text("Farrier").Style(title)
-			ui.Textf("%d apps", rowCount).Style(muted)
-			ui.PrimaryButton("Check for Updates").OnClick(func() {})
-		})
-		ui.List(a.rows, func(r row) int { return r.ID }, func(r row, _ ui.ListRow) {
-			ui.Row().Style(rowStyle).Children(func() {
-				ui.Text(r.Name).Style(s.Grow(1))
-				ui.Text(r.Version).Style(muted)
-			})
-		}).RowHeight(34).Overscan(4).Style(listPane)
-	})
-}
-
-// ready runs once the app is up: it installs the menu bar icon and opens
-// the main window.
-func (a *app) ready() {
+// setupWindow installs the menu bar icon and opens the main window. It
+// runs once the app is up.
+func (a *app) setupWindow() {
 	a.setupTray()
 	a.win = mygo.NewWindow(mygo.WindowOptions{
 		Title:     "Farrier",
-		Width:     560,
-		Height:    480,
-		MinWidth:  360,
-		MinHeight: 280,
+		Width:     880,
+		Height:    580,
+		MinWidth:  700,
+		MinHeight: 460,
 		// Opens where the user left it last time.
 		StateKey: "main",
-		// The window shows the interface MyGo draws, not a web page.
-		Content: ui.View(a.view),
+		Content:  ui.View(a.view),
 	})
+}
+
+func (a *app) showWindow() {
+	if a.win == nil {
+		return
+	}
+	a.win.Show()
+	a.win.Focus()
 }
 
 func (a *app) setupTray() {
@@ -106,9 +59,9 @@ func (a *app) setupTray() {
 		log.Printf("farrier: tray unavailable: %v", err)
 		return
 	}
-	a.tray = tray
 	tray.SetMenu(mygo.NewMenu([]*mygo.MenuItem{
 		{Label: "Open Farrier", Click: func(*mygo.MenuItem, *mygo.Window) { a.showWindow() }},
+		{Label: "Check for Updates", Click: func(*mygo.MenuItem, *mygo.Window) { a.post(a.startCheck) }},
 		mygo.Separator(),
 		{Role: mygo.RoleQuit},
 	}))
@@ -117,14 +70,6 @@ func (a *app) setupTray() {
 		tray.OnClick(a.showWindow)
 		tray.OnRightClick(func() { tray.PopUpMenu() })
 	}
-}
-
-func (a *app) showWindow() {
-	if a.win == nil {
-		return
-	}
-	a.win.Show()
-	a.win.Focus()
 }
 
 // trayIcon draws a 32x32 template icon: a plain ring, opaque where the icon
@@ -149,9 +94,18 @@ func trayIcon() []byte {
 }
 
 func main() {
-	a := newApp()
+	var b backend
+	eng, err := engine.Open()
+	if err == nil {
+		defer eng.Close()
+		b = eng
+	}
+	a := newApp(b)
+	if err != nil {
+		a.notice.Set("无法打开 Farrier 数据：" + err.Error())
+	}
 	mygo.App.SetName("Farrier")
-	mygo.App.WhenReady(a.ready)
+	mygo.App.WhenReady(a.setupWindow)
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
 	}

@@ -1,0 +1,195 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package engine
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/gexiaosen/farrier/internal/check"
+	"github.com/gexiaosen/farrier/internal/model"
+	"github.com/gexiaosen/farrier/internal/source"
+	"github.com/gexiaosen/farrier/internal/store"
+	"github.com/gexiaosen/farrier/recipes"
+)
+
+// newTestEngine builds an Engine on a temp store with one GitHub recipe and
+// the given release server.
+func newTestEngine(t *testing.T, ts *httptest.Server) *Engine {
+	t.Helper()
+	st, err := store.Open(filepath.Join(t.TempDir(), "farrier.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	return &Engine{
+		Store:     st,
+		OSVersion: "26.0",
+		Recipes: []recipes.Recipe{{
+			ID:       "tool",
+			Name:     "Tool",
+			BundleID: "com.acme.tool",
+			Source:   "github",
+			Repo:     "acme/tool",
+			Asset:    `_universal\.dmg$`,
+		}},
+		GitHub:   source.GitHubOptions{Client: ts.Client(), APIBase: ts.URL, CacheDir: t.TempDir()},
+		Client:   ts.Client(),
+		CacheDir: t.TempDir(),
+		Now:      func() time.Time { return time.Unix(1_800_000_000, 0) },
+	}
+}
+
+func releaseServer(t *testing.T, tag string) *httptest.Server {
+	t.Helper()
+	return httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/repos/acme/tool/releases/latest" {
+			http.NotFound(w, r)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"tag_name": tag,
+			"name":     tag,
+			"body":     "notes for " + tag,
+			"assets": []map[string]any{{
+				"name":                 "Tool_" + strings.TrimPrefix(tag, "v") + "_universal.dmg",
+				"size":                 1234,
+				"digest":               "sha256:" + strings.Repeat("ab", 32),
+				"browser_download_url": "https://example.com/Tool.dmg",
+			}},
+		})
+	}))
+}
+
+func seedApp(t *testing.T, e *Engine, version string) model.InstalledApp {
+	t.Helper()
+	app := model.InstalledApp{BundleID: "com.acme.tool", Name: "Tool", Path: "/Applications/Tool.app", ShortVersion: version}
+	if err := e.Store.SyncApps([]model.InstalledApp{app}, time.Unix(1_800_000_000, 0)); err != nil {
+		t.Fatal(err)
+	}
+	return app
+}
+
+func TestCheckSkipClear(t *testing.T) {
+	ts := releaseServer(t, "v2.0.0")
+	defer ts.Close()
+	e := newTestEngine(t, ts)
+	seedApp(t, e, "1.0")
+	ctx := context.Background()
+
+	res, err := e.Check(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res) != 1 || res[0].Status != check.StatusUpdateAvailable || res[0].Latest != "2.0.0" {
+		t.Fatalf("Check = %+v", res)
+	}
+	states, err := e.States()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st := states["com.acme.tool"]; st.LatestVersion != "2.0.0" || st.LatestNotes != "notes for v2.0.0" || st.Source != "github" {
+		t.Errorf("state after Check = %+v", st)
+	}
+
+	skipped, err := e.Skip("com.acme.tool")
+	if err != nil || skipped != "2.0.0" {
+		t.Fatalf("Skip = %q, %v", skipped, err)
+	}
+	if res, _ = e.Check(ctx); len(res) != 1 || res[0].Status != check.StatusSkipped {
+		t.Errorf("Check after Skip = %+v", res)
+	}
+	if err := e.ClearSkip("com.acme.tool"); err != nil {
+		t.Fatal(err)
+	}
+	if res, _ = e.Check(ctx); len(res) != 1 || res[0].Status != check.StatusUpdateAvailable {
+		t.Errorf("Check after ClearSkip = %+v", res)
+	}
+
+	// Skipping an app with no pending update is refused.
+	e.Store.SyncApps([]model.InstalledApp{{BundleID: "com.acme.other", Name: "Other", Path: "/Applications/Other.app", ShortVersion: "1.0"}}, time.Now())
+	if _, err := e.Skip("com.acme.other"); err == nil {
+		t.Error("Skip on an app with no pending update succeeded")
+	}
+}
+
+func TestUpgradeUpToDateAndSkipped(t *testing.T) {
+	ts := releaseServer(t, "v2.0.0")
+	defer ts.Close()
+	e := newTestEngine(t, ts)
+	ctx := context.Background()
+
+	// Skipped: refused with ErrSkipped.
+	app := seedApp(t, e, "1.0")
+	if _, err := e.Check(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Skip("com.acme.tool"); err != nil {
+		t.Fatal(err)
+	}
+	var stages []Stage
+	res, err := e.Upgrade(ctx, app, UpgradeOptions{Progress: func(p Progress) { stages = append(stages, p.Stage) }})
+	if !errors.Is(err, ErrSkipped) || !res.Skipped {
+		t.Fatalf("Upgrade skipped = %+v, %v", res, err)
+	}
+	if len(stages) != 1 || stages[0] != StageSkipped {
+		t.Errorf("stages = %v", stages)
+	}
+
+	// Installed equals latest: up to date, nothing downloaded.
+	app = seedApp(t, e, "2.0.0")
+	stages = nil
+	res, err = e.Upgrade(ctx, app, UpgradeOptions{Progress: func(p Progress) { stages = append(stages, p.Stage) }})
+	if err != nil || !res.UpToDate {
+		t.Fatalf("Upgrade up to date = %+v, %v", res, err)
+	}
+	if len(stages) != 1 || stages[0] != StageUpToDate {
+		t.Errorf("stages = %v", stages)
+	}
+}
+
+func TestUpgradeCheckFailedAndNoSource(t *testing.T) {
+	ts := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "boom", http.StatusInternalServerError)
+	}))
+	defer ts.Close()
+	e := newTestEngine(t, ts)
+	app := seedApp(t, e, "1.0")
+
+	var last Progress
+	_, err := e.Upgrade(context.Background(), app, UpgradeOptions{Progress: func(p Progress) { last = p }})
+	if err == nil || last.Stage != StageCheckFailed || last.Error == "" {
+		t.Errorf("Upgrade check failure: err=%v last=%+v", err, last)
+	}
+
+	// An app with neither a Sparkle feed nor a recipe fails before any check.
+	plain := model.InstalledApp{BundleID: "com.acme.plain", Name: "Plain", Path: "/Applications/Plain.app", ShortVersion: "1.0"}
+	last = Progress{}
+	_, err = e.Upgrade(context.Background(), plain, UpgradeOptions{Progress: func(p Progress) { last = p }})
+	if err == nil || !strings.Contains(err.Error(), "no update source") || last.Stage != StageFailed {
+		t.Errorf("Upgrade no source: err=%v last=%+v", err, last)
+	}
+}
+
+func TestDoctorChecks(t *testing.T) {
+	t.Setenv("FARRIER_HOME", t.TempDir())
+	checks := Doctor()
+	for _, name := range []string{OSCheck, DatabaseCheck, SourcesCheck, HelperCheck, AppManagementCheck, StagingCheck, BackupsCheck} {
+		if _, ok := FindCheck(checks, name); !ok {
+			t.Errorf("doctor has no %q check: %+v", name, checks)
+		}
+	}
+	if c, _ := FindCheck(checks, StagingCheck); c.Status != CheckOK {
+		t.Errorf("staging on a fresh home = %+v, want ok", c)
+	}
+	if c, _ := FindCheck(checks, BackupsCheck); c.Status != CheckOK {
+		t.Errorf("backups on a fresh home = %+v, want ok", c)
+	}
+}

@@ -17,7 +17,7 @@ import (
 	"github.com/gexiaosen/farrier/internal/model"
 )
 
-const schemaVersion = 1
+const schemaVersion = 2
 
 const schemaV1 = `
 CREATE TABLE apps (
@@ -94,17 +94,39 @@ func Open(path string) (*Store, error) {
 // Close closes the database.
 func (s *Store) Close() error { return s.db.Close() }
 
+// schemaV2 adds the size of the pending update archive so the UI can show
+// it before a fresh check.
+const schemaV2 = `ALTER TABLE apps ADD COLUMN latest_size INTEGER NOT NULL DEFAULT 0`
+
 func (s *Store) migrate() error {
 	var v int
 	if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
 		return fmt.Errorf("store: read user_version: %w", err)
 	}
+	setVersion := func(n int) error {
+		if _, err := s.db.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, n)); err != nil {
+			return fmt.Errorf("store: set user_version: %w", err)
+		}
+		return nil
+	}
 	if v == 0 {
 		if _, err := s.db.Exec(schemaV1); err != nil {
 			return fmt.Errorf("store: create schema: %w", err)
 		}
-		if _, err := s.db.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, schemaVersion)); err != nil {
-			return fmt.Errorf("store: set user_version: %w", err)
+		v = 1
+	}
+	if v == 1 {
+		if _, err := s.db.Exec(schemaV2); err != nil {
+			return fmt.Errorf("store: migrate to v2: %w", err)
+		}
+		v = 2
+	}
+	if v > schemaVersion {
+		return fmt.Errorf("store: database version %d is newer than this Farrier knows (%d)", v, schemaVersion)
+	}
+	if v != 0 {
+		if err := setVersion(v); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -203,7 +225,7 @@ VALUES (?, ?, ?, ?, ?, ?)`,
 // has been installed, and drops a skip that pointed at that version.
 func (s *Store) ClearLatest(bundleID string) error {
 	_, err := s.db.Exec(`
-UPDATE apps SET latest_version = '', latest_url = '', latest_notes = '', skipped_version = '' WHERE bundle_id = ?`, bundleID)
+UPDATE apps SET latest_version = '', latest_url = '', latest_notes = '', latest_size = 0, skipped_version = '' WHERE bundle_id = ?`, bundleID)
 	if err != nil {
 		return fmt.Errorf("store: clear latest %s: %w", bundleID, err)
 	}
@@ -215,6 +237,7 @@ type AppState struct {
 	LatestVersion  string `json:"latest_version,omitempty"`
 	LatestURL      string `json:"latest_url,omitempty"`
 	LatestNotes    string `json:"latest_notes,omitempty"`
+	LatestSize     int64  `json:"latest_size,omitempty"`
 	Source         string `json:"source,omitempty"`
 	SkippedVersion string `json:"skipped_version,omitempty"`
 	Ignored        bool   `json:"ignored"`
@@ -226,10 +249,10 @@ type AppState struct {
 func (s *Store) State(bundleID string) (AppState, error) {
 	var st AppState
 	err := s.db.QueryRow(`
-SELECT latest_version, latest_url, latest_notes, source, skipped_version,
+SELECT latest_version, latest_url, latest_notes, latest_size, source, skipped_version,
        ignored, last_checked_at, last_scanned_at
 FROM apps WHERE bundle_id = ?`, bundleID).Scan(
-		&st.LatestVersion, &st.LatestURL, &st.LatestNotes, &st.Source,
+		&st.LatestVersion, &st.LatestURL, &st.LatestNotes, &st.LatestSize, &st.Source,
 		&st.SkippedVersion, &st.Ignored, &st.LastCheckedAt, &st.LastScannedAt)
 	if err != nil {
 		return AppState{}, fmt.Errorf("store: state %s: %w", bundleID, err)
@@ -314,14 +337,15 @@ FROM apps`).Scan(&st.Apps, &st.SparkleApps, &st.PendingUpdates, &st.LastCheckedA
 }
 
 // SaveCheck records the outcome of a check for one app: latestVersion,
-// latestURL and latestNotes describe the update found (all empty when the
-// app is up to date), src is its source, and at is when it was checked.
-func (s *Store) SaveCheck(bundleID, latestVersion, latestURL, latestNotes string, src model.SourceKind, at time.Time) error {
+// latestURL, latestNotes and latestSize describe the update found (all
+// empty or zero when the app is up to date), src is its source, and at is
+// when it was checked.
+func (s *Store) SaveCheck(bundleID, latestVersion, latestURL, latestNotes string, latestSize int64, src model.SourceKind, at time.Time) error {
 	_, err := s.db.Exec(`
 UPDATE apps
-SET latest_version = ?, latest_url = ?, latest_notes = ?, source = ?, last_checked_at = ?
+SET latest_version = ?, latest_url = ?, latest_notes = ?, latest_size = ?, source = ?, last_checked_at = ?
 WHERE bundle_id = ?`,
-		latestVersion, latestURL, latestNotes, string(src), at.Unix(), bundleID)
+		latestVersion, latestURL, latestNotes, latestSize, string(src), at.Unix(), bundleID)
 	if err != nil {
 		return fmt.Errorf("store: save check %s: %w", bundleID, err)
 	}

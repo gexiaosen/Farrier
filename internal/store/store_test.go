@@ -3,6 +3,7 @@
 package store
 
 import (
+	"database/sql"
 	"path/filepath"
 	"testing"
 	"time"
@@ -98,33 +99,33 @@ func TestSaveCheck(t *testing.T) {
 	}
 
 	checkAt := at.Add(time.Minute)
-	if err := s.SaveCheck("com.example.a", "200", "https://example.com/a.dmg", "notes", model.SourceSparkle, checkAt); err != nil {
+	if err := s.SaveCheck("com.example.a", "200", "https://example.com/a.dmg", "notes", 12345, model.SourceSparkle, checkAt); err != nil {
 		t.Fatal(err)
 	}
 	var ver, url, notes, src string
-	var checked int64
-	if err := s.db.QueryRow(`SELECT latest_version, latest_url, latest_notes, source, last_checked_at FROM apps WHERE bundle_id = 'com.example.a'`).
-		Scan(&ver, &url, &notes, &src, &checked); err != nil {
+	var checked, size int64
+	if err := s.db.QueryRow(`SELECT latest_version, latest_url, latest_notes, latest_size, source, last_checked_at FROM apps WHERE bundle_id = 'com.example.a'`).
+		Scan(&ver, &url, &notes, &size, &src, &checked); err != nil {
 		t.Fatal(err)
 	}
-	if ver != "200" || url != "https://example.com/a.dmg" || notes != "notes" || src != "sparkle" || checked != checkAt.Unix() {
-		t.Errorf("saved check = %q %q %q %q %d", ver, url, notes, src, checked)
+	if ver != "200" || url != "https://example.com/a.dmg" || notes != "notes" || size != 12345 || src != "sparkle" || checked != checkAt.Unix() {
+		t.Errorf("saved check = %q %q %q %d %q %d", ver, url, notes, size, src, checked)
 	}
 
 	// Up to date again: latest_* is cleared.
-	if err := s.SaveCheck("com.example.a", "", "", "", "", checkAt.Add(time.Minute)); err != nil {
+	if err := s.SaveCheck("com.example.a", "", "", "", 0, "", checkAt.Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.db.QueryRow(`SELECT latest_version, latest_url, latest_notes FROM apps WHERE bundle_id = 'com.example.a'`).
-		Scan(&ver, &url, &notes); err != nil {
+	if err := s.db.QueryRow(`SELECT latest_version, latest_url, latest_notes, latest_size FROM apps WHERE bundle_id = 'com.example.a'`).
+		Scan(&ver, &url, &notes, &size); err != nil {
 		t.Fatal(err)
 	}
-	if ver != "" || url != "" || notes != "" {
-		t.Errorf("after up-to-date check: %q %q %q", ver, url, notes)
+	if ver != "" || url != "" || notes != "" || size != 0 {
+		t.Errorf("after up-to-date check: %q %q %q %d", ver, url, notes, size)
 	}
 
 	// An unknown app is not an error.
-	if err := s.SaveCheck("com.example.unknown", "1", "", "", "", checkAt); err != nil {
+	if err := s.SaveCheck("com.example.unknown", "1", "", "", 0, "", checkAt); err != nil {
 		t.Errorf("SaveCheck for unknown app: %v", err)
 	}
 }
@@ -160,7 +161,7 @@ func TestStateSkipHistoryStats(t *testing.T) {
 	if err := s.SyncApps([]model.InstalledApp{{BundleID: "com.example.a", Name: "Alpha", Path: "/Applications/Alpha.app", ShortVersion: "1.0"}}, at); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SaveCheck("com.example.a", "2.0", "https://example.com/a.dmg", "notes", model.SourceGitHub, at); err != nil {
+	if err := s.SaveCheck("com.example.a", "2.0", "https://example.com/a.dmg", "notes", 4096, model.SourceGitHub, at); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.SetSkipped("com.example.a", "2.0"); err != nil {
@@ -171,7 +172,7 @@ func TestStateSkipHistoryStats(t *testing.T) {
 		t.Fatal(err)
 	}
 	if state.LatestVersion != "2.0" || state.LatestURL != "https://example.com/a.dmg" || state.LatestNotes != "notes" ||
-		state.Source != "github" || state.SkippedVersion != "2.0" || state.LastCheckedAt != at.Unix() {
+		state.LatestSize != 4096 || state.Source != "github" || state.SkippedVersion != "2.0" || state.LastCheckedAt != at.Unix() {
 		t.Errorf("state = %+v", state)
 	}
 	if err := s.SetSkipped("com.example.missing", "1.0"); err == nil {
@@ -201,7 +202,45 @@ func TestStateSkipHistoryStats(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if state.LatestVersion != "" || state.SkippedVersion != "" {
+	if state.LatestVersion != "" || state.LatestSize != 0 || state.SkippedVersion != "" {
 		t.Errorf("state after ClearLatest = %+v", state)
+	}
+}
+
+// An existing v1 database gains latest_size when opened, keeping its rows.
+func TestMigrateV1ToV2(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "farrier.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(schemaV1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`PRAGMA user_version = 1`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO apps (bundle_id, path, name, short_version, latest_version) VALUES ('com.example.a', '/Applications/A.app', 'Alpha', '1.0', '2.0')`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	st, err := s.State("com.example.a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.LatestVersion != "2.0" || st.LatestSize != 0 {
+		t.Errorf("migrated state = %+v", st)
+	}
+	if err := s.SaveCheck("com.example.a", "2.0", "", "", 777, model.SourceGitHub, time.Unix(1_800_000_000, 0)); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ = s.State("com.example.a"); st.LatestSize != 777 {
+		t.Errorf("latest_size after SaveCheck = %d, want 777", st.LatestSize)
 	}
 }

@@ -1,0 +1,247 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package main
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/gexiaosen/farrier/internal/check"
+	"github.com/gexiaosen/farrier/internal/engine"
+	"github.com/gexiaosen/farrier/internal/model"
+)
+
+// appSettingsURL opens System Settings' Privacy & Security pane, where the
+// App Management switch lives.
+const appSettingsURL = "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension"
+
+// upgradeWait is how long the helper waits for a running app to quit.
+const upgradeWait = 30 * time.Second
+
+// startCheck scans for apps and asks every update source for the newest
+// version, in the background. Call it on the main thread.
+func (a *app) startCheck() {
+	if a.b == nil || a.checking.Peek() || a.busy.Peek() {
+		return
+	}
+	a.checking.Set(true)
+	a.notice.Set("")
+	go func() {
+		var errs map[string]string
+		var notice string
+		if _, err := a.b.Scan(); err != nil {
+			notice = "扫描 App 失败：" + err.Error()
+		} else if results, err := a.b.Check(context.Background()); err != nil {
+			notice = "检查更新失败：" + err.Error()
+		} else {
+			errs = map[string]string{}
+			for _, r := range results {
+				if r.Status == check.StatusError {
+					errs[r.App.BundleID] = r.Error
+				}
+			}
+		}
+		a.post(func() {
+			a.checking.Set(false)
+			if notice != "" {
+				a.notice.Set(notice)
+				return
+			}
+			a.checkErrs.Set(errs)
+			a.reload()
+			if a.ctx == nil {
+				return
+			}
+			if n := a.pendingCount(); n > 0 {
+				a.ctx.Toast(fmt.Sprintf("发现 %d 个更新", n))
+			} else {
+				a.ctx.Toast("检查完成：没有发现更新")
+			}
+		})
+	}()
+}
+
+// startUpgrade upgrades one app in the background. Call it on the main
+// thread.
+func (a *app) startUpgrade(id string) {
+	if a.b == nil || a.busy.Peek() || a.checking.Peek() {
+		return
+	}
+	target, ok := a.findInstalled(id)
+	if !ok {
+		return
+	}
+	a.busy.Set(true)
+	a.setAct(id, activity{Stage: "queued"})
+	go func() {
+		res, err := a.b.Upgrade(context.Background(), target, engine.UpgradeOptions{
+			Relaunch: true,
+			Wait:     upgradeWait,
+			Progress: func(p engine.Progress) { a.post(func() { a.applyProgress(id, p) }) },
+		})
+		a.post(func() {
+			a.busy.Set(false)
+			a.finishUpgrade(id, target.Name, res, err)
+		})
+	}()
+}
+
+// finishUpgrade records the outcome of one upgrade on the main thread.
+func (a *app) finishUpgrade(id, name string, res engine.UpgradeResult, err error) {
+	if err != nil {
+		msg := res.Error
+		if msg == "" {
+			msg = err.Error()
+		}
+		a.setAct(id, activity{Stage: "failed", Err: msg})
+		a.reload()
+		return
+	}
+	a.setAct(id, activity{})
+	a.reload()
+	if a.ctx == nil {
+		return
+	}
+	if res.UpToDate {
+		a.ctx.Toast(name + " 已是最新")
+		return
+	}
+	a.ctx.Toast("已更新 " + name + " → " + res.To)
+}
+
+// startUpgradeAll upgrades every app with a pending update, one after
+// another, in the background. A failure on one app does not stop the rest.
+func (a *app) startUpgradeAll() {
+	if a.b == nil || a.busy.Peek() || a.checking.Peek() {
+		return
+	}
+	targets := map[string]bool{}
+	for _, r := range a.rows.Peek() {
+		if r.Status == statusUpdate {
+			targets[r.BundleID] = true
+		}
+	}
+	if len(targets) == 0 {
+		return
+	}
+	var apps []model.InstalledApp
+	for _, app := range a.installed.Peek() {
+		if targets[app.BundleID] {
+			apps = append(apps, app)
+		}
+	}
+	a.busy.Set(true)
+	a.updateAct(func(m map[string]activity) {
+		for id := range targets {
+			m[id] = activity{Stage: "queued"}
+		}
+	})
+	go func() {
+		for _, target := range apps {
+			_, _ = a.b.Upgrade(context.Background(), target, engine.UpgradeOptions{
+				Relaunch: true,
+				Wait:     upgradeWait,
+				Progress: func(p engine.Progress) {
+					a.post(func() { a.applyProgress(target.BundleID, p) })
+				},
+			})
+		}
+		a.post(func() {
+			a.busy.Set(false)
+			var done, failed int
+			a.updateAct(func(m map[string]activity) {
+				for id := range targets {
+					switch m[id].Stage {
+					case "done":
+						done++
+						delete(m, id)
+					case "failed":
+						failed++
+					default:
+						delete(m, id)
+					}
+				}
+			})
+			a.reload()
+			if a.ctx == nil {
+				return
+			}
+			if failed > 0 {
+				a.ctx.Toast(fmt.Sprintf("全部更新完成：%d 个成功，%d 个失败", done, failed))
+			} else {
+				a.ctx.Toast(fmt.Sprintf("已更新 %d 个 App", done))
+			}
+		})
+	}()
+}
+
+// applyProgress folds one engine progress report into the activity map.
+func (a *app) applyProgress(id string, p engine.Progress) {
+	switch p.Stage {
+	case engine.StageDownload:
+		total := p.Total
+		if total <= 0 {
+			total = a.actFor(id).Total
+		}
+		a.setAct(id, activity{Stage: "downloading", Done: p.Done, Total: total})
+	case engine.StageVerified:
+		a.setAct(id, activity{Stage: "verifying"})
+	case engine.StageInstalling:
+		a.setAct(id, activity{Stage: "installing"})
+	case engine.StageDone:
+		a.setAct(id, activity{Stage: "done"})
+	case engine.StageUpToDate, engine.StageSkipped:
+		a.setAct(id, activity{})
+	case engine.StageFailed, engine.StageCheckFailed, engine.StagePrepareFailed, engine.StageInstallFailed:
+		a.setAct(id, activity{Stage: "failed", Err: p.Error})
+	}
+}
+
+// skipRow remembers that the pending update of a row is skipped.
+func (a *app) skipRow(r row) {
+	if a.b == nil || a.busy.Peek() {
+		return
+	}
+	if _, err := a.b.Skip(r.BundleID); err != nil {
+		a.notice.Set("跳过失败：" + err.Error())
+		return
+	}
+	a.reload()
+	if a.ctx != nil {
+		a.ctx.Toast("已跳过 " + r.Name + " " + r.Latest)
+	}
+}
+
+// clearSkipRow offers the pending update of a skipped row again.
+func (a *app) clearSkipRow(r row) {
+	if a.b == nil || a.busy.Peek() {
+		return
+	}
+	if err := a.b.ClearSkip(r.BundleID); err != nil {
+		a.notice.Set("取消跳过失败：" + err.Error())
+		return
+	}
+	a.reload()
+	if a.ctx != nil {
+		a.ctx.Toast("已恢复 " + r.Name + " 的更新提示")
+	}
+}
+
+// recheckPermissions runs the doctor checks again; when the App Management
+// permission is there, the window returns to the main page.
+func (a *app) recheckPermissions() {
+	a.refreshDoctor()
+	if a.permStatus.Peek() != engine.CheckFail {
+		if a.page.Peek() == pagePermission {
+			a.page.Set(pageMain)
+		}
+		if a.ctx != nil {
+			a.ctx.Toast("权限已就绪")
+		}
+		return
+	}
+	if a.ctx != nil {
+		a.ctx.Toast("还没有获得 App 管理权限")
+	}
+}

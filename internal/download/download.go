@@ -46,6 +46,12 @@ type Options struct {
 	Retries int
 	Delay   time.Duration // wait before retry n is Delay*2^(n-1); <= 0 means 1s
 	Client  *http.Client  // nil means NewHTTPClient()
+	// Progress, when set, is called as the download advances: once with 0
+	// bytes when the response starts, at most every 100ms while it streams,
+	// and once with the final count. total is the response's
+	// Content-Length, or 0 when the server did not send one. Calls come
+	// from the goroutine doing the download, one at a time.
+	Progress func(done, total int64)
 }
 
 // Result describes a completed download.
@@ -109,7 +115,7 @@ func File(ctx context.Context, client *http.Client, rawURL, destDir string, opts
 			case <-time.After(delay << (attempt - 1)):
 			}
 		}
-		res, err := fetchOnce(ctx, client, rawURL, part, final, maxSize)
+		res, err := fetchOnce(ctx, client, rawURL, part, final, maxSize, opts.Progress)
 		if err == nil {
 			return res, nil
 		}
@@ -122,7 +128,7 @@ func File(ctx context.Context, client *http.Client, rawURL, destDir string, opts
 	return Result{}, lastErr
 }
 
-func fetchOnce(ctx context.Context, client *http.Client, rawURL, part, final string, maxSize int64) (Result, error) {
+func fetchOnce(ctx context.Context, client *http.Client, rawURL, part, final string, maxSize int64, progress func(done, total int64)) (Result, error) {
 	u, err := url.Parse(rawURL)
 	if err != nil {
 		return Result{}, fmt.Errorf("invalid URL: %w", err)
@@ -151,7 +157,12 @@ func fetchOnce(ctx context.Context, client *http.Client, rawURL, part, final str
 		return Result{}, err
 	}
 	h := sha256.New()
-	n, err := io.Copy(io.MultiWriter(f, h), io.LimitReader(resp.Body, maxSize+1))
+	var dst io.Writer = io.MultiWriter(f, h)
+	if progress != nil {
+		progress(0, resp.ContentLength)
+		dst = io.MultiWriter(f, h, &progressWriter{fn: progress, total: resp.ContentLength, last: time.Now()})
+	}
+	n, err := io.Copy(dst, io.LimitReader(resp.Body, maxSize+1))
 	cerr := f.Close()
 	if err == nil && cerr != nil {
 		err = cerr
@@ -159,6 +170,9 @@ func fetchOnce(ctx context.Context, client *http.Client, rawURL, part, final str
 	if err != nil {
 		os.Remove(part)
 		return Result{}, err
+	}
+	if progress != nil {
+		progress(n, resp.ContentLength)
 	}
 	if n > maxSize {
 		os.Remove(part)
@@ -172,6 +186,24 @@ func fetchOnce(ctx context.Context, client *http.Client, rawURL, part, final str
 		return Result{}, err
 	}
 	return Result{Path: final, Size: n, SHA256: hex.EncodeToString(h.Sum(nil))}, nil
+}
+
+// progressWriter reports how many bytes have gone through it, at most once
+// every 100ms so a fast download does not flood Progress.
+type progressWriter struct {
+	fn    func(done, total int64)
+	total int64
+	done  int64
+	last  time.Time
+}
+
+func (w *progressWriter) Write(p []byte) (int, error) {
+	w.done += int64(len(p))
+	if now := time.Now(); now.Sub(w.last) >= 100*time.Millisecond {
+		w.last = now
+		w.fn(w.done, w.total)
+	}
+	return len(p), nil
 }
 
 type httpError struct{ status int }

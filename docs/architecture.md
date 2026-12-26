@@ -43,11 +43,13 @@
 ┌──────────────────────────────────────────────────────┐
 │ MyGo 应用（三端同一个 Go 程序）                           │
 │  macOS / Windows / Linux：托盘 + 主窗口 + 通知            │
-│  前端：Web（TS+HTML/CSS，mygo generate 出类型绑定）        │
-│       或 mygo/ui 原生组件，可混用                         │
+│  app/：mygo/ui 原生组件（ui.View + signal 绑定）         │
 └──────────────┬────────────────────────────────────────┘
-               │ 直接 import
+               │ 直接 import internal/engine（同进程）
 ┌──────────────▼────────────────────────────────────────┐
+│ internal/engine  共享核心：Check / Upgrade(Progress) / │
+│                  Skip / Doctor / RecipeList            │
+├───────────────────────────────────────────────────────┤
 │ internal/   scanner → source → verifier → installer   │
 │             store(SQLite) · version · recipes · config │
 └──────┬───────────────────────────────┬────────────────┘
@@ -78,10 +80,11 @@ Farrier/
 │  ├─ source/                   # sparkle.go · github.go · recipe.go
 │  ├─ verify/                   # verify.go · darwin.go
 │  ├─ install/                  # staging · job 文件 · 调 helper
+│  ├─ engine/                   # CLI 与 UI 共用核心：check / upgrade 进度 / skip / doctor
 │  ├─ store/                    # SQLite + migrations
 │  ├─ config/                   # 目录约定、设置
 │  └─ recipes/                  # go:embed 内置配方
-├─ app/                         # MyGo UI 工程
+├─ app/                         # MyGo 桌面 UI（main.go 入口/托盘 · model.go 状态 · actions.go 动作 · view.go 界面）
 ├─ recipes/                     # 内置配方（Go 包：YAML + schema.json 一起 go:embed；社区可 PR）
 ├─ scripts/                     # upload-signing-cert.sh · export-identity-p12.py
 ├─ docs/
@@ -118,7 +121,7 @@ type UpdateCandidate struct {
 }
 ```
 
-SQLite `schema v1`：
+SQLite `schema v2`（v2 新增 `apps.latest_size`；`store.migrate` 支持 v0/v1→v2 并拒绝更新版本）：
 
 ```sql
 CREATE TABLE apps (
@@ -126,6 +129,7 @@ CREATE TABLE apps (
   short_version TEXT, build_version TEXT, team_id TEXT,
   feed_url TEXT, public_key TEXT, source TEXT,
   latest_version TEXT, latest_url TEXT, latest_notes TEXT,
+  latest_size INTEGER NOT NULL DEFAULT 0,
   skipped_version TEXT, ignored INTEGER DEFAULT 0,
   last_scanned_at INTEGER, last_checked_at INTEGER
 );
