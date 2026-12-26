@@ -1,0 +1,113 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// Package update prepares an update for installation: it downloads the
+// archive, unpacks it into a staging directory and runs the verification
+// chain. Installing the staged app is internal/install's job (M4).
+package update
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/gexiaosen/farrier/internal/config"
+	"github.com/gexiaosen/farrier/internal/download"
+	"github.com/gexiaosen/farrier/internal/model"
+	"github.com/gexiaosen/farrier/internal/unpack"
+	"github.com/gexiaosen/farrier/internal/verify"
+)
+
+// ErrVerificationFailed is returned (wrapped in nothing else) when the
+// staged app did not pass the verification chain; the Prepared value
+// carries the report.
+var ErrVerificationFailed = errors.New("verification failed")
+
+// Options controls Prepare.
+type Options struct {
+	Dir       string           // cache root; "" means config.CacheDir()
+	OSVersion string           // for the min_os check; "" skips it
+	Client    *http.Client     // nil means download.NewHTTPClient()
+	Download  download.Options // retries, size limit, retry delay
+}
+
+// Prepared is an update that has been downloaded and unpacked. When
+// Report.OK is true the staged app is ready to be installed.
+type Prepared struct {
+	Candidate     model.UpdateCandidate `json:"candidate"`
+	ArchivePath   string                `json:"archive_path"`
+	ArchiveSize   int64                 `json:"archive_size"`
+	ArchiveSHA256 string                `json:"archive_sha256"`
+	StagedPath    string                `json:"staged_path"` // the new .app
+	Report        *verify.Report        `json:"report"`
+}
+
+// Prepare downloads the candidate, unpacks it and runs the verification
+// chain. The Prepared value is returned even when verification fails, so the
+// caller can show the report; err is non-nil whenever anything went wrong.
+func Prepare(ctx context.Context, app model.InstalledApp, cand model.UpdateCandidate, opts Options) (*Prepared, error) {
+	root := opts.Dir
+	if root == "" {
+		root = config.CacheDir()
+	}
+
+	dlDir := filepath.Join(root, "downloads", safeName(app.BundleID), safeName(cand.Version))
+	if err := os.RemoveAll(dlDir); err != nil {
+		return nil, fmt.Errorf("clear download dir: %w", err)
+	}
+	res, err := download.File(ctx, opts.Client, cand.DownloadURL, dlDir, opts.Download)
+	if err != nil {
+		return nil, fmt.Errorf("download: %w", err)
+	}
+
+	stageDir := filepath.Join(root, "staging", safeName(app.BundleID), safeName(cand.Version))
+	if err := os.RemoveAll(stageDir); err != nil {
+		return nil, fmt.Errorf("clear staging dir: %w", err)
+	}
+	appPath, err := unpack.ExtractApp(res.Path, stageDir)
+	if err != nil {
+		return nil, fmt.Errorf("unpack %s: %w", filepath.Base(res.Path), err)
+	}
+
+	p := &Prepared{
+		Candidate:     cand,
+		ArchivePath:   res.Path,
+		ArchiveSize:   res.Size,
+		ArchiveSHA256: res.SHA256,
+		StagedPath:    appPath,
+	}
+	p.Report = verify.Bundle(verify.BundleOptions{
+		Installed:     app,
+		Candidate:     cand,
+		StagedPath:    appPath,
+		ArchivePath:   res.Path,
+		ArchiveSHA256: res.SHA256,
+		OSVersion:     opts.OSVersion,
+	})
+	if !p.Report.OK {
+		return p, ErrVerificationFailed
+	}
+	return p, nil
+}
+
+// safeName turns a bundle id or version into one safe path component.
+func safeName(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" || s == "." || s == ".." {
+		return "_"
+	}
+	s = strings.Map(func(r rune) rune {
+		switch r {
+		case '/', '\\', ':', 0:
+			return '_'
+		}
+		return r
+	}, s)
+	if r := []rune(s); len(r) > 80 {
+		s = string(r[:80])
+	}
+	return s
+}

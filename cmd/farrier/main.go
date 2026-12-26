@@ -16,6 +16,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/gexiaosen/farrier/internal/config"
+	"github.com/gexiaosen/farrier/internal/download"
 	"github.com/gexiaosen/farrier/internal/model"
 	"github.com/gexiaosen/farrier/internal/scan"
 	"github.com/gexiaosen/farrier/internal/source"
@@ -34,6 +35,7 @@ func main() {
 
 func newRoot() *cobra.Command {
 	source.UserAgent = "Farrier/" + version + " (+https://github.com/gexiaosen/Farrier)"
+	download.UserAgent = source.UserAgent
 	var jsonOut bool
 	root := &cobra.Command{
 		Use:   "farrier",
@@ -46,7 +48,7 @@ download's signature and swaps it in.`,
 		SilenceErrors: true,
 	}
 	root.PersistentFlags().BoolVar(&jsonOut, "json", false, "print JSON instead of a table")
-	root.AddCommand(newList(&jsonOut), newCheck(&jsonOut))
+	root.AddCommand(newList(&jsonOut), newCheck(&jsonOut), newVerify(&jsonOut))
 	return root
 }
 

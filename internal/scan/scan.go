@@ -24,6 +24,12 @@ const (
 // /Applications and ~/Applications on macOS.
 func DefaultRoots() []string { return defaultRoots() }
 
+// InspectBundle reads one app bundle on disk: its Info.plist and its code
+// signature. It returns false when the bundle has no readable Info.plist or
+// no bundle id. Apple's own apps are not filtered out here; Scan filters
+// them.
+func InspectBundle(path string) (model.InstalledApp, bool) { return readBundle(path) }
+
 // Scan walks each root (DefaultRoots when none is given), up to MaxDepth
 // levels deep, and returns the app bundles it finds sorted by name. A bundle
 // that cannot be parsed is skipped: one broken app must not fail the scan.

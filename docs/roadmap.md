@@ -44,10 +44,12 @@
 - [x] CLI：`farrier check [--json]`（`internal/check` 并发 6 路；结果写入 apps.latest_*）。本机实测 17 个源：9 个有更新、3 个已最新、5 个网络错误（当前网络直连 github.com 超时 ×4 + telegram 超时）
 
 ### M3 下载 + 校验（W2）
-- [ ] downloader（net/http）：仅 HTTPS、重定向校验、大小上限、重试 3 次
-- [ ] 解包：dmg → `hdiutil attach` 只读挂载 + `ditto` 拷出；zip → `ditto -x -k`
-- [ ] 校验链（分级）：硬门槛 bundle id → 版本 > → minOS → `codesign` 全架构有效 → 源侧签名（EdDSA / digest）；身份连续性按已装 App 的签名形态：同 team id / 公证对公证 / ad-hoc 必须源侧签名
-- [ ] 负例单测：篡改包 / 错 bundle id / 降级 / 无签名 / team id 不符 / ad-hoc 无源侧签名 / 系统不兼容
+- [x] downloader（`internal/download`）：仅 HTTPS（初始 + 重定向 ≤5 次全校验）、`Content-Length` 校验、2 GiB 上限；5xx/429/408/网络错/截断指数退避重试 3 次，4xx 不重试；先写 `.part` 完成后 rename；边下边算 sha256
+- [x] 解包（`internal/unpack`，darwin）：dmg → `hdiutil attach` 只读挂载 + `ditto` 拷出 + `hdiutil detach`；zip → `ditto -x -k`；挂载卷 / 解包目录必须恰好 1 个 `.app`（跳过隐藏项与 `__MACOSX`）
+- [x] 校验链（`internal/verify.Bundle`）：硬门槛 bundle_id → 版本严格大于（build 优先回退营销版本，feed 版本不一致记 warn）→ min_os → `codesign --verify --deep --strict --all-architectures` → 源侧签名（EdDSA 有公钥必验 / digest 有则必验）；身份连续性：同 team id、已装公证则候选也须公证（`spctl`）、ad-hoc 无 team id 必须过 EdDSA 或 digest 否则拒绝自动安装
+- [x] `internal/update.Prepare`：下载 → 解包 → 校验，staging 在 `<cache>/staging/<bundleID>/<version>/`；CLI `farrier verify <app> [--json]`（只校验不安装，失败退出非零）
+- [x] 负例单测：篡改包 / 错 bundle id / 降级 / 未签名 / team id 不符 / ad-hoc 无源侧签名 / 系统不兼容 / EdDSA 不符或缺失 / digest 不符（`internal/verify`、`internal/update`）
+- [x] 真机实测（2026-12-26）：`farrier verify buholaunchpad` → 14.7 MB dmg，7 项全过（EdDSA ✓、team id S7F733N4B5 ✓、双方公证 ✓），约 10s；`farrier verify daisydisk` → 8.1 MB zip 解包 + codesign 过，但本机 DaisyDisk 是 TNT 签名（无 team id）且 feed 只有旧 DSA 签名 → identity 检查正确拒绝自动安装
 
 ### M4 替换链路（W2）
 - [ ] `internal/install`：staging 准备、job 文件、spawn helper

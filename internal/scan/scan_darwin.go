@@ -41,9 +41,19 @@ type infoPlist struct {
 	SparklePubKey string `plist:"SUPublicEDKey"`
 }
 
-// inspectApp reads one bundle. Apple's own apps (com.apple.*) are not
-// updatable by anyone but Software Update, so they are left out.
+// inspectApp reads one bundle and drops Apple's own apps (com.apple.*):
+// they are not updatable by anyone but Software Update.
 func inspectApp(path string) (model.InstalledApp, bool) {
+	app, ok := readBundle(path)
+	if !ok || strings.HasPrefix(app.BundleID, "com.apple.") {
+		return model.InstalledApp{}, false
+	}
+	return app, true
+}
+
+// readBundle reads the Info.plist and the code signature of one bundle
+// without judging what it is.
+func readBundle(path string) (model.InstalledApp, bool) {
 	data, err := os.ReadFile(filepath.Join(path, "Contents", "Info.plist"))
 	if err != nil {
 		return model.InstalledApp{}, false
@@ -52,7 +62,7 @@ func inspectApp(path string) (model.InstalledApp, bool) {
 	if _, err := plist.Unmarshal(data, &info); err != nil {
 		return model.InstalledApp{}, false
 	}
-	if info.BundleID == "" || strings.HasPrefix(info.BundleID, "com.apple.") {
+	if info.BundleID == "" {
 		return model.InstalledApp{}, false
 	}
 	name := info.Name

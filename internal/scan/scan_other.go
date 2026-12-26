@@ -12,3 +12,6 @@ func defaultRoots() []string { return nil }
 
 // inspectApp is not implemented off macOS yet.
 func inspectApp(string) (model.InstalledApp, bool) { return model.InstalledApp{}, false }
+
+// readBundle is not implemented off macOS yet.
+func readBundle(string) (model.InstalledApp, bool) { return model.InstalledApp{}, false }

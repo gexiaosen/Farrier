@@ -4,14 +4,14 @@
 
 Farrier（蹄铁匠）是一个开源的、跨平台的本机软件更新器：扫描本机已安装的 App，向软件自带的更新源（Sparkle appcast / GitHub Releases）询问有没有新版，严格校验签名后替你完成下载与替换。
 
-> 状态：P0 开发中，macOS 首发（M0–M2 已落地）
+> 状态：P0 开发中，macOS 首发（M0–M3 已落地）
 
 ## 设计要点
 
 - **用软件自己的更新源**：有 `SUFeedURL` 的 App 直接读它的 Sparkle appcast；没有的用配方（`recipes/*.yaml`）映射到 GitHub Releases
 - **分级校验**：bundle id 相同、版本更新、minOS 兼容、`codesign --verify --deep --strict` 全架构有效；源侧签名（Sparkle EdDSA / GitHub digest）有则必验；身份连续性按已装 App 的签名形态决定（team id / 公证 / ad-hoc 需 EdDSA 或 digest）
 - **安全替换**：独立 `farrier-helper` 等目标 App 退出后原子替换，失败回滚，成功后重启
-- **CLI 一等公民**：`farrier list` / `check` / `upgrade` / `skip` / `doctor`，全部支持 `--json`
+- **CLI 一等公民**：`farrier list` / `check` / `verify` / `upgrade` / `skip` / `doctor`，全部支持 `--json`
 - **三端 UI**：MyGo（`github.com/egoist/mygo`），纯 Go、无 cgo
 
 ## 仓库结构
@@ -24,6 +24,13 @@ internal/version/     版本比较（对齐 Sparkle SUStandardVersionComparator�
 internal/scan/        本机 App 扫描（macOS：/Applications、~/Applications、Info.plist、codesign）
 internal/store/       SQLite（modernc.org/sqlite）持久化
 internal/config/      数据 / 缓存 / 日志目录
+internal/host/        宿主信息（macOS 版本）
+internal/source/      Sparkle appcast 解析、选版与 EdDSA 签名
+internal/check/       并发检查调度（farrier check）
+internal/download/    下载器（仅 HTTPS、重试、流式 sha256）
+internal/unpack/      解包（dmg 挂载拷出 / zip）
+internal/verify/      EdDSA 验签 + 分级校验链（Bundle）
+internal/update/      Prepare 管道：下载 → 解包 → 校验 → staging
 app/                  MyGo 桌面 UI
 docs/                 架构选型（architecture.md）与开发计划（roadmap.md）
 recipes/              更新配方（M5 起）
