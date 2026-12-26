@@ -111,8 +111,18 @@ func (a *app) detailHero(r row) {
 	})
 }
 
-// heroTile is the large monogram tile in the inspector hero.
+// heroTile is the large app icon in the inspector hero, falling back to the
+// brand-gradient monogram tile when the bundle has no readable icon.
 func (a *app) heroTile(r row, size float32) {
+	if ic := a.appIcon(r); ic != nil {
+		ui.Box().Style(s.Of(
+			s.Width(size), s.Height(size), s.Align(s.Center), s.Justify(s.Center),
+			s.Shadow(s.BoxShadow{Y: 3, Blur: 8, Color: cShadow.Alpha(0.18)}),
+		)).Children(func() {
+			ui.Image(ic).Fit(ui.FillBox).Style(s.Width(size), s.Height(size))
+		})
+		return
+	}
 	ui.Box().Style(s.Of(
 		s.Width(size), s.Height(size), s.Radius(lucentRadius.Panel),
 		s.Align(s.Center), s.Justify(s.Center),

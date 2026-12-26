@@ -37,6 +37,7 @@ const (
 type row struct {
 	BundleID  string
 	Name      string
+	Path      string // installed .app bundle, for its icon
 	Installed string
 	Latest    string
 	Size      int64
@@ -141,6 +142,10 @@ type app struct {
 	forceTarget   *ui.Signal[string] // app whose update waits for confirmation
 
 	md markdownOptions
+
+	// iconCache maps an installed bundle path to its decoded icon (nil when
+	// the bundle has no readable icon, so the monogram fallback stays).
+	iconCache map[string]*ui.Bitmap
 }
 
 // window is the part of *mygo.Window the app uses (nil when headless).
@@ -185,6 +190,7 @@ func newApp(b backend) *app {
 		checksOpen:    ui.NewSignal(false),
 		forceAsk:      ui.NewSignal(false),
 		forceTarget:   ui.NewSignal(""),
+		iconCache:     map[string]*ui.Bitmap{},
 	}
 	if b == nil {
 		return a
@@ -206,6 +212,7 @@ func buildRows(apps []model.InstalledApp, states map[string]store.AppState, list
 		r := row{
 			BundleID:  a.BundleID,
 			Name:      a.Name,
+			Path:      a.Path,
 			Installed: installedLabel(a),
 		}
 		switch {

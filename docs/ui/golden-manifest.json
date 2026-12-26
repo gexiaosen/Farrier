@@ -4,7 +4,7 @@
   "resolvedTokenSHA256": "f604def1d5736dad3e2bcc8d5c2f32e5659b7e0ed402733d4ea91cc9843ef290",
   "renderer": "ui.Tester.Image() CPU raster, fixed 16ms clock steps, no window",
   "command": "cd app && FARRIER_GALLERY_DIR=../docs/ui/gallery go test -count=1 -run TestGallery .",
-  "note": "Gallery images are review evidence rendered from the real view; they are not pixel-exact cross-machine goldens (font rasterization differs by OS). Pixel comparisons and real-device motion traces remain unverified.",
+  "note": "Gallery images are review evidence rendered from the real view (including real app icons read from installed bundles on this machine); they are not pixel-exact cross-machine goldens (font rasterization and installed apps differ by OS). Pixel comparisons and real-device motion traces remain unverified.",
   "viewport": {
     "width": 1060,
     "height": 700
@@ -141,7 +141,9 @@
       "TestReduceMotionAndDarkStillWork",
       "TestNoDatabase",
       "TestKeyboardShortcuts",
-      "TestKeyboardListNavigation"
+      "TestKeyboardListNavigation",
+      "TestAppIconFromBundleWithFallback",
+      "TestBuildRowsCarriesBundlePath"
     ]
   }
 }

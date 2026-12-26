@@ -24,6 +24,12 @@ import (
 	"github.com/gexiaosen/farrier/internal/engine"
 )
 
+// trafficLightInset places the window controls at Lucent UI's regular
+// screenMargin (16 DIP) from the top and left edges, so they sit on the
+// same window padding grid as the sidebar content instead of hugging the
+// corner. MyGo positions the close button's top-left corner here.
+const trafficLightInset = 16
+
 // setupWindow installs the menu bar icon and opens the main window. It
 // runs once the app is up.
 func (a *app) setupWindow() {
@@ -37,7 +43,8 @@ func (a *app) setupWindow() {
 		MinHeight: 600,
 		// The page paints the whole window under the traffic lights; the
 		// sidebar and page headers leave room for them via c.TitleBar().
-		TitleBarStyle: mygo.TitleBarHidden,
+		TitleBarStyle:        mygo.TitleBarHidden,
+		TrafficLightPosition: &mygo.Point{X: trafficLightInset, Y: trafficLightInset},
 		// Opens where the user left it last time.
 		StateKey: "main",
 		Content:  ui.View(a.view),

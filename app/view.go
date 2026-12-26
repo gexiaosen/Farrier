@@ -248,12 +248,17 @@ func (a *app) appList() {
 				RowHeight(58).
 				EstimatedRowHeight(58).
 				Overscan(4).
-				RowStyle(s.Of(s.Radius(lucentRadius.Tile), s.Padding(0, 3))).
+				// No horizontal row padding: the selection lens spans the
+				// list's full width, flush with the cards above it. The list
+				// scrolls by wheel, keyboard and accessibility actions with
+				// its scrollbar thumb hidden.
+				RowStyle(s.Of(s.Radius(lucentRadius.Tile))).
 				SelectionColor(cSelFill).
 				SelectionTextColor(cSelOnFill).
 				RowLabel(func(r row) string { return r.Name + " " + versionLine(r) }).
 				Style(s.Of(s.Grow(1), s.Width(s.Fill), s.MinHeight(0))).
-				Label("App 列表")
+				Label("App 列表").
+				Scrollbars(false)
 		},
 		func() {
 			ui.Column().Style(s.Of(s.Grow(1), s.Width(s.Fill), s.Padding(14), s.Gap(8), s.Align(s.Center), s.Justify(s.Center))).Children(func() {
@@ -294,27 +299,32 @@ func (a *app) appRow(r row, lr ui.ListRow) {
 		// underneath stays visible (pseudo attributes must be constants).
 		s.Hover(s.Background(cHover.Alpha(0.45))),
 	)).Children(func() {
-		// Monogram tile: neutral so status is carried by the text trail.
-		ui.Box().Style(s.Of(
-			s.Width(34), s.Height(34), s.Radius(10),
-			s.Align(s.Center), s.Justify(s.Center),
-			s.Background(func() s.Color {
-				if lr.Selected() {
-					return cSelOnFill.Alpha(0.16)
-				}
-				return cSurfaceSoft
-			}),
-		)).Children(func() {
-			ui.Text(firstLetter(r.Name)).Style(s.Of(
-				s.FontSize(lucentType.CardTitle), s.FontWeight(s.Semibold),
-				s.TextColor(func() s.Color {
+		// The app's own icon when the bundle has one; otherwise a neutral
+		// monogram tile (status is carried by the text trail in both cases).
+		if ic := a.appIcon(r); ic != nil {
+			ui.Image(ic).Fit(ui.FillBox).Style(s.Width(34), s.Height(34))
+		} else {
+			ui.Box().Style(s.Of(
+				s.Width(34), s.Height(34), s.Radius(10),
+				s.Align(s.Center), s.Justify(s.Center),
+				s.Background(func() s.Color {
 					if lr.Selected() {
-						return cSelOnFill
+						return cSelOnFill.Alpha(0.16)
 					}
-					return cInkPrimary
+					return cSurfaceSoft
 				}),
-			))
-		})
+			)).Children(func() {
+				ui.Text(firstLetter(r.Name)).Style(s.Of(
+					s.FontSize(lucentType.CardTitle), s.FontWeight(s.Semibold),
+					s.TextColor(func() s.Color {
+						if lr.Selected() {
+							return cSelOnFill
+						}
+						return cInkPrimary
+					}),
+				))
+			})
+		}
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
 			ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
 				ui.Text(r.Name).Style(s.Of(

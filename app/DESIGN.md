@@ -20,7 +20,7 @@ Farrier 的界面遵循 lucent-ui 0.3.0-draft 的设计语言，但保持原生�
 
 ## 2. Information architecture
 
-- **Navigation model**：窗口使用 `mygo.TitleBarHidden` 隐藏系统标题栏，Air 根层通铺到窗口顶部（含红绿灯背后）；左侧栏与右侧页面通过 `c.TitleBar()` 动态顶部内边距避让红绿灯，侧栏空白区与页面标题可拖窗（`DragWindow()`）。左侧栏常驻 = 品牌头 + 「待更新」概览卡 + 搜索框 + 三段筛选（可更新 / 已跳过 / 全部，带计数与滑动选择透镜）+ 列表工具条（计数 + 排序菜单）+ App 列表 + 底部两个页面入口（更新记录 / 设置；设置仅在 App 管理权限或安装助手异常时显示状态圆点）。右侧为主工作区。
+- **Navigation model**：窗口使用 `mygo.TitleBarHidden` 隐藏系统标题栏，Air 根层通铺到窗口顶部（含红绿灯背后）；红绿灯通过 `mygo.WindowOptions.TrafficLightPosition` 定位在距窗口左、上边缘各 **16 DIP**（对齐 lucent-ui `regular` 的 `screenMargin`，与侧栏 16 DIP 内容边距同一条网格；按钮为系统原生 12 DIP 圆形与系统间距），不再贴角落。左侧栏与右侧页面仍通过 `c.TitleBar()` 动态顶部内边距避让红绿灯（`TitleBar.Bottom + 8`），侧栏空白区与页面标题可拖窗（`DragWindow()`）。左侧栏常驻 = 品牌头 + 「待更新」概览卡 + 搜索框 + 三段筛选（可更新 / 已跳过 / 全部，带计数与滑动选择透镜）+ 列表工具条（计数 + 排序菜单）+ App 列表 + 底部两个页面入口（更新记录 / 设置；设置仅在 App 管理权限或安装助手异常时显示状态圆点）。右侧为主工作区。
 - **Primary screens**：
   - **更新中心**（`pageMain`）：顶部标题 + 摘要行 + 「检查更新」+「全部更新 (N)」；下方 = 选中 App 详情（Hero 卡、进度卡、更新说明、该 App 更新记录）或空态卡。
   - **更新记录**（`pageHistory`）：全部 App 的最近更新尝试（返回更新；侧栏按钮再次点击也返回）。
@@ -59,8 +59,8 @@ Farrier 的界面遵循 lucent-ui 0.3.0-draft 的设计语言，但保持原生�
 | Card / metric | `app/theme.go` `styleCard`/`styleCardQuiet`/`styleSection`/`styleCardTitle`；`app/view.go` `heroCard`（`lucentType.Metric` + `ContentTransition` numeric）；`app/detail.go` `detailHero`/`versionMetric`/`metaChip` | 有数据 / 空 / 错误 / 更新中 / 失败 | 语义标题层级；状态徽章带符号+文字 | CRD-01、MET-01 | pass（结构）；视觉 golden unverified |
 | Input / search | `app/view.go` `searchField`（`ui.SearchField(a.query)`，Label「搜索 App」，占位「搜索 App、Bundle ID 或来源」）；标签样式 | 空 / 有查询 / 无匹配（`emptyListText`、`emptyDetail`） | 可聚焦输入；`TestSearchFiltersList` | INP-01..03 | pass |
 | Navigation | `app/view.go` `sidebarFooter`/`navButton`/`toggleNav`；`app/pages.go` `pageSubHeader`（返回更新） | 默认 / 当前页高亮（`a.page` 绑定色）/ 设置异常圆点 | 按钮标签；再次点击当前入口返回更新；`TestHistoryPage`、`TestSettingsPageOnboarding` | NAV-01..03 | pass |
-| List / table | `app/view.go` `appList`（`ui.List` 虚拟列表，`.Select(a.selected)` 键盘导航，`.RowLabel`）、`appRow`（选中态反色、hover 半透明叠加）、`rowTrailLabel`、`rowMeta`；`filterTabs`（`SegmentedBase` + 真实滑动透镜）；排序 popover；行上下文菜单；`app/pages.go` `historyPage`/`historyPageRow` | 可更新 / 已跳过 / 全部 / 搜索无匹配 / 空检查 / 行更新中 / 行失败 / 排序 4 种 | 方向键切换选中（`TestKeyboardListNavigation`）；`RightClick` + `ChooseMenuItem`（`TestRowContextMenu`）；`RowLabel`（名称+版本行） | LST-01..08 | pass（结构/键盘/菜单）；视觉 golden unverified |
-| Settings | `app/settings_view.go` `settingsPage`/`settingsCard`/`settingsDivider`；`app/theme.go` `styleSwitchRow` 等；`app/system.go` 登录项/目录选择/打开目录抽象；`app/settings_actions.go` | 默认 / 自定义目录 / 权限异常引导 / 自检折叠·展开 / 清理中·完成 / 登录项切换 | `ui.Switch` 带 Label；`ui.Button` 标签；`TestSettingsPageOnboarding`、`TestSettingsDiagnosticsFold`、`TestSettingsGeneralToggles`、`TestSettingsLaunchAtLogin`、`TestSettingsStorageCard`、`TestSettingsAutoCheckOnLaunch` | SET-01..04 | pass（结构）；视觉 golden unverified |
+| List / table | `app/view.go` `appList`（`ui.List` 虚拟列表，`.Select(a.selected)` 键盘导航，`.RowLabel`，`.Scrollbars(false)` 隐藏滚动条滑块但保留滚轮/键盘滚动）、`appRow`（选中态反色、hover 半透明叠加；34 DIP 真实 App 图标，读不到 bundle 图标才回退首字母；`RowStyle` 无水平内边距，使选中透镜占满列表宽度、与上方卡片左右边齐平）、`app/appicon.go`（`internal/appicon` 解析 Info.plist / `.icns` 的 PNG，legacy 用 sips，按路径缓存 128px 位图）、`rowTrailLabel`、`rowMeta`；`filterTabs`（`SegmentedBase` + 真实滑动透镜）；排序 popover；行上下文菜单；`app/pages.go` `historyPage`/`historyPageRow` | 可更新 / 已跳过 / 全部 / 搜索无匹配 / 空检查 / 行更新中 / 行失败 / 排序 4 种 | 方向键切换选中（`TestKeyboardListNavigation`）；`RightClick` + `ChooseMenuItem`（`TestRowContextMenu`）；`RowLabel`（名称+版本行）；`TestAppIconFromBundleWithFallback`、`TestBuildRowsCarriesBundlePath` | LST-01..08 | pass（结构/键盘/菜单）；视觉 golden unverified |
+| Settings | `app/settings_view.go` `settingsPage`/`settingsCard`/`settingsDivider`；`app/theme.go` `styleSwitchRow` 等；`app/system.go` 登录项/目录选择/打开目录抽象；`app/settings_actions.go` | 默认 / 自定义目录 / 权限异常引导 / 自检折叠·展开 / 清理中·完成 / 登录项切换 | `ui.Switch` 带 Label；`ui.Button` 标签；`TestSettingsPageOnboarding`、`TestSettingsDiagnosticsFold`、`TestSettingsGeneralToggles`、`TestSettingsLaunchAtLogin`、`TestSettingsStorageCard`、`TestSettingsAutoCheckOnLaunch`、`TestAppIconFromBundleWithFallback`、`TestBuildRowsCarriesBundlePath` | SET-01..04 | pass（结构）；视觉 golden unverified |
 | Chart | 未使用 | — | — | — | not applicable |
 | Toast / dialog | 原生 `ctx.Toast`（检查完成、已复制 Bundle ID、已复制诊断信息、已清理缓存等）；原生 `ui.AlertDialog` 用于 ad-hoc「仍然继续安装」破坏性确认；popover 菜单与提示气泡走 MyGo 原生 | 信息 / 确认 | `TestSortMenu`、`TestRowContextMenu`、`TestContinueAfterAdhocIdentityRefusal`、`TestSettingsStorageCard` | FDB-01..03 | pass（结构）；视觉 golden unverified |
 | Loading / empty / error | `app/theme.go` `Spinner` 映射；`app/view.go` `banner`、`emptyDetail`、`bigEmptyCard`；`app/detail.go` `progressArea`/`stepChip`/`progressSteps` + ad-hoc 失败「继续安装…」 | 初始未检查 / 检查中 / 空 tab / 搜索无匹配 / 无数据库 / 升级中 / 升级失败 / ad-hoc 可继续失败 / 硬失败 / 权限异常引导 / 自检就绪 | 文案与符号并存；`TestCheckUpdates`、`TestNoDatabase`、`TestSettingsPageOnboarding`、`TestUpgradeAllOneFails`、`TestContinueAfterAdhocIdentityRefusal`、`TestOtherFailuresDoNotOfferContinue` | STA-01..11 | pass（结构/状态切换）；视觉 golden unverified |
@@ -93,7 +93,7 @@ cd app && FARRIER_GALLERY_DIR=../docs/ui/gallery go test -count=1 -run TestGalle
 |---|---|---|
 | Token resolution + audit | `python3 /Users/eason/.agents/skills/lucent-ui/scripts/resolve_tokens.py --overrides app/lucent.overrides.json --check` → `PASS: override is compatible; sha256=f604…f290`；`audit.py --self-check` → `PASS: 733 static checks; minimum contrast 4.54:1 (light.control.disabledText)`；`resolve_tokens.py` 重复输出与仓库文件逐字节一致 | **pass**（静态令牌审计；不代表视觉/无障碍认证） |
 | Generated drift | `python3 scripts/gen_lucent_go.py --check` → `PASS: … matches tokens`；CI `ci.yml` 已加同命令 | **pass** |
-| Platform compile/typecheck | `gofmt -l cmd internal app recipes` 干净；`go vet ./...`；`(cd app && go tool mygo vet .)`（MyGo 原生 lint：禁止 view body 内读信号、禁止 Hover 内绑定函数等）；`go test -count=1 ./...`（`app` 23 个无窗口测试 + 1 个可选状态图库渲染测试；另含 `internal/settings`、`verify` 放行、`engine` 设置/缓存单测）；三端交叉编译 | **pass** |
+| Platform compile/typecheck | `gofmt -l cmd internal app recipes` 干净；`go vet ./...`；`(cd app && go tool mygo vet .)`（MyGo 原生 lint：禁止 view body 内读信号、禁止 Hover 内绑定函数等）；`go test -count=1 ./...`（`app` 25 个无窗口测试 + 1 个可选状态图库渲染测试；另含 `internal/appicon`、`internal/settings`、`verify` 放行、`engine` 设置/缓存单测）；三端交叉编译 | **pass** |
 | Visual goldens | 状态图库 13 张由 `ui.Tester.Image()`（CPU 栅格化、固定时钟）生成并人工目检，含通铺标题栏、新设置页、ad-hoc 继续安装与确认弹窗、自定义临时目录；未建立跨机器像素 golden 对照与阈值 | **unverified**（图库为评审证据，不是像素认证） |
 | Keyboard + screen reader | 键盘：方向键列表导航、`Cmd+R`、`Cmd+Shift+U` 有无窗口测试；VoiceOver/NVDA 实机朗读未测 | **unverified**（键盘结构 pass，读屏实机 unverified） |
 | 200% text/zoom + RTL/long text | 未做缩放/长英文/RTL 实机验证 | **unverified** |
@@ -109,7 +109,8 @@ cd app && FARRIER_GALLERY_DIR=../docs/ui/gallery go test -count=1 -run TestGalle
   - 分段筛选：旧原生分段 → `SegmentedBase` 三段 + 真实滑动选择透镜 + 计数。
   - 详情：旧纯文本块 → Hero 卡（品牌 tile、标题 morph、版本度量、来源/体积/时间芯片、状态徽章、主次按钮）+ 进度卡（4 步 chip + 进度条）+ 更新说明卡 + 该 App 更新记录卡。
   - 权限：旧独立「权限」顶栏按钮 → 侧栏「权限与自检」页 → 本轮改为侧栏「设置」页：四张设置卡（通用 / 临时文件 / 权限与助手 / 关于与诊断），完整 8 项自检默认折叠；权限异常时仍直接落到设置页引导。
-  - 窗口：显示系统标题栏 → `mygo.TitleBarHidden` 通铺，Air 背景到顶部，红绿灯动态避让、可拖窗。
+  - 窗口：显示系统标题栏 → `mygo.TitleBarHidden` 通铺，Air 背景到顶部，可拖窗；红绿灯 `TrafficLightPosition{16,16}` 对齐 16 DIP 窗口边距网格。
+  - 列表：首字母占位 → 真实 App 图标（bundle `.icns` → PNG，128px 缓存，详情 Hero 54 DIP 同源）；隐藏列表滑块；选中透镜水平铺满列表，与卡片左右边对齐（去掉 RowStyle 水平 padding）。
   - 图标：MyGo 默认占位图标 → 自绘暖棕马蹄铁应用图标（`app/resources/icon.png` / `icon.svg`）。
   - 校验：ad-hoc 无源签名 identity 拒绝保持默认 fail；仅此一项失败时 UI 提供风险确认后「继续安装…」，CLI 提供 `--allow-unverified-identity`；其余硬校验失败仍不可绕过。
   - 新增设置存储：`internal/settings` 读写 `config.DataDir()/settings.json`（JSON，原子写入；缺失/损坏回默认），`engine.Open` 应用 `cache_dir` 与 `auto_check_on_launch` / `relaunch_after_upgrade`；「清理」只清 downloads/staging，保留 github ETag 缓存。

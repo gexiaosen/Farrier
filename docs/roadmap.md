@@ -113,6 +113,13 @@
 - [x] 验证：gofmt / `go vet ./...` / `(cd app && go tool mygo vet .)` / `go test -count=1 ./...` / 三端交叉编译 / `mygo build -platform darwin/universal -skip-dmg`；重装 `/Applications/Farrier.app` 并打开供验证
 - [ ] 未发版：`app/mygo.json` 版本仍 0.1.0，未 tag / push / 发 Release
 
+### M11 细节修订（2026-12-26，未发版）
+- [x] 红绿灯按 lucent-ui `regular` 的 `screenMargin` 对齐：`TrafficLightPosition{16,16}`，距窗口左/上边缘各 16 DIP（系统原生 12 DIP 圆形与系统间距）；页面顶部内边距继续由 `c.TitleBar()` 计算避让
+- [x] 列表与详情 Hero 显示 App 真实图标：新增 `internal/appicon`（解析 `Info.plist` 的 `CFBundleIconFile` / `CFBundleIconName` → bundle `.icns`，纯 Go 从 ICNS 容器提取合适尺寸 PNG，legacy 用 sips；失败回退首字母），`app/appicon.go` 按 bundle 路径缓存 128px 位图；`row` 增加 `Path`；单元测试 `TestAppIconFromBundleWithFallback` / `TestBuildRowsCarriesBundlePath` 与 `internal/appicon` 三项
+- [x] 隐藏 App 列表滚动条滑块（`Scrollbars(false)`，滚轮/键盘滚动保留）；去掉 `RowStyle` 水平 padding，选中底色透镜占满列表宽度并与上方卡片左右边对齐
+- [x] 验证：gofmt / `go vet ./...` / `(cd app && go tool mygo vet .)` / `go test -count=1 ./...` / 三端交叉编译 / 图库 13 张重渲染 / universal 构建并重装打开 `/Applications/Farrier.app`
+- [ ] 未发版：`app/mygo.json` 版本仍 0.1.0，未 tag / push / 发 Release
+
 ## 排期
 
 | 周 | 日期 | 里程碑 |
