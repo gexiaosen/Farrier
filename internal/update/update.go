@@ -32,6 +32,10 @@ type Options struct {
 	OSVersion string           // for the min_os check; "" skips it
 	Client    *http.Client     // nil means download.NewHTTPClient()
 	Download  download.Options // retries, size limit, retry delay
+
+	// AllowUnverifiedIdentity lets the ad-hoc identity refusal pass as a
+	// warning after the user explicitly confirmed installing this update.
+	AllowUnverifiedIdentity bool
 }
 
 // Prepared is an update that has been downloaded and unpacked. When
@@ -86,6 +90,8 @@ func Prepare(ctx context.Context, app model.InstalledApp, cand model.UpdateCandi
 		ArchivePath:   res.Path,
 		ArchiveSHA256: res.SHA256,
 		OSVersion:     opts.OSVersion,
+
+		AllowUnverifiedIdentity: opts.AllowUnverifiedIdentity,
 	})
 	if !p.Report.OK {
 		return p, ErrVerificationFailed

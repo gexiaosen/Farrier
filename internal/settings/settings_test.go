@@ -1,0 +1,107 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package settings
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestLoadMissingFileYieldsDefaults(t *testing.T) {
+	s, err := LoadFile(filepath.Join(t.TempDir(), "settings.json"))
+	if err != nil {
+		t.Fatalf("LoadFile: %v", err)
+	}
+	if s != Default() {
+		t.Fatalf("got %+v, want defaults %+v", s, Default())
+	}
+	if !s.AutoCheckOnLaunch || !s.RelaunchAfterUpgrade {
+		t.Fatalf("default toggles should be on: %+v", s)
+	}
+}
+
+func TestSaveLoadRoundTrip(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "nested", "settings.json")
+	want := Settings{AutoCheckOnLaunch: false, RelaunchAfterUpgrade: false, CacheDir: "/tmp/farrier-cache"}
+	if err := SaveFile(path, want); err != nil {
+		t.Fatalf("SaveFile: %v", err)
+	}
+	got, err := LoadFile(path)
+	if err != nil {
+		t.Fatalf("LoadFile: %v", err)
+	}
+	if got != want {
+		t.Fatalf("got %+v, want %+v", got, want)
+	}
+	if _, err := os.Stat(path + ".tmp"); !os.IsNotExist(err) {
+		t.Fatalf("temp file should be gone after rename, stat err = %v", err)
+	}
+}
+
+func TestLoadCorruptFileFallsBackToDefaults(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	if err := os.WriteFile(path, []byte("{not json"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, err := LoadFile(path)
+	if err == nil {
+		t.Fatal("expected a parse error")
+	}
+	if got != Default() {
+		t.Fatalf("corrupt file should yield defaults, got %+v", got)
+	}
+}
+
+func TestNormalizedDropsRelativeCacheDir(t *testing.T) {
+	for _, in := range []string{"relative/dir", "./cache", "  ../x  "} {
+		s := Settings{AutoCheckOnLaunch: true, CacheDir: in}.Normalized()
+		if s.CacheDir != "" {
+			t.Fatalf("relative %q should be dropped, got %q", in, s.CacheDir)
+		}
+	}
+	s := Settings{CacheDir: "  /tmp/farrier/../cache  "}.Normalized()
+	if s.CacheDir != "/tmp/cache" {
+		t.Fatalf("absolute path should be cleaned, got %q", s.CacheDir)
+	}
+}
+
+func TestEffectiveCacheDir(t *testing.T) {
+	t.Setenv("FARRIER_HOME", t.TempDir())
+	if got, want := (Settings{}).EffectiveCacheDir(), filepath.Join(os.Getenv("FARRIER_HOME"), "cache"); got != want {
+		t.Fatalf("default effective dir = %q, want %q", got, want)
+	}
+	if got := (Settings{CacheDir: "/tmp/custom"}).EffectiveCacheDir(); got != "/tmp/custom" {
+		t.Fatalf("custom effective dir = %q", got)
+	}
+}
+
+func TestValidateCacheDir(t *testing.T) {
+	if err := ValidateCacheDir(""); err != nil {
+		t.Fatalf("empty dir should be valid: %v", err)
+	}
+	if err := ValidateCacheDir("relative/dir"); err == nil {
+		t.Fatal("relative dir should be rejected")
+	}
+	dir := filepath.Join(t.TempDir(), "downloads")
+	if err := ValidateCacheDir(dir); err != nil {
+		t.Fatalf("absolute dir should be valid: %v", err)
+	}
+	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
+		t.Fatalf("dir should have been created: %v", err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("probe file should be removed, found %d entries", len(entries))
+	}
+	file := filepath.Join(t.TempDir(), "not-a-dir")
+	if err := os.WriteFile(file, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateCacheDir(file); err == nil {
+		t.Fatal("a file path should be rejected")
+	}
+}

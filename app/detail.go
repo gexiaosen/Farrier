@@ -249,6 +249,19 @@ func (a *app) progressArea(r row) {
 					return msg
 				}).Style(s.Of(s.FontSize(lucentType.Body), s.TextColor(cNegative)))
 			})
+
+			ui.Show(func() bool { return a.actStage(id) == "failed" && a.actCanContinue(id) }, func() {
+				ui.Column().Style(s.Of(
+					s.Width(s.Fill), s.Gap(8), s.Padding(10, 12), s.Radius(lucentRadius.Small),
+					s.Background(cSurfaceSoft), s.BorderWidth(1), s.BorderColor(cHairline),
+				)).Children(func() {
+					ui.Text("这个 App 是 ad-hoc 签名，更新源也没有提供可验证的签名或摘要，无法确认发布者身份。确认信任软件来源后可以继续安装；bundle ID、版本号、系统版本和代码签名仍会校验。").Style(styleCaption)
+					ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+						ui.Button("继续安装…").Tooltip("跳过身份连续性检查，继续安装这个更新").Style(btnSecondary).OnClick(func() { a.askContinueUpgrade(id) })
+						ui.Spacer()
+					})
+				})
+			})
 		})
 	})
 }

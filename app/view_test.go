@@ -15,7 +15,10 @@ import (
 	"github.com/gexiaosen/farrier/internal/check"
 	"github.com/gexiaosen/farrier/internal/engine"
 	"github.com/gexiaosen/farrier/internal/model"
+	"github.com/gexiaosen/farrier/internal/settings"
 	"github.com/gexiaosen/farrier/internal/store"
+	"github.com/gexiaosen/farrier/internal/update"
+	"github.com/gexiaosen/farrier/internal/verify"
 	"github.com/gexiaosen/farrier/recipes"
 )
 
@@ -35,11 +38,74 @@ type fakeBackend struct {
 	// Upgrade runs upgradeFn when set.
 	upgradeFn func(ctx context.Context, app model.InstalledApp, opts engine.UpgradeOptions) (engine.UpgradeResult, error)
 
-	scanned  int
-	checks   int
-	skipped  []string
-	cleared  []string
-	upgrades []string
+	prefs       settings.Settings
+	saveErr     error
+	cacheBytes  int64
+	cleanCalls  int
+	settingsSet int
+
+	scanned     int
+	checks      int
+	skipped     []string
+	cleared     []string
+	upgrades    []string
+	upgradeOpts []engine.UpgradeOptions
+}
+
+// fakeSys records desktop integration calls without touching the OS.
+type fakeSys struct {
+	openAtLogin bool
+	setCalls    []bool
+	setErr      error
+	chooseDir   string
+	chooseErr   error
+	chooseCalls int
+	chooseTitle string
+	chooseStart string
+	opened      []string
+}
+
+func (f *fakeSys) OpenAtLogin() bool { return f.openAtLogin }
+
+func (f *fakeSys) SetOpenAtLogin(on bool) error {
+	f.setCalls = append(f.setCalls, on)
+	if f.setErr != nil {
+		return f.setErr
+	}
+	f.openAtLogin = on
+	return nil
+}
+
+func (f *fakeSys) ChooseFolder(title, start string) (string, error) {
+	f.chooseCalls++
+	f.chooseTitle = title
+	f.chooseStart = start
+	return f.chooseDir, f.chooseErr
+}
+
+func (f *fakeSys) OpenPath(path string) error {
+	f.opened = append(f.opened, path)
+	return nil
+}
+
+func (f *fakeBackend) Settings() settings.Settings { return f.prefs }
+
+func (f *fakeBackend) SaveSettings(p settings.Settings) error {
+	if f.saveErr != nil {
+		return f.saveErr
+	}
+	f.prefs = p.Normalized()
+	f.settingsSet++
+	return nil
+}
+
+func (f *fakeBackend) CacheUsage() (int64, error) { return f.cacheBytes, nil }
+
+func (f *fakeBackend) CleanCache() (int64, error) {
+	f.cleanCalls++
+	n := f.cacheBytes
+	f.cacheBytes = 0
+	return n, nil
 }
 
 func (f *fakeBackend) Apps() ([]model.InstalledApp, error) { return f.apps, nil }
@@ -67,6 +133,7 @@ func (f *fakeBackend) Check(context.Context) ([]check.Result, error) {
 
 func (f *fakeBackend) Upgrade(ctx context.Context, app model.InstalledApp, opts engine.UpgradeOptions) (engine.UpgradeResult, error) {
 	f.upgrades = append(f.upgrades, app.BundleID)
+	f.upgradeOpts = append(f.upgradeOpts, opts)
 	if f.upgradeFn != nil {
 		return f.upgradeFn(ctx, app, opts)
 	}
@@ -122,6 +189,7 @@ const testCheckedAt = int64(1_800_000_000)
 // app and one with no source at all, plus two recorded upgrade attempts.
 func fixture() *fakeBackend {
 	return &fakeBackend{
+		prefs: settings.Default(),
 		apps: []model.InstalledApp{
 			{BundleID: "io.github.tancheng33.tingo", Name: "Tingo", Path: "/Applications/Tingo.app", ShortVersion: "0.6.1"},
 			{BundleID: "com.follow.clash", Name: "FlClash", Path: "/Applications/FlClash.app", ShortVersion: "0.9.6"},
@@ -324,6 +392,9 @@ func TestUpgradeAllOneFails(t *testing.T) {
 	if !tt.HasText("更新失败") || !tt.HasText("helper exited with status 1") {
 		t.Errorf("failure not shown: %q", tt.Texts())
 	}
+	if tt.HasText("继续安装…") {
+		t.Errorf("a helper failure must not offer the ad-hoc override: %q", tt.Texts())
+	}
 	if !tt.HasText("1 个更新可用") {
 		t.Errorf("summary: %q", tt.Texts())
 	}
@@ -476,18 +547,20 @@ func TestHistoryPageEmpty(t *testing.T) {
 	}
 }
 
-func TestPermissionPage(t *testing.T) {
+func TestSettingsPageOnboarding(t *testing.T) {
 	fb := fixture()
 	setCheck(fb, engine.AppManagementCheck, engine.CheckFail, "cannot modify /Applications: permission denied")
 	a := newApp(fb)
+	fs := &fakeSys{}
+	a.sys = fs
 	tt := newTestTester(a)
 
-	if a.page.Peek() != pagePermission {
-		t.Fatalf("page = %v, want permission first", a.page.Peek())
+	if a.page.Peek() != pageSettings {
+		t.Fatalf("page = %v, want settings first", a.page.Peek())
 	}
-	for _, want := range []string{"权限与自检", "需要处理", "permission denied", "开启 App 管理权限", "返回更新"} {
+	for _, want := range []string{"设置", "通用", "临时文件", "权限与助手", "关于与诊断", "需要处理", "需要允许 Farrier 修改 /Applications", "打开系统设置", "重新检查", "返回更新"} {
 		if !tt.HasText(want) {
-			t.Fatalf("permission page missing %q: %q", want, tt.Texts())
+			t.Fatalf("settings page missing %q: %q", want, tt.Texts())
 		}
 	}
 	mustClick(t, tt, "打开系统设置")
@@ -495,34 +568,71 @@ func TestPermissionPage(t *testing.T) {
 		t.Errorf("opened URLs = %v", urls)
 	}
 
-	// Still missing: the page stays.
+	// Still missing: the page stays and the hint stays visible.
 	mustClick(t, tt, "重新检查")
-	if a.page.Peek() != pagePermission {
-		t.Error("left the permission page while the permission is still missing")
+	if a.page.Peek() != pageSettings {
+		t.Error("left the settings page while the permission is still missing")
+	}
+	if !tt.HasText("需要处理") {
+		t.Errorf("permission badge after failed recheck: %q", tt.Texts())
 	}
 
 	setCheck(fb, engine.AppManagementCheck, engine.CheckOK, "/Applications is writable")
 	mustClick(t, tt, "重新检查")
-	if a.page.Peek() != pageMain {
-		t.Fatal("permission granted but the page did not return to the main view")
+	if a.page.Peek() != pageSettings {
+		t.Fatal("permission granted but the page left settings")
 	}
-	if !tt.HasText("全部更新 (2)") {
-		t.Errorf("main view after permission: %q", tt.Texts())
+	if tt.HasText("打开系统设置") {
+		t.Errorf("permission hint should go away once granted: %q", tt.Texts())
 	}
-
-	// The sidebar button opens the permission & diagnostics page again.
-	mustClick(t, tt, "权限与自检")
-	if a.page.Peek() != pagePermission {
-		t.Fatalf("page = %v, want permission", a.page.Peek())
-	}
-	for _, want := range []string{"权限与自检", "已就绪", "App 管理权限", "安装助手", "自检明细", "系统环境", "数据库", "更新源", "暂存区", "备份目录", "数据目录", "注意", "/usr/local/bin/farrier-helper", "GPL-3.0-or-later", "Lucent UI tokens " + shortToken()[:12]} {
+	for _, want := range []string{"已就绪", "App 管理权限", "安装助手", "权限与助手"} {
 		if !tt.HasText(want) {
-			t.Errorf("diagnostics page missing %q: %q", want, tt.Texts())
+			t.Errorf("granted settings page missing %q: %q", want, tt.Texts())
 		}
 	}
+
 	mustClick(t, tt, "返回更新")
-	if !tt.HasText("全部更新 (2)") {
-		t.Errorf("back from the permission page: %q", tt.Texts())
+	if a.page.Peek() != pageMain || !tt.HasText("全部更新 (2)") {
+		t.Errorf("back from settings: page=%v texts=%q", a.page.Peek(), tt.Texts())
+	}
+
+	// The sidebar button opens the settings page again.
+	mustClick(t, tt, "设置")
+	if a.page.Peek() != pageSettings {
+		t.Fatalf("page = %v, want settings", a.page.Peek())
+	}
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("signals read once, outside any binding, at %v", u)
+	}
+}
+
+func TestSettingsDiagnosticsFold(t *testing.T) {
+	fb := fixture()
+	a := newApp(fb)
+	tt := newTestTester(a)
+
+	mustClick(t, tt, "设置")
+	for _, want := range []string{"完整自检明细（8 项）", "1 项注意", "展开"} {
+		if !tt.HasText(want) {
+			t.Errorf("settings diagnostics missing %q: %q", want, tt.Texts())
+		}
+	}
+	if tt.HasText("系统环境") || tt.HasText("备份目录") {
+		t.Errorf("full self-check should start folded: %q", tt.Texts())
+	}
+	tt.Scroll(ui.Point{X: 700, Y: 480}, 0, 900)
+	tt.Frame()
+	mustClick(t, tt, "展开")
+	tt.Scroll(ui.Point{X: 700, Y: 480}, 0, 600)
+	tt.Frame()
+	for _, want := range []string{"系统环境", "数据库", "更新源", "暂存区", "备份目录", "数据目录", "注意", "/usr/local/bin/farrier-helper", "收起"} {
+		if !tt.HasText(want) {
+			t.Errorf("expanded diagnostics missing %q: %q", want, tt.Texts())
+		}
+	}
+	mustClick(t, tt, "收起")
+	if tt.HasText("系统环境") {
+		t.Errorf("self-check did not fold back: %q", tt.Texts())
 	}
 	if u := tt.Untracked(); len(u) > 0 {
 		t.Errorf("signals read once, outside any binding, at %v", u)
@@ -535,11 +645,10 @@ func TestDiagnosticsCopyAndRepo(t *testing.T) {
 	a.version = "9.9.9"
 	tt := newTestTester(a)
 
-	mustClick(t, tt, "权限与自检")
-	if !tt.HasText("Farrier 9.9.9") {
-		t.Errorf("version not shown in about card: %q", tt.Texts())
+	mustClick(t, tt, "设置")
+	if !tt.HasText("Farrier 9.9.9") || !tt.HasText("Lucent UI tokens "+shortToken()) {
+		t.Errorf("about block missing version/token: %q", tt.Texts())
 	}
-	// The about card sits at the bottom of the scrolling diagnostics page.
 	tt.Scroll(ui.Point{X: 650, Y: 480}, 0, 2000)
 	tt.Frame()
 	mustClick(t, tt, "复制诊断信息")
@@ -552,6 +661,223 @@ func TestDiagnosticsCopyAndRepo(t *testing.T) {
 	mustClick(t, tt, "GitHub 仓库")
 	if urls := tt.OpenedURLs(); len(urls) != 1 || urls[0] != repoURL {
 		t.Errorf("opened URLs = %v", urls)
+	}
+}
+
+func TestSettingsGeneralToggles(t *testing.T) {
+	fb := fixture()
+	a := newApp(fb)
+	tt := newTestTester(a)
+	mustClick(t, tt, "设置")
+
+	mustClick(t, tt, "启动后自动检查更新")
+	waitFor(t, tt, "auto-check toggle saved", func() bool { return !fb.prefs.AutoCheckOnLaunch && a.autoCheck.Peek() == false })
+	mustClick(t, tt, "更新完成后重新打开 App")
+	waitFor(t, tt, "relaunch toggle saved", func() bool { return !fb.prefs.RelaunchAfterUpgrade && a.relaunch.Peek() == false })
+
+	// The saved relaunch preference reaches the next upgrade.
+	mustClick(t, tt, "返回更新")
+	mustClick(t, tt, "更新到 0.8.1")
+	waitFor(t, tt, "upgrade with relaunch off", func() bool { return len(fb.upgradeOpts) == 1 && !a.busy.Peek() })
+	if fb.upgradeOpts[0].Relaunch {
+		t.Error("upgrade should honour RelaunchAfterUpgrade=false")
+	}
+	if fb.upgradeOpts[0].AllowUnverifiedIdentity {
+		t.Error("a plain upgrade must not allow unverified identity")
+	}
+
+	// A failed save shows the banner and restores the previous switch.
+	fb.saveErr = errors.New("disk full")
+	mustClick(t, tt, "设置")
+	mustClick(t, tt, "启动后自动检查更新")
+	waitFor(t, tt, "save failure banner", func() bool { return tt.HasText("保存设置失败：disk full") })
+	if a.autoCheck.Peek() {
+		t.Error("switch should revert to the saved value after a failed save")
+	}
+}
+
+func TestSettingsLaunchAtLogin(t *testing.T) {
+	fb := fixture()
+	fs := &fakeSys{openAtLogin: true}
+	a := newApp(fb)
+	a.sys = fs
+	tt := newTestTester(a)
+	mustClick(t, tt, "设置")
+	if !a.launchAtLogin.Peek() {
+		t.Fatal("settings page should reflect the system login item state")
+	}
+	mustClick(t, tt, "登录时启动")
+	waitFor(t, tt, "login item off", func() bool { return len(fs.setCalls) == 1 && !fs.openAtLogin && !a.launchAtLogin.Peek() })
+	if fs.setCalls[0] {
+		t.Errorf("setCalls = %v, want [false]", fs.setCalls)
+	}
+
+	fs.setErr = errors.New("not bundled")
+	mustClick(t, tt, "登录时启动")
+	waitFor(t, tt, "login item error", func() bool { return tt.HasText("设置登录时启动失败：not bundled") })
+	if a.launchAtLogin.Peek() || fs.openAtLogin {
+		t.Error("failed login item change must revert to the OS state")
+	}
+}
+
+func TestSettingsStorageCard(t *testing.T) {
+	fb := fixture()
+	fb.cacheBytes = 2_000_000
+	fs := &fakeSys{chooseDir: t.TempDir()}
+	a := newApp(fb)
+	a.sys = fs
+	tt := newTestTester(a)
+	mustClick(t, tt, "设置")
+	waitFor(t, tt, "cache usage", func() bool { return tt.HasText("占用 2.0 MB") })
+	if tt.HasText("恢复默认") {
+		t.Error("reset button should hide while the default directory is active")
+	}
+
+	mustClick(t, tt, "更改…")
+	waitFor(t, tt, "custom cache dir", func() bool { return fb.prefs.CacheDir == fs.chooseDir && a.cacheDir.Peek() == fs.chooseDir })
+	if fs.chooseCalls != 1 || fs.chooseTitle == "" || fs.chooseStart == "" {
+		t.Errorf("folder picker calls = %d title=%q start=%q", fs.chooseCalls, fs.chooseTitle, fs.chooseStart)
+	}
+	if !tt.HasText(fs.chooseDir) || !tt.HasText("自定义") || !tt.HasText("恢复默认") {
+		t.Errorf("custom cache dir not shown: %q", tt.Texts())
+	}
+
+	mustClick(t, tt, "打开")
+	if len(fs.opened) != 1 || fs.opened[0] != fs.chooseDir {
+		t.Errorf("opened paths = %v, want %q", fs.opened, fs.chooseDir)
+	}
+
+	mustClick(t, tt, "清理")
+	waitFor(t, tt, "cache cleaned", func() bool { return fb.cleanCalls == 1 && tt.HasText("没有临时文件") })
+	if fb.cacheBytes != 0 {
+		t.Errorf("cache bytes after clean = %d", fb.cacheBytes)
+	}
+
+	// A relative path is rejected before it reaches the backend and the
+	// previous directory stays active.
+	prevDir := fb.prefs.CacheDir
+	fs.chooseDir = "relative/cache"
+	mustClick(t, tt, "更改…")
+	waitFor(t, tt, "invalid cache dir notice", func() bool { return tt.HasText("不能使用这个目录") })
+	if a.cacheDir.Peek() != prevDir || fb.prefs.CacheDir != prevDir {
+		t.Errorf("invalid cache dir should not be saved: signal=%q backend=%q, want %q", a.cacheDir.Peek(), fb.prefs.CacheDir, prevDir)
+	}
+	mustClick(t, tt, "恢复默认")
+	waitFor(t, tt, "reset cache dir", func() bool { return fb.prefs.CacheDir == "" && a.cacheDir.Peek() == "" })
+	if tt.HasText("自定义") {
+		t.Errorf("default label should return after reset: %q", tt.Texts())
+	}
+}
+
+func TestSettingsAutoCheckOnLaunch(t *testing.T) {
+	old := autoCheckDelay
+	autoCheckDelay = 5 * time.Millisecond
+	t.Cleanup(func() { autoCheckDelay = old })
+
+	fb := fixture()
+	a := newApp(fb)
+	tt := newTestTester(a)
+	a.scheduleAutoCheck()
+	waitFor(t, tt, "auto check on launch", func() bool { return fb.checks == 1 && !a.checking.Peek() })
+
+	fb2 := fixture()
+	fb2.prefs.AutoCheckOnLaunch = false
+	a2 := newApp(fb2)
+	tt2 := newTestTester(a2)
+	a2.scheduleAutoCheck()
+	deadline := time.Now().Add(40 * time.Millisecond)
+	for time.Now().Before(deadline) {
+		tt2.Frame()
+		time.Sleep(2 * time.Millisecond)
+	}
+	if fb2.checks != 0 {
+		t.Errorf("auto check ran %d times with the setting off", fb2.checks)
+	}
+}
+
+const adhocRefusal = "ad-hoc app (no team id) without a verifiable source signature (EdDSA or sha256): refusing automatic install"
+
+func adhocReport() *verify.Report {
+	return &verify.Report{OK: false, Checks: []verify.Check{
+		{Name: "bundle_id", Status: verify.StatusPass, Detail: "com.acme.tool"},
+		{Name: "code_signature", Status: verify.StatusPass, Detail: "valid"},
+		{Name: "identity", Status: verify.StatusFail, Detail: adhocRefusal},
+	}}
+}
+
+func TestContinueAfterAdhocIdentityRefusal(t *testing.T) {
+	fb := fixture()
+	calls := 0
+	fb.upgradeFn = func(_ context.Context, app model.InstalledApp, opts engine.UpgradeOptions) (engine.UpgradeResult, error) {
+		calls++
+		if calls == 1 {
+			rep := adhocReport()
+			msg := "verification failed: identity: " + adhocRefusal
+			opts.Progress(engine.Progress{Stage: engine.StagePrepareFailed, From: "0.6.1", To: "0.8.1", Prepared: &update.Prepared{Report: rep}, Error: msg})
+			return engine.UpgradeResult{BundleID: app.BundleID, Name: app.Name, To: "0.8.1", Checks: rep, Error: msg}, errors.New(msg)
+		}
+		opts.Progress(engine.Progress{Stage: engine.StageDone, From: "0.6.1", To: "0.8.1", Job: &model.JobResult{Status: model.JobOK}})
+		return engine.UpgradeResult{BundleID: app.BundleID, Name: app.Name, From: "0.6.1", To: "0.8.1"}, nil
+	}
+	a := newApp(fb)
+	tt := newTestTester(a)
+
+	mustClick(t, tt, "更新到 0.8.1")
+	waitFor(t, tt, "first upgrade refused", func() bool { return calls == 1 && !a.busy.Peek() && tt.HasText("继续安装…") })
+	if !tt.HasText("更新失败") || !tt.HasText("ad-hoc 签名") {
+		t.Errorf("refusal not explained: %q", tt.Texts())
+	}
+	if fb.upgradeOpts[0].AllowUnverifiedIdentity {
+		t.Error("the first attempt must not allow unverified identity")
+	}
+
+	// Cancelling the alert installs nothing.
+	mustClick(t, tt, "继续安装…")
+	if !tt.HasText("仍然继续安装这个更新？") || !tt.HasText("仍然继续安装") {
+		t.Fatalf("confirmation alert not shown: %q", tt.Texts())
+	}
+	mustClick(t, tt, "取消")
+	if calls != 1 {
+		t.Fatalf("cancel still started an upgrade: calls=%d", calls)
+	}
+	tt.Frame()
+	if a.forceAsk.Peek() {
+		t.Error("alert should be closed after cancelling")
+	}
+
+	// Confirming retries with AllowUnverifiedIdentity and succeeds.
+	mustClick(t, tt, "继续安装…")
+	mustClick(t, tt, "仍然继续安装")
+	waitFor(t, tt, "confirmed upgrade", func() bool { return calls == 2 && !a.busy.Peek() && !tt.HasText("更新失败") })
+	if len(fb.upgradeOpts) != 2 || !fb.upgradeOpts[1].AllowUnverifiedIdentity {
+		t.Errorf("upgrade options = %+v", fb.upgradeOpts)
+	}
+	if !fb.upgradeOpts[1].Relaunch {
+		t.Error("confirmed retry should keep relaunch on by default")
+	}
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("signals read once, outside any binding, at %v", u)
+	}
+}
+
+func TestOtherFailuresDoNotOfferContinue(t *testing.T) {
+	fb := fixture()
+	fb.upgradeFn = func(_ context.Context, app model.InstalledApp, opts engine.UpgradeOptions) (engine.UpgradeResult, error) {
+		rep := &verify.Report{OK: false, Checks: []verify.Check{
+			{Name: "digest", Status: verify.StatusFail, Detail: "archive sha256 mismatch"},
+			{Name: "identity", Status: verify.StatusFail, Detail: adhocRefusal},
+		}}
+		msg := "verification failed: digest: archive sha256 mismatch; identity: " + adhocRefusal
+		opts.Progress(engine.Progress{Stage: engine.StagePrepareFailed, Prepared: &update.Prepared{Report: rep}, Error: msg})
+		return engine.UpgradeResult{BundleID: app.BundleID, Name: app.Name, Checks: rep, Error: msg}, errors.New(msg)
+	}
+	a := newApp(fb)
+	tt := newTestTester(a)
+
+	mustClick(t, tt, "更新到 0.8.1")
+	waitFor(t, tt, "hard failure", func() bool { return !a.busy.Peek() && tt.HasText("更新失败") })
+	if tt.HasText("继续安装…") {
+		t.Errorf("a digest failure must not offer the identity override: %q", tt.Texts())
 	}
 }
 
@@ -590,7 +916,7 @@ func TestReduceMotionAndDarkStillWork(t *testing.T) {
 		fb := fixture()
 		a := newApp(fb)
 		tt := ui.NewTesterWith(a.view, 1000, 700, opts)
-		for _, want := range []string{"Farrier", "Tingo", "FlClash", "2 个更新可用", "全部更新 (2)", "0.6.1 → 0.8.1", "更新记录", "权限与自检"} {
+		for _, want := range []string{"Farrier", "Tingo", "FlClash", "2 个更新可用", "全部更新 (2)", "0.6.1 → 0.8.1", "更新记录", "设置"} {
 			if !tt.HasText(want) {
 				t.Errorf("%+v: missing %q: %q", opts, want, tt.Texts())
 			}
@@ -631,7 +957,12 @@ func TestNoDatabase(t *testing.T) {
 	if !tt.HasText("还没有更新记录") {
 		t.Errorf("history without database: %q", tt.Texts())
 	}
-	mustClick(t, tt, "权限与自检")
+	mustClick(t, tt, "设置")
+	tt.Scroll(ui.Point{X: 700, Y: 480}, 0, 900)
+	tt.Frame()
+	mustClick(t, tt, "展开")
+	tt.Scroll(ui.Point{X: 700, Y: 480}, 0, 600)
+	tt.Frame()
 	if !tt.HasText("自检还没有运行。") {
 		t.Errorf("diagnostics without database: %q", tt.Texts())
 	}

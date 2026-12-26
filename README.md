@@ -10,11 +10,11 @@ Farrier（蹄铁匠）是一个开源的、跨平台的本机软件更新器：�
 ## 设计要点
 
 - **用软件自己的更新源**：有 `SUFeedURL` 的 App 直接读它的 Sparkle appcast；没有的用配方（`recipes/*.yaml`）映射到 GitHub Releases
-- **分级校验**：bundle id 相同、版本更新、minOS 兼容、`codesign --verify --deep --strict` 全架构有效；源侧签名（Sparkle EdDSA / GitHub digest）有则必验；身份连续性按已装 App 的签名形态决定（team id / 公证 / ad-hoc 需 EdDSA 或 digest）
+- **分级校验**：bundle id 相同、版本更新、minOS 兼容、`codesign --verify --deep --strict` 全架构有效；源侧签名（Sparkle EdDSA / GitHub digest）有则必验；身份连续性按已装 App 的签名形态决定（team id / 公证 / ad-hoc 需 EdDSA 或 digest）。ad-hoc 且无源侧签名时默认拒绝自动安装，只提供下载链接；用户确认信任来源后可在界面弹窗里「仍然继续安装」，或 CLI 显式传 `--allow-unverified-identity`，其余硬门槛仍不可绕过
 - **安全替换**：独立 `farrier-helper` 等目标 App 退出后原子替换，失败回滚，成功后重启
 - **CLI 一等公民**：`farrier list` / `check` / `verify` / `upgrade`（含 `--all`） / `skip` / `info` / `doctor`，全部支持 `--json`
 - **三端 UI**：MyGo（`github.com/egoist/mygo`），纯 Go、无 cgo；界面按 [Lucent UI](app/DESIGN.md) 设计语言重做——浅/深色主题、Air/Content/Control 分层、语义令牌（`app/tokens.resolved.json` 由 resolver 审计，`app/lucent_tokens_gen.go` 确定性生成，CI 检查漂移）
-- **桌面窗口功能**：搜索（名称 / Bundle ID / 来源）、4 种排序、行右键菜单、`Cmd+R` 检查更新 / `Cmd+Shift+U` 全部更新、四步进度卡（下载→校验→安装→完成）、App 更新记录卡、全局「更新记录」页、「权限与自检」诊断页（8 项自检、安装助手、复制诊断信息）、Reduce Motion / Reduce Transparency 适配
+- **桌面窗口功能**：隐藏系统标题栏通铺窗口（自绘 Air 背景、侧栏顶部避让红绿灯并支持拖窗）、自有品牌应用图标（暖棕马蹄铁）、搜索（名称 / Bundle ID / 来源）、4 种排序、行右键菜单、`Cmd+R` 检查更新 / `Cmd+Shift+U` 全部更新、四步进度卡（下载→校验→安装→完成）、ad-hoc 身份拒绝后的「继续安装…」确认流、App 更新记录卡、全局「更新记录」页、「设置」页（登录时启动 / 启动后自动检查 / 更新后重新打开；临时文件目录更改/恢复默认/打开/清理；App 管理权限与安装助手；关于与可折叠完整自检、复制诊断信息）、Reduce Motion / Reduce Transparency 适配
 
 ## 安装（macOS）
 
@@ -29,6 +29,7 @@ Farrier（蹄铁匠）是一个开源的、跨平台的本机软件更新器：�
 ./farrier doctor
 ./farrier check
 ./farrier upgrade --all
+./farrier upgrade <app> --allow-unverified-identity   # 仅在确认信任 ad-hoc 更新来源时显式放行身份连续性
 ```
 
 `SHA256SUMS` 用于校验下载文件。

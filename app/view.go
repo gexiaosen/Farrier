@@ -37,14 +37,20 @@ func (a *app) view() {
 					switch a.page.Get() {
 					case pageHistory:
 						a.historyPage()
-					case pagePermission:
-						a.permissionPage()
+					case pageSettings:
+						a.settingsPage()
 					default:
 						a.mainPage()
 					}
 				})
 			})
 		})
+		ui.AlertDialog(a.forceAsk,
+			"仍然继续安装这个更新？",
+			"这个 App 是 ad-hoc 签名，更新源也没有提供可验证的签名或摘要，无法确认发布者身份。\n\n继续安装会跳过身份连续性检查；bundle ID、版本号、系统版本和代码签名仍会校验。只在你信任该软件下载来源时继续。",
+			ui.AlertButton{Label: "取消"},
+			ui.AlertButton{Label: "仍然继续安装", Destructive: true, OnClick: a.confirmContinueUpgrade},
+		)
 	})
 }
 
@@ -76,7 +82,9 @@ func (a *app) air() {
 // sidebar is the Control-layer navigation column: translucent over the Air
 // layer, opaque when the desktop asks for Reduce Transparency.
 func (a *app) sidebar() {
-	ui.Column().Style(styleSidebar, s.Background(a.material(cOverlay, cOverlay.Alpha(0.72)))).Children(func() {
+	// DragWindow lets a press on empty sidebar space (top inset included)
+	// move the window; rows, buttons and fields keep their own presses.
+	ui.Column().DragWindow().Style(styleSidebar, a.pagePadding(14, 16, 12, 16), s.Background(a.material(cOverlay, cOverlay.Alpha(0.72)))).Children(func() {
 		a.brandHeader()
 		a.heroCard()
 		a.searchField()
@@ -389,7 +397,7 @@ func (a *app) sidebarFooter() {
 		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(cHairline))
 		ui.Row().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
 			a.navButton(pageHistory, "更新记录", icoHistory)
-			a.navButton(pagePermission, "权限与自检", icoShield)
+			a.navButton(pageSettings, "设置", icoGear)
 		})
 	})
 }
@@ -418,17 +426,20 @@ func (a *app) navButton(p page, label string, ic *ui.SVG) {
 	)).Tooltip(label + "（再次点击返回更新）").Children(func() {
 		ui.Icon(ic).Style(s.Width(14), s.Height(14))
 		ui.Text(label).Style(s.NoWrap(true))
-		if p == pagePermission {
-			ui.Box().Style(s.Of(
-				s.Width(6), s.Height(6), s.Radius(999),
-				s.Background(func() s.Color {
-					st := a.permStatus.Get()
-					if st != engine.CheckFail {
-						st = a.helperStatus.Get()
-					}
-					return checkTone(st).text()
-				}),
-			))
+		if p == pageSettings {
+			// The dot only appears when something on the settings page needs
+			// attention: App Management denied, or the helper is missing.
+			ui.Show(func() bool { return a.settingsNeedsAttention() }, func() {
+				ui.Box().Style(s.Of(
+					s.Width(6), s.Height(6), s.Radius(999),
+					s.Background(func() s.Color {
+						if a.permStatus.Get() == engine.CheckFail {
+							return cNegative
+						}
+						return checkTone(a.helperStatus.Get()).text()
+					}),
+				))
+			})
 		}
 	})
 }
@@ -436,7 +447,7 @@ func (a *app) navButton(p page, label string, ic *ui.SVG) {
 // mainPage is the updates page: header actions, notice banner, and the
 // selected app's inspector.
 func (a *app) mainPage() {
-	ui.Column().Style(stylePageBody).Children(func() {
+	ui.Column().Style(stylePageBody, a.pagePadding(14, 20, 14, 20)).Children(func() {
 		a.mainHeader()
 		a.banner()
 		ui.Show(func() bool { return a.totalCount() > 0 }, a.detailPane, a.emptyDetail)
@@ -445,7 +456,7 @@ func (a *app) mainPage() {
 
 func (a *app) mainHeader() {
 	ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(8), s.Align(s.Center))).Children(func() {
-		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+		ui.Column().DragWindow().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
 			ui.Text("更新中心").Style(stylePageTitle)
 			ui.Text(func() string { return a.summary() }).Style(s.Of(styleCaption, s.SingleLine(true)))
 		})

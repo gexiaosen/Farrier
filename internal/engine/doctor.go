@@ -49,7 +49,14 @@ type DoctorCheck struct {
 // farrier-helper is where it is expected, /Applications can be modified
 // (App Management permission), a GitHub token is set or not, and what the
 // caches and backups hold. It never changes apps.
-func Doctor() []DoctorCheck {
+func Doctor() []DoctorCheck { return DoctorAt(config.CacheDir()) }
+
+// DoctorAt is Doctor with an explicit cache directory, used when the user
+// moved the temp directory away from config.CacheDir().
+func DoctorAt(cacheDir string) []DoctorCheck {
+	if cacheDir == "" {
+		cacheDir = config.CacheDir()
+	}
 	var checks []DoctorCheck
 	add := func(name, status, detail string) {
 		checks = append(checks, DoctorCheck{Name: name, Status: status, Detail: detail})
@@ -65,7 +72,7 @@ func Doctor() []DoctorCheck {
 	// Directories
 	for _, d := range []struct{ name, path string }{
 		{"data dir", config.DataDir()},
-		{"cache dir", config.CacheDir()},
+		{"cache dir", cacheDir},
 		{"log dir", config.LogDir()},
 	} {
 		if err := os.MkdirAll(d.path, 0o755); err != nil {
@@ -146,7 +153,7 @@ func Doctor() []DoctorCheck {
 	}
 
 	// Caches: staging leftovers and backups
-	stagingDir := filepath.Join(config.CacheDir(), "staging")
+	stagingDir := filepath.Join(cacheDir, "staging")
 	staged := 0
 	if entries, eerr := os.ReadDir(stagingDir); eerr == nil {
 		staged = len(entries)

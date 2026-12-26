@@ -158,6 +158,52 @@ func TestBundleRefusesAdhocWithoutSourceSignature(t *testing.T) {
 	}
 }
 
+func TestBundleAllowsConfirmedAdhocWithoutSourceSignature(t *testing.T) {
+	staged, _, _ := newStaged(t)
+	r := Bundle(BundleOptions{
+		Installed:  installedDemo(),
+		Candidate:  model.UpdateCandidate{Version: "20", ShortVersion: "2.0"},
+		StagedPath: staged, OSVersion: "27.4",
+	})
+	if !r.AdHocIdentityRefusal() {
+		t.Fatalf("plain ad-hoc refusal should be overridable: %+v", r.Checks)
+	}
+
+	allowed := Bundle(BundleOptions{
+		Installed:  installedDemo(),
+		Candidate:  model.UpdateCandidate{Version: "20", ShortVersion: "2.0"},
+		StagedPath: staged, OSVersion: "27.4",
+		AllowUnverifiedIdentity: true,
+	})
+	if !allowed.OK {
+		t.Fatalf("confirmed ad-hoc install should pass with a warning: %+v", allowed.Checks)
+	}
+	c := wantStatus(t, allowed, "identity", StatusWarn)
+	if !strings.Contains(c.Detail, "explicit user confirmation") {
+		t.Errorf("identity detail = %q", c.Detail)
+	}
+	if allowed.AdHocIdentityRefusal() {
+		t.Error("a passing report must not offer the override")
+	}
+}
+
+func TestBundleOverrideDoesNotBypassOtherFailures(t *testing.T) {
+	staged, archive, sha := newStaged(t)
+	r := Bundle(BundleOptions{
+		Installed:  installedDemo(),
+		Candidate:  model.UpdateCandidate{Version: "20", SHA256: strings.Repeat("0", 64)},
+		StagedPath: staged, ArchivePath: archive, ArchiveSHA256: sha, OSVersion: "27.4",
+		AllowUnverifiedIdentity: true,
+	})
+	if r.OK {
+		t.Fatal("digest mismatch must stay fatal even with AllowUnverifiedIdentity")
+	}
+	wantStatus(t, r, "digest", StatusFail)
+	if r.AdHocIdentityRefusal() {
+		t.Error("reports with other failures must not offer the identity override")
+	}
+}
+
 func TestBundleRefusesDigestMismatch(t *testing.T) {
 	staged, archive, sha := newStaged(t)
 	r := Bundle(BundleOptions{

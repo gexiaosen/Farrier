@@ -104,6 +104,15 @@
 - [ ] 未验证项（按 lucent-ui 证据规则标 `unverified`）：VoiceOver 实机朗读、200% 文本缩放 / 长英文 / RTL、真机 Reduce Motion/Transparency 人工确认、Release 设备 120fps / 4ms P95 trace、跨机器像素 golden
 - [ ] 未发版：`app/mygo.json` 版本未动，未 tag / push / 发 Release（待用户决定）
 
+### M10 反馈修订（2026-12-26，未发版）
+- [x] 窗口通铺：`app/main.go` 使用 `TitleBarHidden`，去掉系统标题栏长条；Air 根层铺满整个窗口到顶部；侧栏与各页头部通过 `c.TitleBar()` 动态避让红绿灯（全屏/测试回退）；侧栏与标题块 `DragWindow()` 支持拖窗
+- [x] 自有品牌应用图标：`app/resources/icon.png`（1024，透明圆角网格）替换 MyGo 默认占位图，暖棕渐变 + 奶油马蹄铁 + 钉孔；矢量源保留在 `app/resources/icon.svg`，构建自动生成 `.icns`
+- [x] ad-hoc 身份拒绝可确认继续：`verify.BundleOptions.AllowUnverifiedIdentity` + `Report.AdHocIdentityRefusal()`（仅当唯一失败是 `identity` 的 ad-hoc 无源签名拒绝时为真）→ `update.Options` → `engine.UpgradeOptions` → CLI `--allow-unverified-identity`；UI 失败进度卡显示「继续安装…」→ `ui.AlertDialog` 风险说明与「仍然继续安装」破坏性确认 → 带放行标志重试；其他硬校验失败不提供入口
+- [x] 「设置」页替代「权限与自检」：新增 `internal/settings`（`settings.json`：`auto_check_on_launch` / `relaunch_after_upgrade` / `cache_dir`，原子写入、默认值、校验）与 `engine.Settings/SaveSettings/CacheUsage/CleanCache/DoctorAt`；设置页四张卡：通用（登录时启动、启动后自动检查更新、更新完成后重新打开 App）、临时文件（显示/更改/恢复默认/打开/清理与占用）、权限与助手（仅保留 App 管理权限与安装助手，失败才展开提示与按钮）、关于与诊断（版本/GPL/复制诊断信息/GitHub 仓库，完整 8 项自检默认折叠为「展开/收起」）；`app/system.go` 抽象登录项/目录选择/打开目录，测试注入 fake；侧栏入口改「设置」，仅在权限或助手异常时显示状态圆点
+- [x] 测试与图库：`internal/settings` 单测、`verify` 放行/不放行单测、`engine` 设置与缓存清理单测；`app/view_test.go` 扩展到 23 个无窗口测试（设置页引导/折叠/通用开关/登录项/临时目录/自启动检查/继续安装确认/硬失败不放行）；图库更新为 13 张（新增设置页、通铺顶部、ad-hoc 继续安装与确认弹窗、自定义临时目录）
+- [x] 验证：gofmt / `go vet ./...` / `(cd app && go tool mygo vet .)` / `go test -count=1 ./...` / 三端交叉编译 / `mygo build -platform darwin/universal -skip-dmg`；重装 `/Applications/Farrier.app` 并打开供验证
+- [ ] 未发版：`app/mygo.json` 版本仍 0.1.0，未 tag / push / 发 Release
+
 ## 排期
 
 | 周 | 日期 | 里程碑 |

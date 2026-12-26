@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/gexiaosen/farrier/internal/check"
-	"github.com/gexiaosen/farrier/internal/config"
 	"github.com/gexiaosen/farrier/internal/download"
 	"github.com/gexiaosen/farrier/internal/install"
 	"github.com/gexiaosen/farrier/internal/model"
@@ -76,6 +75,11 @@ type UpgradeOptions struct {
 	// called from the goroutine running Upgrade; a UI marshals to its main
 	// thread.
 	Progress func(Progress)
+
+	// AllowUnverifiedIdentity lets an ad-hoc app without a verifiable
+	// source signature install after the user explicitly confirmed it. All
+	// other verification failures stay fatal.
+	AllowUnverifiedIdentity bool
 }
 
 // UpgradeResult is what Upgrade did (or refused to do) for one app.
@@ -118,11 +122,12 @@ func (e *Engine) Upgrade(ctx context.Context, app model.InstalledApp, opts Upgra
 		emit(Progress{Stage: StageFailed, Error: err.Error()})
 		return out, err
 	}
+	gh, client := e.sourceSnapshot()
 	res := check.Run(ctx, []model.InstalledApp{app}, check.Options{
 		OSVersion: e.OSVersion,
 		Recipes:   e.Recipes,
-		GitHub:    e.GitHub,
-		Client:    e.Client,
+		GitHub:    gh,
+		Client:    client,
 	})[0]
 
 	switch res.Status {
@@ -162,15 +167,13 @@ func (e *Engine) Upgrade(ctx context.Context, app model.InstalledApp, opts Upgra
 			emit(Progress{Stage: StageDownload, From: from, To: to, Message: cand.DownloadURL, Done: done, Total: total})
 		}
 	}
-	cacheRoot := e.CacheDir
-	if cacheRoot == "" {
-		cacheRoot = config.CacheDir()
-	}
 	prepared, perr := update.Prepare(ctx, app, cand, update.Options{
-		Dir:       cacheRoot,
+		Dir:       e.cacheRoot(),
 		OSVersion: e.OSVersion,
-		Client:    e.Client,
+		Client:    client,
 		Download:  dlOpts,
+
+		AllowUnverifiedIdentity: opts.AllowUnverifiedIdentity,
 	})
 	if perr != nil {
 		msg := perr.Error()

@@ -1,0 +1,132 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// Package settings stores Farrier's user preferences in a small JSON file
+// next to the database. Missing files yield defaults; a corrupt file is
+// reported to the caller so it can fall back without losing the file.
+package settings
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/gexiaosen/farrier/internal/config"
+)
+
+// Settings is the persisted preference set shown on the settings page.
+type Settings struct {
+	// AutoCheckOnLaunch runs one update check when the app opens.
+	AutoCheckOnLaunch bool `json:"auto_check_on_launch"`
+	// RelaunchAfterUpgrade opens the updated app again after a successful
+	// install.
+	RelaunchAfterUpgrade bool `json:"relaunch_after_upgrade"`
+	// CacheDir overrides the default temp directory for downloads and
+	// staging. Empty means config.CacheDir().
+	CacheDir string `json:"cache_dir,omitempty"`
+}
+
+// Default returns the out-of-the-box preferences.
+func Default() Settings {
+	return Settings{AutoCheckOnLaunch: true, RelaunchAfterUpgrade: true}
+}
+
+// Path returns the settings file location under the data directory.
+func Path() string {
+	return filepath.Join(config.DataDir(), "settings.json")
+}
+
+// Load reads Path(); a missing file yields Default and no error.
+func Load() (Settings, error) {
+	return LoadFile(Path())
+}
+
+// LoadFile reads one settings file. A malformed file returns the defaults
+// together with the parse error.
+func LoadFile(path string) (Settings, error) {
+	s := Default()
+	data, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return s, nil
+	}
+	if err != nil {
+		return s, err
+	}
+	if err := json.Unmarshal(data, &s); err != nil {
+		return Default(), fmt.Errorf("parse %s: %w", path, err)
+	}
+	return s.Normalized(), nil
+}
+
+// Normalized trims fields and drops relative cache directories, which would
+// otherwise resolve against whatever working directory Farrier was started
+// from.
+func (s Settings) Normalized() Settings {
+	s.CacheDir = strings.TrimSpace(s.CacheDir)
+	if s.CacheDir != "" {
+		if filepath.IsAbs(s.CacheDir) {
+			s.CacheDir = filepath.Clean(s.CacheDir)
+		} else {
+			s.CacheDir = ""
+		}
+	}
+	return s
+}
+
+// EffectiveCacheDir is the directory downloads and staging actually use.
+func (s Settings) EffectiveCacheDir() string {
+	if s.CacheDir != "" {
+		return s.CacheDir
+	}
+	return config.CacheDir()
+}
+
+// ValidateCacheDir checks that dir is an absolute path Farrier can create
+// and write to. An empty dir is valid and means the default location.
+func ValidateCacheDir(dir string) error {
+	dir = strings.TrimSpace(dir)
+	if dir == "" {
+		return nil
+	}
+	if !filepath.IsAbs(dir) {
+		return fmt.Errorf("临时文件目录必须是绝对路径：%s", dir)
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return fmt.Errorf("无法创建临时文件目录：%w", err)
+	}
+	probe, err := os.CreateTemp(dir, ".farrier-write-test-*")
+	if err != nil {
+		return fmt.Errorf("临时文件目录不可写：%w", err)
+	}
+	name := probe.Name()
+	_ = probe.Close()
+	_ = os.Remove(name)
+	return nil
+}
+
+// Save writes s to Path atomically.
+func Save(s Settings) error {
+	return SaveFile(Path(), s)
+}
+
+// SaveFile writes s to path via a temporary file and rename so a crash
+// never leaves a half-written settings file.
+func SaveFile(path string, s Settings) error {
+	s = s.Normalized()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(s, "", "  ")
+	if err != nil {
+		return err
+	}
+	data = append(data, '\n')
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}

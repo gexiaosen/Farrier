@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/gexiaosen/farrier/internal/engine"
+	"github.com/gexiaosen/farrier/internal/settings"
 )
 
 // TestGallery renders the Lucent UI state gallery headlessly through
@@ -97,28 +98,57 @@ func TestGallery(t *testing.T) {
 		mustClick(t, tt, "更新记录")
 		snap(tt, "07-history")
 	}
-	// 8. Permission onboarding (App Management missing).
+	// 8. Settings page first: App Management missing shows the compact hint.
 	{
 		fb := fixture()
 		setCheck(fb, engine.AppManagementCheck, engine.CheckFail, "cannot modify /Applications: permission denied")
 		a := newApp(fb)
 		tt := ui.NewTester(a.view, 1060, 700)
-		snap(tt, "08-permission-onboarding")
+		snap(tt, "08-settings-permission")
 	}
-	// 9. Diagnostics: all checks with one warning, scrolled to show checks.
+	// 9. Settings with the full self-check expanded (all ready).
 	{
 		fb := fixture()
 		setCheck(fb, engine.BackupsCheck, engine.CheckOK, "backups directory is writable")
 		a := newApp(fb)
 		tt := ui.NewTester(a.view, 1060, 700)
-		mustClick(t, tt, "权限与自检")
-		tt.Scroll(ui.Point{X: 680, Y: 480}, 0, 500)
-		snap(tt, "09-diagnostics")
+		mustClick(t, tt, "设置")
+		tt.Scroll(ui.Point{X: 680, Y: 480}, 0, 900)
+		tt.Frame()
+		mustClick(t, tt, "展开")
+		tt.Scroll(ui.Point{X: 680, Y: 480}, 0, 700)
+		snap(tt, "09-settings-diagnostics")
 	}
 	// 10. Reduce Motion: same information, static ambience.
 	{
 		a := newApp(fixture())
 		tt := ui.NewTesterWith(a.view, 1060, 700, ui.TesterOptions{ReduceMotion: true})
 		snap(tt, "10-reduce-motion")
+	}
+	// 11. Ad-hoc identity refusal with the explicit "continue" choice.
+	{
+		a := newApp(fixture())
+		a.setAct("io.github.tancheng33.tingo", activity{Stage: "failed", Err: "verification failed: identity: " + adhocRefusal, CanContinue: true})
+		tt := ui.NewTester(a.view, 1060, 700)
+		snap(tt, "11-upgrade-adhoc-continue")
+	}
+	// 12. The confirmation alert before installing without identity proof.
+	{
+		a := newApp(fixture())
+		a.setAct("io.github.tancheng33.tingo", activity{Stage: "failed", Err: "verification failed: identity: " + adhocRefusal, CanContinue: true})
+		tt := ui.NewTester(a.view, 1060, 700)
+		mustClick(t, tt, "继续安装…")
+		snap(tt, "12-settings-adhoc-confirm")
+	}
+	// 13. Settings with a custom temp directory and cache usage.
+	{
+		fb := fixture()
+		fb.prefs = settings.Settings{AutoCheckOnLaunch: true, RelaunchAfterUpgrade: false, CacheDir: "/Volumes/External/FarrierCache"}
+		fb.cacheBytes = 24_600_000
+		a := newApp(fb)
+		tt := ui.NewTester(a.view, 1060, 700)
+		mustClick(t, tt, "设置")
+		waitFor(t, tt, "cache usage", func() bool { return tt.HasText("占用 24.6 MB") })
+		snap(tt, "13-settings-storage-custom")
 	}
 }

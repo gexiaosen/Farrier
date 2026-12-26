@@ -28,16 +28,23 @@ import (
 // runs once the app is up.
 func (a *app) setupWindow() {
 	a.setupTray()
-	a.win = mygo.NewWindow(mygo.WindowOptions{
+	a.syncLaunchAtLogin()
+	win := mygo.NewWindow(mygo.WindowOptions{
 		Title:     "Farrier",
 		Width:     1060,
 		Height:    700,
 		MinWidth:  860,
 		MinHeight: 600,
+		// The page paints the whole window under the traffic lights; the
+		// sidebar and page headers leave room for them via c.TitleBar().
+		TitleBarStyle: mygo.TitleBarHidden,
 		// Opens where the user left it last time.
 		StateKey: "main",
 		Content:  ui.View(a.view),
 	})
+	a.mygoWin = win
+	a.win = win
+	a.scheduleAutoCheck()
 }
 
 func (a *app) showWindow() {
@@ -102,6 +109,7 @@ func main() {
 	}
 	a := newApp(b)
 	a.version = mygo.App.Version()
+	a.sys = mygoSystem{parent: func() *mygo.Window { return a.mygoWin }}
 	if err != nil {
 		a.notice.Set("无法打开 Farrier 数据：" + err.Error())
 	}

@@ -44,7 +44,18 @@ type BundleOptions struct {
 	ArchivePath   string                // the downloaded archive; "" skips reading it
 	ArchiveSHA256 string                // hex sha256 of ArchivePath; "" skips the digest check
 	OSVersion     string                // "" skips the minimum system version check
+
+	// AllowUnverifiedIdentity downgrades the ad-hoc identity refusal to a
+	// warning. It is only set after the user explicitly confirmed installing
+	// an ad-hoc app whose update carries no verifiable source signature.
+	AllowUnverifiedIdentity bool
 }
+
+// adhocIdentityRefusal is the detail of the identity gate that refuses an
+// ad-hoc app without an EdDSA signature or sha256 digest. Its wording is
+// matched by AdHocIdentityRefusal so the UI and CLI can offer an explicit
+// override for this single case.
+const adhocIdentityRefusal = "ad-hoc app (no team id) without a verifiable source signature (EdDSA or sha256): refusing automatic install"
 
 // Package variables are seams so tests can swap out macOS tools.
 var (
@@ -182,12 +193,36 @@ func Bundle(o BundleOptions) *Report {
 			add("identity", StatusPass, "ad-hoc app: EdDSA source signature verified")
 		case digestOK:
 			add("identity", StatusPass, "ad-hoc app: sha256 digest verified")
+		case o.AllowUnverifiedIdentity:
+			add("identity", StatusWarn, "ad-hoc app (no team id) without a verifiable source signature (EdDSA or sha256): allowed by explicit user confirmation")
 		default:
-			add("identity", StatusFail, "ad-hoc app (no team id) without a verifiable source signature (EdDSA or sha256): refusing automatic install")
+			add("identity", StatusFail, adhocIdentityRefusal)
 		}
 	}
 
 	return r
+}
+
+// AdHocIdentityRefusal reports whether the report's only failure is the
+// identity gate refusing an ad-hoc app with no verifiable source signature.
+// Only in that case may the caller ask the user whether to continue anyway;
+// any other failed check keeps the report blocked.
+func (r *Report) AdHocIdentityRefusal() bool {
+	if r == nil || r.OK {
+		return false
+	}
+	fails := 0
+	refusal := false
+	for _, c := range r.Checks {
+		if c.Status != StatusFail {
+			continue
+		}
+		fails++
+		if c.Name == "identity" && c.Detail == adhocIdentityRefusal {
+			refusal = true
+		}
+	}
+	return fails == 1 && refusal
 }
 
 // installedVersion is the version Sparkle compares: the build version when

@@ -41,8 +41,9 @@ type upgradeAllOutput struct {
 }
 
 type upgradeOptions struct {
-	relaunch bool
-	waitSec  int
+	relaunch                bool
+	waitSec                 int
+	allowUnverifiedIdentity bool
 }
 
 func newUpgrade(jsonOut *bool) *cobra.Command {
@@ -138,6 +139,7 @@ another; a failure on one app does not stop the others.`,
 	}
 	cmd.Flags().BoolVar(&opts.relaunch, "relaunch", true, "reopen the app after upgrading")
 	cmd.Flags().IntVar(&opts.waitSec, "wait", 30, "seconds to wait for a running app to quit before giving up")
+	cmd.Flags().BoolVar(&opts.allowUnverifiedIdentity, "allow-unverified-identity", false, "install an ad-hoc app whose update has no verifiable source signature after confirming the risk")
 	cmd.Flags().BoolVar(&all, "all", false, "upgrade every app that has an update, one after another")
 	return cmd
 }
@@ -147,8 +149,9 @@ another; a failure on one app does not stop the others.`,
 func upgradeApp(ctx context.Context, eng *engine.Engine, app model.InstalledApp, opts upgradeOptions, w io.Writer, jsonOut bool) (upgradeOutput, error) {
 	out := upgradeOutput{BundleID: app.BundleID, Name: app.Name}
 	uopts := engine.UpgradeOptions{
-		Relaunch: opts.relaunch,
-		Wait:     time.Duration(opts.waitSec) * time.Second,
+		Relaunch:                opts.relaunch,
+		Wait:                    time.Duration(opts.waitSec) * time.Second,
+		AllowUnverifiedIdentity: opts.allowUnverifiedIdentity,
 	}
 	if !jsonOut {
 		uopts.Progress = upgradePrinter(w, app, opts.waitSec)

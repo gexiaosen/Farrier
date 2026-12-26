@@ -9,11 +9,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/gexiaosen/farrier/internal/check"
+	"github.com/gexiaosen/farrier/internal/config"
 	"github.com/gexiaosen/farrier/internal/engine"
 	"github.com/gexiaosen/farrier/internal/model"
+	"github.com/gexiaosen/farrier/internal/settings"
 	"github.com/gexiaosen/farrier/internal/store"
 	"github.com/gexiaosen/farrier/internal/version"
 	"github.com/gexiaosen/farrier/recipes"
@@ -51,6 +54,9 @@ type activity struct {
 	Done   int64
 	Total  int64
 	Err    string
+	// CanContinue marks an ad-hoc identity refusal the user may explicitly
+	// override to install this update anyway.
+	CanContinue bool
 }
 
 // page is which of the window's pages shows in the main area.
@@ -59,7 +65,7 @@ type page int
 const (
 	pageMain page = iota
 	pageHistory
-	pagePermission
+	pageSettings
 )
 
 // sortMode orders the app list. The default keeps the scan order.
@@ -84,6 +90,10 @@ type backend interface {
 	Doctor() []engine.DoctorCheck
 	History(bundleID string, limit int) ([]store.HistoryEntry, error)
 	HistoryAll(limit int) ([]store.HistoryEntry, error)
+	Settings() settings.Settings
+	SaveSettings(settings.Settings) error
+	CacheUsage() (int64, error)
+	CleanCache() (int64, error)
 }
 
 // app is the window's state, in signals: what the elements show follows
@@ -92,6 +102,8 @@ type app struct {
 	b       backend
 	ctx     *ui.Context
 	win     window
+	mygoWin *mygo.Window
+	sys     system // desktop integration; nil in headless tests unless faked
 	version string // app version, filled before Run; empty in tests
 
 	installed *ui.Signal[[]model.InstalledApp]
@@ -116,6 +128,17 @@ type app struct {
 
 	hist    *ui.Signal[[]store.HistoryEntry] // history of the selected app
 	allHist *ui.Signal[[]store.HistoryEntry] // history across every app
+
+	// Settings page state.
+	autoCheck     *ui.Signal[bool]
+	relaunch      *ui.Signal[bool]
+	launchAtLogin *ui.Signal[bool]
+	cacheDir      *ui.Signal[string] // custom override; "" means default
+	cachePath     *ui.Signal[string] // effective directory shown to the user
+	cacheBytes    *ui.Signal[int64]
+	checksOpen    *ui.Signal[bool]
+	forceAsk      *ui.Signal[bool]   // ad-hoc override confirmation dialog
+	forceTarget   *ui.Signal[string] // app whose update waits for confirmation
 
 	md markdownOptions
 }
@@ -152,14 +175,25 @@ func newApp(b backend) *app {
 		checks:       ui.NewSignalFunc([]engine.DoctorCheck(nil), slices.Equal),
 		hist:         ui.NewSignalFunc([]store.HistoryEntry(nil), slices.Equal),
 		allHist:      ui.NewSignalFunc([]store.HistoryEntry(nil), slices.Equal),
+
+		autoCheck:     ui.NewSignal(true),
+		relaunch:      ui.NewSignal(true),
+		launchAtLogin: ui.NewSignal(false),
+		cacheDir:      ui.NewSignal(""),
+		cachePath:     ui.NewSignal(config.CacheDir()),
+		cacheBytes:    ui.NewSignal(int64(0)),
+		checksOpen:    ui.NewSignal(false),
+		forceAsk:      ui.NewSignal(false),
+		forceTarget:   ui.NewSignal(""),
 	}
 	if b == nil {
 		return a
 	}
 	a.reload()
 	a.refreshDoctor()
+	a.syncPreferences()
 	if a.permStatus.Peek() == engine.CheckFail {
-		a.page.Set(pagePermission)
+		a.page.Set(pageSettings)
 	}
 	return a
 }
@@ -259,7 +293,7 @@ func (a *app) reload() {
 	a.loadAllHistory()
 }
 
-// refreshDoctor runs the doctor checks and stores what the permission page
+// refreshDoctor runs the doctor checks and stores what the settings page
 // shows.
 func (a *app) refreshDoctor() {
 	if a.b == nil {
@@ -587,8 +621,11 @@ func (a *app) loadAllHistory() {
 // openPage shows p in the main area and gives it fresh data.
 func (a *app) openPage(p page) {
 	switch p {
-	case pagePermission:
+	case pageSettings:
 		a.refreshDoctor()
+		a.syncPreferences()
+		a.syncLaunchAtLogin()
+		a.refreshCacheUsage()
 	case pageHistory:
 		a.loadAllHistory()
 	}
@@ -901,6 +938,13 @@ func (a *app) actFraction(id string) float64 {
 
 func (a *app) actErr(id string) string {
 	return a.lookupActValue(id).Err
+}
+
+// actCanContinue reports whether the failed upgrade of id may be retried
+// with the ad-hoc identity gate downgraded to a warning. Use it inside
+// bindings only.
+func (a *app) actCanContinue(id string) bool {
+	return a.lookupActValue(id).CanContinue
 }
 
 func (a *app) actStage(id string) string {

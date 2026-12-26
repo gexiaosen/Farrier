@@ -65,7 +65,12 @@ func (a *app) startCheck() {
 
 // startUpgrade upgrades one app in the background. Call it on the main
 // thread.
-func (a *app) startUpgrade(id string) {
+func (a *app) startUpgrade(id string) { a.startUpgradeWith(id, false) }
+
+// startUpgradeWith runs one upgrade; allowUnverifiedIdentity is set only
+// after the user confirmed installing an ad-hoc app with no verifiable
+// source signature.
+func (a *app) startUpgradeWith(id string, allowUnverifiedIdentity bool) {
 	if a.b == nil || a.busy.Peek() || a.checking.Peek() {
 		return
 	}
@@ -74,12 +79,14 @@ func (a *app) startUpgrade(id string) {
 		return
 	}
 	a.busy.Set(true)
+	a.notice.Set("")
 	a.setAct(id, activity{Stage: "queued"})
 	go func() {
 		res, err := a.b.Upgrade(context.Background(), target, engine.UpgradeOptions{
-			Relaunch: true,
-			Wait:     upgradeWait,
-			Progress: func(p engine.Progress) { a.post(func() { a.applyProgress(id, p) }) },
+			Relaunch:                a.relaunchEnabled(),
+			Wait:                    upgradeWait,
+			AllowUnverifiedIdentity: allowUnverifiedIdentity,
+			Progress:                func(p engine.Progress) { a.post(func() { a.applyProgress(id, p) }) },
 		})
 		a.post(func() {
 			a.busy.Set(false)
@@ -95,7 +102,8 @@ func (a *app) finishUpgrade(id, name string, res engine.UpgradeResult, err error
 		if msg == "" {
 			msg = err.Error()
 		}
-		a.setAct(id, activity{Stage: "failed", Err: msg})
+		canContinue := res.Checks != nil && res.Checks.AdHocIdentityRefusal()
+		a.setAct(id, activity{Stage: "failed", Err: msg, CanContinue: canContinue})
 		a.reload()
 		return
 	}
@@ -132,6 +140,7 @@ func (a *app) startUpgradeAll() {
 			apps = append(apps, app)
 		}
 	}
+	relaunch := a.relaunchEnabled()
 	a.busy.Set(true)
 	a.updateAct(func(m map[string]activity) {
 		for id := range targets {
@@ -141,7 +150,7 @@ func (a *app) startUpgradeAll() {
 	go func() {
 		for _, target := range apps {
 			_, _ = a.b.Upgrade(context.Background(), target, engine.UpgradeOptions{
-				Relaunch: true,
+				Relaunch: relaunch,
 				Wait:     upgradeWait,
 				Progress: func(p engine.Progress) {
 					a.post(func() { a.applyProgress(target.BundleID, p) })
@@ -194,9 +203,33 @@ func (a *app) applyProgress(id string, p engine.Progress) {
 		a.setAct(id, activity{Stage: "done"})
 	case engine.StageUpToDate, engine.StageSkipped:
 		a.setAct(id, activity{})
-	case engine.StageFailed, engine.StageCheckFailed, engine.StagePrepareFailed, engine.StageInstallFailed:
+	case engine.StagePrepareFailed:
+		canContinue := p.Prepared != nil && p.Prepared.Report != nil && p.Prepared.Report.AdHocIdentityRefusal()
+		a.setAct(id, activity{Stage: "failed", Err: p.Error, CanContinue: canContinue})
+	case engine.StageFailed, engine.StageCheckFailed, engine.StageInstallFailed:
 		a.setAct(id, activity{Stage: "failed", Err: p.Error})
 	}
+}
+
+// askContinueUpgrade opens the confirmation dialog for an ad-hoc update
+// that cannot be authenticated by its publisher.
+func (a *app) askContinueUpgrade(id string) {
+	if a.b == nil || a.busy.Peek() {
+		return
+	}
+	a.forceTarget.Set(id)
+	a.forceAsk.Set(true)
+}
+
+// confirmContinueUpgrade is the alert's destructive button: install the
+// update anyway with the identity gate downgraded to a warning.
+func (a *app) confirmContinueUpgrade() {
+	id := a.forceTarget.Peek()
+	a.forceAsk.Set(false)
+	if id == "" {
+		return
+	}
+	a.startUpgradeWith(id, true)
 }
 
 // skipRow remembers that the pending update of a row is skipped.
@@ -229,14 +262,11 @@ func (a *app) clearSkipRow(r row) {
 	}
 }
 
-// recheckPermissions runs the doctor checks again; when the App Management
-// permission is there, the window returns to the main page.
+// recheckPermissions runs the doctor checks again and reports the result;
+// the settings page stays open either way.
 func (a *app) recheckPermissions() {
 	a.refreshDoctor()
 	if a.permStatus.Peek() != engine.CheckFail {
-		if a.page.Peek() == pagePermission {
-			a.page.Set(pageMain)
-		}
 		if a.ctx != nil {
 			a.ctx.Toast("权限已就绪")
 		}
@@ -247,7 +277,7 @@ func (a *app) recheckPermissions() {
 	}
 }
 
-// repoURL is Farrier's source repository, opened from the diagnostics page.
+// repoURL is Farrier's source repository, opened from the settings page.
 const repoURL = "https://github.com/gexiaosen/Farrier"
 
 // toggleNav opens p in the main area, or returns to the updates list when p

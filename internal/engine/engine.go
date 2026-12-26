@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"net/http"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/gexiaosen/farrier/internal/check"
@@ -19,6 +20,7 @@ import (
 	"github.com/gexiaosen/farrier/internal/host"
 	"github.com/gexiaosen/farrier/internal/model"
 	"github.com/gexiaosen/farrier/internal/scan"
+	"github.com/gexiaosen/farrier/internal/settings"
 	"github.com/gexiaosen/farrier/internal/source"
 	"github.com/gexiaosen/farrier/internal/store"
 	"github.com/gexiaosen/farrier/recipes"
@@ -38,6 +40,9 @@ type Engine struct {
 	Client    *http.Client         // nil uses the default https-only clients
 	CacheDir  string               // download/staging root; "" means config.CacheDir()
 	Now       func() time.Time     // nil means time.Now
+
+	mu    sync.RWMutex
+	prefs *settings.Settings // nil until loaded or saved; literal engines see defaults
 }
 
 // Open opens the database at config.DBPath() and returns an Engine with the
@@ -47,10 +52,18 @@ func Open() (*Engine, error) {
 	if err != nil {
 		return nil, err
 	}
+	prefs, err := settings.Load()
+	if err != nil {
+		// A corrupt or unreadable settings file never blocks startup.
+		prefs = settings.Default()
+	}
+	cacheDir := prefs.EffectiveCacheDir()
 	return &Engine{
 		Store:     st,
 		OSVersion: host.OSVersion(),
-		GitHub:    source.GitHubOptions{CacheDir: filepath.Join(config.CacheDir(), "github")},
+		GitHub:    source.GitHubOptions{CacheDir: filepath.Join(cacheDir, "github")},
+		CacheDir:  cacheDir,
+		prefs:     &prefs,
 	}, nil
 }
 
@@ -96,11 +109,12 @@ func (e *Engine) Check(ctx context.Context) ([]check.Result, error) {
 			return nil, err
 		}
 	}
+	gh, client := e.sourceSnapshot()
 	results := check.Run(ctx, apps, check.Options{
 		OSVersion: e.OSVersion,
 		Recipes:   e.Recipes,
-		GitHub:    e.GitHub,
-		Client:    e.Client,
+		GitHub:    gh,
+		Client:    client,
 	})
 	now := e.now()
 	for _, r := range results {
@@ -170,8 +184,9 @@ func (e *Engine) HistoryAll(limit int) ([]store.HistoryEntry, error) {
 	return e.Store.AllHistory(limit)
 }
 
-// Doctor checks the machine Farrier runs on; see the package function.
-func (e *Engine) Doctor() []DoctorCheck { return Doctor() }
+// Doctor checks the machine Farrier runs on; see the package function. The
+// cache checks follow the engine's active cache directory.
+func (e *Engine) Doctor() []DoctorCheck { return DoctorAt(e.cacheRoot()) }
 
 // RecipeList returns the recipes the engine knows: its own or the built-in
 // ones.

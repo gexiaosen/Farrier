@@ -16,6 +16,7 @@ import (
 	"github.com/gexiaosen/farrier/internal/config"
 	"github.com/gexiaosen/farrier/internal/host"
 	"github.com/gexiaosen/farrier/internal/model"
+	"github.com/gexiaosen/farrier/internal/settings"
 	"github.com/gexiaosen/farrier/internal/store"
 	"github.com/gexiaosen/farrier/internal/update"
 	"github.com/gexiaosen/farrier/internal/verify"
@@ -81,7 +82,11 @@ step (M4).`,
 				fmt.Fprintf(w, "%s %s → %s\n", app.Name, displayVersion(app), candidateVersion(cand))
 				fmt.Fprintf(w, "  downloading %s\n", cand.DownloadURL)
 			}
-			prepared, perr := update.Prepare(ctx, app, cand, update.Options{OSVersion: host.OSVersion()})
+			cacheDir, _ := settings.Load()
+			prepared, perr := update.Prepare(ctx, app, cand, update.Options{
+				Dir:       cacheDir.EffectiveCacheDir(),
+				OSVersion: host.OSVersion(),
+			})
 			if prepared == nil {
 				if *jsonOut {
 					_ = writeJSON(w, verifyOutput{BundleID: app.BundleID, Error: perr.Error()})

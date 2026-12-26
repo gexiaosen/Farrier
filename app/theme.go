@@ -164,6 +164,25 @@ var (
 	}}
 )
 
+// pagePadding keeps the sidebar and page headers clear of the window
+// controls when the window uses TitleBarHidden. The top inset follows
+// c.TitleBar(), which is zero in full screen and in headless tests, so the
+// content runs to the top edge with room for the traffic lights only while
+// they are there.
+func (a *app) pagePadding(top, right, bottom, left float32) s.Attr {
+	if a.ctx == nil {
+		return s.Padding(top, right, bottom, left)
+	}
+	bar := a.ctx.TitleBar()
+	return s.Dynamic(func() s.Attr {
+		t := bar.Get().Bottom + 8
+		if t < top {
+			t = top
+		}
+		return s.Padding(t, right, bottom, left)
+	})
+}
+
 const sidebarWidth float32 = 304
 
 // Layout and text style roles.
@@ -172,12 +191,12 @@ var (
 
 	styleSidebar = s.Of(
 		s.Width(sidebarWidth), s.Height(s.Fill), s.MinHeight(0),
-		s.Padding(16, 16, 12, 16), s.Gap(12),
+		s.Gap(12),
 		s.BorderWidth(0, 1, 0, 0), s.BorderColor(cHairline),
 	)
 	styleAir = s.Of(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Width(s.Fill), s.Height(s.Fill), ui.GradientFill(airGradient))
 
-	stylePageBody = s.Of(s.Grow(1), s.Height(s.Fill), s.MinHeight(0), s.MinWidth(0), s.Padding(16, 20, 14, 20), s.Gap(12), s.Direction(s.Vertical))
+	stylePageBody = s.Of(s.Grow(1), s.Height(s.Fill), s.MinHeight(0), s.MinWidth(0), s.Gap(12), s.Direction(s.Vertical))
 
 	stylePageTitle = s.Of(s.FontSize(lucentType.ScreenTitle), s.FontWeight(lucentWeight.ScreenTitle), s.TextColor(cInkPrimary), s.NoWrap(true))
 	styleSection   = s.Of(s.FontSize(lucentType.Section), s.FontWeight(lucentWeight.Section), s.TextColor(cInkPrimary), s.NoWrap(true))

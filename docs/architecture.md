@@ -10,7 +10,7 @@
 
 ## 2. 设计原则
 
-1. **安全优先**：任何校验失败一律拒绝，宁可让用户手动装，也不放行可疑包。
+1. **安全优先**：硬校验失败一律拒绝，宁可让用户手动装，也不放行可疑包；唯一的显式例外是 ad-hoc App 缺少源侧签名的身份连续性拒绝——默认拒绝自动安装，用户明确确认信任来源后可由界面弹窗或 CLI `--allow-unverified-identity` 降级为警告，bundle id、版本、minOS、代码签名、源侧签名校验不因此放宽。
 2. **本地优先**：无账号、无服务端、无遥测。
 3. **核心只有一份**：扫描 / 判断 / 校验 / 替换逻辑全部在 `internal/`，CLI 与三端 UI 共用。
 4. **可脚本化**：CLI 是一等公民，`--json` 输出是 UI 与外部集成的稳定契约。
@@ -208,7 +208,7 @@ Idle → Checking → UpdateAvailable → Downloading → Verifying → Ready
 |---|---|
 | 有 team id（Developer ID / Apple Development） | 候选 team id 必须相同 |
 | 有 team id 且公证过（`spctl` → Notarized Developer ID） | 候选也必须公证 |
-| ad-hoc（无 team id，如 Selected） | 没有签名延续可验 → 必须过源侧签名（EdDSA 或 digest），否则拒绝自动安装，只给下载链接 |
+| ad-hoc（无 team id，如 Downie / Selected） | 没有签名延续可验 → 默认必须过源侧签名（EdDSA 或 digest），否则拒绝自动安装；该 identity 拒绝是唯一可被用户显式确认放行的检查（UI 弹窗「仍然继续安装」/ CLI `--allow-unverified-identity`），放行后 identity 记为 warn，其余硬门槛仍须通过 |
 
   > 免费分发的 App（比如 MiscKit：Apple Development 证书、未公证）落在第二档：只校验同 team id，不要求公证。
 - **下载**：仅 HTTPS；重定向后 scheme 仍须为 https；最大大小限制。
@@ -220,8 +220,8 @@ Idle → Checking → UpdateAvailable → Downloading → Verifying → Ready
 
 | 用途 | macOS | Linux | Windows |
 |---|---|---|---|
-| 数据（db、backups、jobs） | `~/Library/Application Support/Farrier/` | `~/.local/share/farrier/` | `%APPDATA%\Farrier\` |
-| 缓存（downloads、staging） | `~/Library/Caches/Farrier/` | `~/.cache/farrier/` | `%LOCALAPPDATA%\Farrier\` |
+| 数据（db、`settings.json`、backups、jobs） | `~/Library/Application Support/Farrier/` | `~/.local/share/farrier/` | `%APPDATA%\Farrier\` |
+| 缓存（downloads、staging；可在设置页改到自定义绝对目录） | `~/Library/Caches/Farrier/` | `~/.cache/farrier/` | `%LOCALAPPDATA%\Farrier\` |
 | 日志 | `~/Library/Logs/Farrier/` | `$XDG_STATE_HOME/farrier/` | `%LOCALAPPDATA%\Farrier\logs\` |
 
 ## 10. 编译与分发
