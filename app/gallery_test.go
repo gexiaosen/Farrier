@@ -143,7 +143,9 @@ func TestGallery(t *testing.T) {
 	// 13. Settings with a custom temp directory and cache usage.
 	{
 		fb := fixture()
-		fb.prefs = settings.Settings{AutoCheckOnLaunch: true, RelaunchAfterUpgrade: false, CacheDir: "/Volumes/External/FarrierCache"}
+		fb.prefs = settings.Default()
+		fb.prefs.RelaunchAfterUpgrade = false
+		fb.prefs.CacheDir = "/Volumes/External/FarrierCache"
 		fb.cacheBytes = 24_600_000
 		fb.backupCount = 3
 		fb.backupBytes = 356_000_000
@@ -189,5 +191,13 @@ func TestGallery(t *testing.T) {
 		a := newApp(fb)
 		tt := ui.NewTester(a.view, 1060, 700)
 		snap(tt, "16-notes-plain-text")
+	}
+	// 17. Settings in dark appearance: the appearance picker, the proxy
+	// switch, and the dark sidebar hero with the iris brand glow.
+	{
+		a := newApp(fixture())
+		tt := ui.NewTesterWith(a.view, 1060, 700, ui.TesterOptions{Dark: true})
+		mustClick(t, tt, "设置")
+		snap(tt, "17-settings-dark-appearance")
 	}
 }

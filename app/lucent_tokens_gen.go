@@ -6,7 +6,7 @@ package main
 import s "github.com/egoist/mygo/style"
 
 // lucentTokensSHA256 pins the resolved Lucent UI token document this file came from.
-const lucentTokensSHA256 = "f604def1d5736dad3e2bcc8d5c2f32e5659b7e0ed402733d4ea91cc9843ef290"
+const lucentTokensSHA256 = "8cd21c20725b48360e727a369511e334ccb586796ab8028f1a46e1381a6e4cb9"
 
 type lucentColorSet struct {
 	AirBase             s.Color
@@ -59,8 +59,8 @@ var (
 	lucentLight = lucentColorSet{
 		AirBase:             s.Hex("#F3F4F7"),
 		AirIce:              s.Hex("#E8F0F7"),
-		AirWarm:             s.Hex("#F5F1EB"),
-		AirMint:             s.Hex("#E7F1EC"),
+		AirWarm:             s.Hex("#F1EEFA"),
+		AirMint:             s.Hex("#E9F2F1"),
 		SurfaceContent:      s.Hex("#FFFFFF"),
 		SurfaceRaised:       s.Hex("#F5F6F8"),
 		SurfaceOverlay:      s.Hex("#F8F9FB"),
@@ -69,8 +69,8 @@ var (
 		InkTertiary:         s.Hex("#656A76"),
 		LineHairline:        s.Hex("#E4E6EB"),
 		LineStroke:          s.Hex("#C9CED8"),
-		BrandText:           s.Hex("#8C431A"),
-		BrandFill:           s.Hex("#8C431A"),
+		BrandText:           s.Hex("#4640B8"),
+		BrandFill:           s.Hex("#4640B8"),
 		BrandOnFill:         s.Hex("#FFFFFF"),
 		SelectionFill:       s.Hex("#24262D"),
 		SelectionOnFill:     s.Hex("#FFFFFF"),
@@ -103,10 +103,10 @@ var (
 		ChartSeries5:        s.Hex("#8C5C83"),
 	}
 	lucentDark = lucentColorSet{
-		AirBase:             s.Hex("#101115"),
-		AirIce:              s.Hex("#17202B"),
-		AirWarm:             s.Hex("#24211E"),
-		AirMint:             s.Hex("#18241F"),
+		AirBase:             s.Hex("#0E1017"),
+		AirIce:              s.Hex("#131C2E"),
+		AirWarm:             s.Hex("#181727"),
+		AirMint:             s.Hex("#111F27"),
 		SurfaceContent:      s.Hex("#1B1D23"),
 		SurfaceRaised:       s.Hex("#24272E"),
 		SurfaceOverlay:      s.Hex("#20232A"),
@@ -115,8 +115,8 @@ var (
 		InkTertiary:         s.Hex("#8F95A3"),
 		LineHairline:        s.Hex("#30343D"),
 		LineStroke:          s.Hex("#454B58"),
-		BrandText:           s.Hex("#E7A876"),
-		BrandFill:           s.Hex("#F0B183"),
+		BrandText:           s.Hex("#BDB8FF"),
+		BrandFill:           s.Hex("#BDB8FF"),
 		BrandOnFill:         s.Hex("#17181D"),
 		SelectionFill:       s.Hex("#E8EBF2"),
 		SelectionOnFill:     s.Hex("#17181D"),

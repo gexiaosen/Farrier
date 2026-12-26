@@ -109,7 +109,7 @@ func (e *Engine) Check(ctx context.Context) ([]check.Result, error) {
 			return nil, err
 		}
 	}
-	gh, client := e.sourceSnapshot()
+	gh, client, _ := e.sourceSnapshot()
 	results := check.Run(ctx, apps, check.Options{
 		OSVersion: e.OSVersion,
 		Recipes:   e.Recipes,

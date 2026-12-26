@@ -82,6 +82,8 @@ Farrier/
 │  ├─ verify/                   # verify.go · darwin.go
 │  ├─ install/                  # staging · job 文件 · 调 helper
 │  ├─ engine/                   # CLI 与 UI 共用核心：check / upgrade 进度 / skip / doctor
+│  ├─ sysproxy/                 # 系统代理传输层（macOS scutil --proxy，HTTP/HTTPS/SOCKS）
+│  ├─ settings/                 # 持久化偏好（外观模式、系统代理、临时目录、备份策略等）
 │  ├─ store/                    # SQLite + migrations
 │  ├─ config/                   # 目录约定、设置
 │  └─ recipes/                  # go:embed 内置配方

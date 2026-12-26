@@ -6,6 +6,8 @@ import (
 	"os"
 
 	"github.com/egoist/mygo"
+
+	"github.com/gexiaosen/farrier/internal/settings"
 )
 
 // system is the desktop integration the settings page needs. Tests inject
@@ -17,6 +19,8 @@ type system interface {
 	ChooseFolder(title, start string) (string, error)
 	// OpenPath opens a directory in the file manager.
 	OpenPath(path string) error
+	// SetAppearance applies the window appearance to native window chrome.
+	SetAppearance(settings.Appearance)
 }
 
 // mygoSystem is the real implementation backed by MyGo.
@@ -45,6 +49,17 @@ func (m mygoSystem) ChooseFolder(title, start string) (string, error) {
 		return "", err
 	}
 	return paths[0], nil
+}
+
+func (mygoSystem) SetAppearance(mode settings.Appearance) {
+	switch mode {
+	case settings.AppearanceLight:
+		mygo.Theme.SetSource(mygo.ThemeLight)
+	case settings.AppearanceDark:
+		mygo.Theme.SetSource(mygo.ThemeDark)
+	default:
+		mygo.Theme.SetSource(mygo.ThemeSystem)
+	}
 }
 
 func (mygoSystem) OpenPath(path string) error {

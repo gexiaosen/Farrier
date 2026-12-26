@@ -66,6 +66,7 @@ type fakeSys struct {
 	chooseTitle string
 	chooseStart string
 	opened      []string
+	appearances []settings.Appearance
 }
 
 func (f *fakeSys) OpenAtLogin() bool { return f.openAtLogin }
@@ -89,6 +90,10 @@ func (f *fakeSys) ChooseFolder(title, start string) (string, error) {
 func (f *fakeSys) OpenPath(path string) error {
 	f.opened = append(f.opened, path)
 	return nil
+}
+
+func (f *fakeSys) SetAppearance(mode settings.Appearance) {
+	f.appearances = append(f.appearances, mode)
 }
 
 func (f *fakeBackend) Settings() settings.Settings { return f.prefs }
@@ -1174,4 +1179,81 @@ func TestNotesFormats(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestSettingsAppearanceMode(t *testing.T) {
+	fb := fixture()
+	fs := &fakeSys{}
+	a := newApp(fb)
+	a.sys = fs
+	tt := newTestTester(a)
+	mustClick(t, tt, "设置")
+	for _, want := range []string{"外观", "跟随系统", "白天", "黑夜"} {
+		if !tt.HasText(want) {
+			t.Fatalf("settings page missing %q: %q", want, tt.Texts())
+		}
+	}
+
+	// Dark applies at once to the live theme, native chrome and settings.
+	mustClick(t, tt, "黑夜")
+	waitFor(t, tt, "dark appearance applied", func() bool {
+		return fb.prefs.Appearance == settings.AppearanceDark && a.appearanceMode == settings.AppearanceDark && a.ctx.Theme().Dark
+	})
+	if len(fs.appearances) == 0 || fs.appearances[len(fs.appearances)-1] != settings.AppearanceDark {
+		t.Errorf("native appearances = %v, want last dark", fs.appearances)
+	}
+
+	// Light overrides a dark OS appearance.
+	mustClick(t, tt, "白天")
+	waitFor(t, tt, "light appearance applied", func() bool {
+		return fb.prefs.Appearance == settings.AppearanceLight && !a.ctx.Theme().Dark
+	})
+	if len(fs.appearances) == 0 || fs.appearances[len(fs.appearances)-1] != settings.AppearanceLight {
+		t.Errorf("native appearances = %v, want last light", fs.appearances)
+	}
+
+	// Follow system returns to the OS appearance.
+	tt.SetDark(true)
+	mustClick(t, tt, "跟随系统")
+	waitFor(t, tt, "system appearance follows dark OS", func() bool {
+		return fb.prefs.Appearance == settings.AppearanceSystem && a.ctx.Theme().Dark
+	})
+	if len(fs.appearances) == 0 || fs.appearances[len(fs.appearances)-1] != settings.AppearanceSystem {
+		t.Errorf("native appearances = %v, want last system", fs.appearances)
+	}
+}
+
+func TestSettingsDarkPreferenceAppliesOnOpen(t *testing.T) {
+	fb := fixture()
+	fb.prefs.Appearance = settings.AppearanceDark
+	a := newApp(fb)
+	tt := ui.NewTester(a.view, 1000, 700)
+	tt.Frame()
+	if !a.ctx.Theme().Dark {
+		t.Fatal("saved dark appearance should theme the window on the first frame")
+	}
+	if a.appearance.Peek() != 2 {
+		t.Fatalf("appearance signal = %d, want dark", a.appearance.Peek())
+	}
+}
+
+func TestSettingsUseSystemProxy(t *testing.T) {
+	fb := fixture()
+	a := newApp(fb)
+	tt := newTestTester(a)
+	mustClick(t, tt, "设置")
+	if !tt.HasText("使用系统代理") {
+		t.Fatalf("settings page missing proxy toggle: %q", tt.Texts())
+	}
+	mustClick(t, tt, "使用系统代理")
+	waitFor(t, tt, "proxy off saved", func() bool { return !fb.prefs.UseSystemProxy && !a.useSystemProxy.Peek() })
+	mustClick(t, tt, "使用系统代理")
+	waitFor(t, tt, "proxy on saved", func() bool { return fb.prefs.UseSystemProxy && a.useSystemProxy.Peek() })
+
+	fb.saveErr = errors.New("disk full")
+	mustClick(t, tt, "使用系统代理")
+	waitFor(t, tt, "proxy save failure", func() bool { return tt.HasText("保存设置失败：disk full") })
+	if !a.useSystemProxy.Peek() {
+		t.Error("proxy switch should revert after a failed save")
+	}
 }

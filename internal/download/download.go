@@ -64,6 +64,12 @@ type Result struct {
 // NewHTTPClient returns the client downloads use: https only (redirects
 // included), no overall timeout (archives can be large).
 func NewHTTPClient() *http.Client {
+	return NewHTTPClientWithTransport(nil)
+}
+
+// NewHTTPClientWithTransport is NewHTTPClient with a custom transport, used
+// by the engine to route downloads through the system proxy.
+func NewHTTPClientWithTransport(rt http.RoundTripper) *http.Client {
 	return &http.Client{
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) >= maxRedirects {
@@ -74,6 +80,7 @@ func NewHTTPClient() *http.Client {
 			}
 			return nil
 		},
+		Transport: rt,
 	}
 }
 

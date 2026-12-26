@@ -133,18 +133,21 @@ type app struct {
 	allHist *ui.Signal[[]store.HistoryEntry] // history across every app
 
 	// Settings page state.
-	autoCheck     *ui.Signal[bool]
-	relaunch      *ui.Signal[bool]
-	launchAtLogin *ui.Signal[bool]
-	cacheDir      *ui.Signal[string] // custom override; "" means default
-	cachePath     *ui.Signal[string] // effective directory shown to the user
-	cacheBytes    *ui.Signal[int64]
-	keepBackups   *ui.Signal[bool] // keep the last previous-version backup
-	backupCount   *ui.Signal[int]  // previous-version backups on disk
-	backupBytes   *ui.Signal[int64]
-	checksOpen    *ui.Signal[bool]
-	forceAsk      *ui.Signal[bool]   // ad-hoc override confirmation dialog
-	forceTarget   *ui.Signal[string] // app whose update waits for confirmation
+	appearance     *ui.Signal[int] // 0 follows the OS, 1 light, 2 dark
+	useSystemProxy *ui.Signal[bool]
+	appearanceMode settings.Appearance // active appearance, mirrored to the OS
+	autoCheck      *ui.Signal[bool]
+	relaunch       *ui.Signal[bool]
+	launchAtLogin  *ui.Signal[bool]
+	cacheDir       *ui.Signal[string] // custom override; "" means default
+	cachePath      *ui.Signal[string] // effective directory shown to the user
+	cacheBytes     *ui.Signal[int64]
+	keepBackups    *ui.Signal[bool] // keep the last previous-version backup
+	backupCount    *ui.Signal[int]  // previous-version backups on disk
+	backupBytes    *ui.Signal[int64]
+	checksOpen     *ui.Signal[bool]
+	forceAsk       *ui.Signal[bool]   // ad-hoc override confirmation dialog
+	forceTarget    *ui.Signal[string] // app whose update waits for confirmation
 
 	md markdownOptions
 
@@ -186,19 +189,22 @@ func newApp(b backend) *app {
 		hist:         ui.NewSignalFunc([]store.HistoryEntry(nil), slices.Equal),
 		allHist:      ui.NewSignalFunc([]store.HistoryEntry(nil), slices.Equal),
 
-		autoCheck:     ui.NewSignal(true),
-		relaunch:      ui.NewSignal(true),
-		launchAtLogin: ui.NewSignal(false),
-		cacheDir:      ui.NewSignal(""),
-		cachePath:     ui.NewSignal(config.CacheDir()),
-		cacheBytes:    ui.NewSignal(int64(0)),
-		keepBackups:   ui.NewSignal(false),
-		backupCount:   ui.NewSignal(0),
-		backupBytes:   ui.NewSignal(int64(0)),
-		checksOpen:    ui.NewSignal(false),
-		forceAsk:      ui.NewSignal(false),
-		forceTarget:   ui.NewSignal(""),
-		iconCache:     map[string]*ui.Bitmap{},
+		appearanceMode: settings.AppearanceSystem,
+		autoCheck:      ui.NewSignal(true),
+		relaunch:       ui.NewSignal(true),
+		appearance:     ui.NewSignal(0),
+		useSystemProxy: ui.NewSignal(true),
+		launchAtLogin:  ui.NewSignal(false),
+		cacheDir:       ui.NewSignal(""),
+		cachePath:      ui.NewSignal(config.CacheDir()),
+		cacheBytes:     ui.NewSignal(int64(0)),
+		keepBackups:    ui.NewSignal(false),
+		backupCount:    ui.NewSignal(0),
+		backupBytes:    ui.NewSignal(int64(0)),
+		checksOpen:     ui.NewSignal(false),
+		forceAsk:       ui.NewSignal(false),
+		forceTarget:    ui.NewSignal(""),
+		iconCache:      map[string]*ui.Bitmap{},
 		md: markdownOptions{
 			PreserveLineBreaks: true,
 			HTML:               renderHTMLNotes,

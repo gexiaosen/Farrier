@@ -23,7 +23,7 @@ var filterLabels = [3]string{"可更新", "已跳过", "全部"}
 func (a *app) view() {
 	c := ui.Current()
 	a.ctx = c
-	c.SetThemes(lucentThemes())
+	a.applyThemeForAppearance()
 	a.watchState()
 	ui.Shortcut(ui.Cmd, ui.KeyR, a.startCheck)
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyU, a.startUpgradeAll)
@@ -101,7 +101,7 @@ func (a *app) sidebar() {
 	})
 }
 
-// emblem is Farrier's mark: a horseshoe drawn for this app on a warm brand
+// emblem is Farrier's mark: a horseshoe drawn for this app on an iris brand
 // tile.
 func (a *app) emblem(size float32) {
 	ui.Box().Style(s.Of(
@@ -527,7 +527,7 @@ func (a *app) banner() {
 // inside updates through bindings without a rebuild.
 func (a *app) detailPane() {
 	ui.ScrollView().Style(s.Of(s.Grow(1), s.Width(s.Fill), s.MinHeight(0))).Children(func() {
-		ui.Column().Style(s.Of(s.Width(s.Fill), s.Padding(0, 2, 4, 0), s.Gap(14))).Children(func() {
+		ui.Column().Style(s.Of(s.Width(s.Fill), s.Padding(0), s.Gap(14))).Children(func() {
 			ui.Dynamic(func() {
 				r, ok := a.selectedRow()
 				if !ok {

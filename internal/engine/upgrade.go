@@ -126,12 +126,12 @@ func (e *Engine) Upgrade(ctx context.Context, app model.InstalledApp, opts Upgra
 		emit(Progress{Stage: StageFailed, Error: err.Error()})
 		return out, err
 	}
-	gh, client := e.sourceSnapshot()
+	gh, sourceClient, downloadClient := e.sourceSnapshot()
 	res := check.Run(ctx, []model.InstalledApp{app}, check.Options{
 		OSVersion: e.OSVersion,
 		Recipes:   e.Recipes,
 		GitHub:    gh,
-		Client:    client,
+		Client:    sourceClient,
 	})[0]
 
 	switch res.Status {
@@ -174,7 +174,7 @@ func (e *Engine) Upgrade(ctx context.Context, app model.InstalledApp, opts Upgra
 	prepared, perr := update.Prepare(ctx, app, cand, update.Options{
 		Dir:       e.cacheRoot(),
 		OSVersion: e.OSVersion,
-		Client:    client,
+		Client:    downloadClient,
 		Download:  dlOpts,
 
 		AllowUnverifiedIdentity: opts.AllowUnverifiedIdentity,

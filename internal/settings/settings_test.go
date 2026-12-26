@@ -16,14 +16,17 @@ func TestLoadMissingFileYieldsDefaults(t *testing.T) {
 	if s != Default() {
 		t.Fatalf("got %+v, want defaults %+v", s, Default())
 	}
-	if !s.AutoCheckOnLaunch || !s.RelaunchAfterUpgrade {
+	if !s.AutoCheckOnLaunch || !s.RelaunchAfterUpgrade || !s.UseSystemProxy {
 		t.Fatalf("default toggles should be on: %+v", s)
+	}
+	if s.Appearance != AppearanceSystem {
+		t.Fatalf("default appearance = %q, want system", s.Appearance)
 	}
 }
 
 func TestSaveLoadRoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "nested", "settings.json")
-	want := Settings{AutoCheckOnLaunch: false, RelaunchAfterUpgrade: false, CacheDir: "/tmp/farrier-cache"}
+	want := Settings{AutoCheckOnLaunch: false, RelaunchAfterUpgrade: false, CacheDir: "/tmp/farrier-cache", Appearance: AppearanceDark, UseSystemProxy: false}
 	if err := SaveFile(path, want); err != nil {
 		t.Fatalf("SaveFile: %v", err)
 	}
@@ -103,5 +106,34 @@ func TestValidateCacheDir(t *testing.T) {
 	}
 	if err := ValidateCacheDir(file); err == nil {
 		t.Fatal("a file path should be rejected")
+	}
+}
+
+func TestOldSettingsFileKeepsNewDefaults(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	if err := os.WriteFile(path, []byte(`{"auto_check_on_launch":false,"relaunch_after_upgrade":true}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, err := LoadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.AutoCheckOnLaunch {
+		t.Error("saved auto check preference was lost")
+	}
+	if !got.UseSystemProxy {
+		t.Error("missing use_system_proxy should default to on")
+	}
+	if got.Appearance != AppearanceSystem {
+		t.Errorf("missing appearance = %q, want system", got.Appearance)
+	}
+}
+
+func TestNormalizedFixesUnknownAppearance(t *testing.T) {
+	if got := (Settings{Appearance: "sepia"}).Normalized().Appearance; got != AppearanceSystem {
+		t.Fatalf("appearance = %q, want system", got)
+	}
+	if got := (Settings{Appearance: AppearanceLight}).Normalized().Appearance; got != AppearanceLight {
+		t.Fatalf("appearance = %q, want light", got)
 	}
 }

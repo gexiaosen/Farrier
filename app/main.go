@@ -117,6 +117,9 @@ func main() {
 	a := newApp(b)
 	a.version = mygo.App.Version()
 	a.sys = mygoSystem{parent: func() *mygo.Window { return a.mygoWin }}
+	if a.sys != nil {
+		a.sys.SetAppearance(a.appearanceMode)
+	}
 	if err != nil {
 		a.notice.Set("无法打开 Farrier 数据：" + err.Error())
 	}

@@ -28,9 +28,16 @@ const (
 // NewHTTPClient returns the client Farrier uses for update sources: https
 // only (redirects included), a 15s timeout, and Farrier's User-Agent.
 func NewHTTPClient() *http.Client {
+	return NewHTTPClientWithTransport(nil)
+}
+
+// NewHTTPClientWithTransport is NewHTTPClient with a custom transport, used
+// by the engine to route source requests through the system proxy.
+func NewHTTPClientWithTransport(rt http.RoundTripper) *http.Client {
 	return &http.Client{
 		Timeout:       feedTimeout,
 		CheckRedirect: checkRedirect,
+		Transport:     rt,
 	}
 }
 

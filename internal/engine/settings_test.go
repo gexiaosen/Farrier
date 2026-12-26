@@ -3,10 +3,12 @@
 package engine
 
 import (
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gexiaosen/farrier/internal/settings"
 )
@@ -25,7 +27,7 @@ func TestSaveSettingsPersistsAndMovesCache(t *testing.T) {
 	e.GitHub.CacheDir = filepath.Join(home, "cache", "github")
 
 	custom := filepath.Join(home, "custom-cache")
-	want := settings.Settings{AutoCheckOnLaunch: false, RelaunchAfterUpgrade: true, CacheDir: custom, KeepBackups: true}
+	want := settings.Settings{AutoCheckOnLaunch: false, RelaunchAfterUpgrade: true, CacheDir: custom, KeepBackups: true, Appearance: settings.AppearanceDark, UseSystemProxy: true}
 	if err := e.SaveSettings(want); err != nil {
 		t.Fatalf("SaveSettings: %v", err)
 	}
@@ -178,5 +180,45 @@ func TestBackupUsageAndClean(t *testing.T) {
 	}
 	if count, bytes = e.BackupUsage(); count != 0 || bytes != 0 {
 		t.Fatalf("after clean: (%d, %d), want (0, 0)", count, bytes)
+	}
+}
+
+func TestSourceSnapshotBuildsClientsFromProxyPreference(t *testing.T) {
+	t.Setenv("FARRIER_HOME", t.TempDir())
+	e := &Engine{}
+
+	prefs := settings.Default()
+	prefs.UseSystemProxy = false
+	if err := e.SaveSettings(prefs); err != nil {
+		t.Fatalf("SaveSettings: %v", err)
+	}
+	_, src, dl := e.sourceSnapshot()
+	if src.Timeout != 15*time.Second || dl.Timeout != 0 {
+		t.Errorf("timeouts: source=%v download=%v", src.Timeout, dl.Timeout)
+	}
+	for name, c := range map[string]*http.Client{"source": src, "download": dl} {
+		tr, ok := c.Transport.(*http.Transport)
+		if !ok || tr.Proxy != nil {
+			t.Errorf("%s client should connect directly when proxy is off: %#v", name, c.Transport)
+		}
+	}
+
+	prefs.UseSystemProxy = true
+	if err := e.SaveSettings(prefs); err != nil {
+		t.Fatalf("SaveSettings: %v", err)
+	}
+	_, src, dl = e.sourceSnapshot()
+	for name, c := range map[string]*http.Client{"source": src, "download": dl} {
+		tr, ok := c.Transport.(*http.Transport)
+		if !ok || tr.Proxy == nil {
+			t.Errorf("%s client should consult the system proxy when on", name)
+		}
+	}
+
+	injected := &http.Client{}
+	e.Client = injected
+	_, src, dl = e.sourceSnapshot()
+	if src != injected || dl != injected {
+		t.Error("an injected Client must be used as-is")
 	}
 }

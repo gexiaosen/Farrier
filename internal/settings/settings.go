@@ -17,6 +17,15 @@ import (
 	"github.com/gexiaosen/farrier/internal/config"
 )
 
+// Appearance is the window's light/dark preference. "" normalizes to system.
+type Appearance string
+
+const (
+	AppearanceSystem Appearance = "system"
+	AppearanceLight  Appearance = "light"
+	AppearanceDark   Appearance = "dark"
+)
+
 // Settings is the persisted preference set shown on the settings page.
 type Settings struct {
 	// AutoCheckOnLaunch runs one update check when the app opens.
@@ -31,11 +40,21 @@ type Settings struct {
 	// upgrade (one per app). Off by default: the backup is removed once the
 	// new version is in place so Farrier does not accumulate old copies.
 	KeepBackups bool `json:"keep_backups"`
+	// Appearance selects the light or dark theme, or follows the OS.
+	Appearance Appearance `json:"appearance,omitempty"`
+	// UseSystemProxy routes source checks and downloads through the OS
+	// proxy settings instead of connecting directly.
+	UseSystemProxy bool `json:"use_system_proxy"`
 }
 
 // Default returns the out-of-the-box preferences.
 func Default() Settings {
-	return Settings{AutoCheckOnLaunch: true, RelaunchAfterUpgrade: true}
+	return Settings{
+		AutoCheckOnLaunch:    true,
+		RelaunchAfterUpgrade: true,
+		Appearance:           AppearanceSystem,
+		UseSystemProxy:       true,
+	}
 }
 
 // Path returns the settings file location under the data directory.
@@ -69,6 +88,11 @@ func LoadFile(path string) (Settings, error) {
 // otherwise resolve against whatever working directory Farrier was started
 // from.
 func (s Settings) Normalized() Settings {
+	switch s.Appearance {
+	case AppearanceLight, AppearanceDark, AppearanceSystem:
+	default:
+		s.Appearance = AppearanceSystem
+	}
 	s.CacheDir = strings.TrimSpace(s.CacheDir)
 	if s.CacheDir != "" {
 		if filepath.IsAbs(s.CacheDir) {

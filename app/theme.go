@@ -30,10 +30,10 @@ var (
 	cBrandText    = s.LightDark(lucentLight.BrandText, lucentDark.BrandText)
 	cBrandFill    = s.LightDark(lucentLight.BrandFill, lucentDark.BrandFill)
 	cBrandOnFill  = s.LightDark(lucentLight.BrandOnFill, lucentDark.BrandOnFill)
-	// The selection lens uses the brand roles (warm leather in light, warm
-	// sand in dark) instead of the core near-black selection fill, so a
-	// selected row reads as part of Farrier's identity; brand.fill/onFill
-	// is contrast-audited in both themes.
+	// The selection lens uses the brand roles (iris in light, lavender in
+	// dark) instead of the core near-black selection fill, so a selected row
+	// reads as part of Farrier's identity; brand.fill/onFill is
+	// contrast-audited in both themes.
 	cSelFill      = s.LightDark(lucentLight.BrandFill, lucentDark.BrandFill)
 	cSelOnFill    = s.LightDark(lucentLight.BrandOnFill, lucentDark.BrandOnFill)
 	cHover        = s.LightDark(lucentLight.ControlHover, lucentDark.ControlHover)
@@ -155,7 +155,7 @@ var (
 		{Color: cAirMint.Alpha(0), At: 1},
 	}}
 	brandGlow = ui.RadialGradient{Stops: []ui.GradientStop{
-		{Color: cBrandFill.Alpha(0.30), At: 0},
+		{Color: cBrandFill.Alpha(0.16), At: 0},
 		{Color: cBrandFill.Alpha(0), At: 1},
 	}}
 	emblemGradient = ui.LinearGradient{Angle: 140, Oklab: true, Stops: []ui.GradientStop{

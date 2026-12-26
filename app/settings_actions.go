@@ -46,6 +46,77 @@ func (a *app) applyPrefs(p settings.Settings) {
 	a.cacheDir.Set(p.CacheDir)
 	a.cachePath.Set(p.EffectiveCacheDir())
 	a.keepBackups.Set(p.KeepBackups)
+	a.appearance.Set(appearanceIndex(p.Appearance))
+	a.useSystemProxy.Set(p.UseSystemProxy)
+	a.appearanceMode = p.Appearance
+}
+
+// appearanceLabels are the segmented control's choices, in signal order.
+var appearanceLabels = [3]string{"跟随系统", "白天", "黑夜"}
+
+func appearanceIndex(m settings.Appearance) int {
+	switch m {
+	case settings.AppearanceLight:
+		return 1
+	case settings.AppearanceDark:
+		return 2
+	default:
+		return 0
+	}
+}
+
+func appearanceFromIndex(i int) settings.Appearance {
+	switch i {
+	case 1:
+		return settings.AppearanceLight
+	case 2:
+		return settings.AppearanceDark
+	default:
+		return settings.AppearanceSystem
+	}
+}
+
+// applyThemeForAppearance switches the live MyGo theme to the active
+// appearance: an explicit light/dark theme, or following the OS.
+func (a *app) applyThemeForAppearance() {
+	if a.ctx == nil {
+		return
+	}
+	switch a.appearanceMode {
+	case settings.AppearanceLight:
+		a.ctx.SetTheme(lucentTheme(false))
+	case settings.AppearanceDark:
+		a.ctx.SetTheme(lucentTheme(true))
+	default:
+		a.ctx.SetThemes(lucentThemes())
+	}
+}
+
+// applyAppearance applies the active appearance both to the live view and
+// to native window chrome.
+func (a *app) applyAppearance(mode settings.Appearance) {
+	a.appearanceMode = mode
+	if a.sys != nil {
+		a.sys.SetAppearance(mode)
+	}
+	a.applyThemeForAppearance()
+}
+
+// onAppearanceChange persists the segmented appearance choice and applies it
+// immediately, reverting to the saved value if saving fails.
+func (a *app) onAppearanceChange() {
+	if a.b == nil {
+		a.applyAppearance(appearanceFromIndex(a.appearance.Peek()))
+		return
+	}
+	a.savePreferenceToggle()
+	a.applyAppearance(a.appearanceMode)
+}
+
+// onUseSystemProxyChange persists the proxy switch; the engine reads the
+// saved preference on the next check or download.
+func (a *app) onUseSystemProxyChange() {
+	a.savePreferenceToggle()
 }
 
 // syncLaunchAtLogin reads the system login item state when available.
@@ -73,11 +144,14 @@ func (a *app) savePreferenceToggle() {
 	p.AutoCheckOnLaunch = a.autoCheck.Peek()
 	p.RelaunchAfterUpgrade = a.relaunch.Peek()
 	p.KeepBackups = a.keepBackups.Peek()
+	p.Appearance = appearanceFromIndex(a.appearance.Peek())
+	p.UseSystemProxy = a.useSystemProxy.Peek()
 	if err := a.b.SaveSettings(p); err != nil {
 		a.notice.Set("保存设置失败：" + err.Error())
 		a.applyPrefs(a.b.Settings())
 		return
 	}
+	a.appearanceMode = p.Appearance
 	a.applyPrefs(p)
 	a.clearSettingsNotice()
 }

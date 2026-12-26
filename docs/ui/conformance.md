@@ -1,6 +1,6 @@
 # Farrier UI — Lucent UI Conformance Record
 
-> 状态日期：2026-12-26 · core `0.3.0-draft` · resolved token sha256 `f604def1d5736dad3e2bcc8d5c2f32e5659b7e0ed402733d4ea91cc9843ef290`
+> 状态日期：2026-12-26 · core `0.3.0-draft` · resolved token sha256 `8cd21c20725b48360e727a369511e334ccb586796ab8028f1a46e1381a6e4cb9`
 > 契约原文：[`app/DESIGN.md`](../../app/DESIGN.md) · 令牌源：[`app/lucent.overrides.json`](../../app/lucent.overrides.json) → [`app/tokens.resolved.json`](../../app/tokens.resolved.json) → [`app/lucent_tokens_gen.go`](../../app/lucent_tokens_gen.go)
 > 证据状态只用 `pass` / `fail` / `unverified`；静态检查不等于视觉、无障碍或 120fps 认证。
 
@@ -9,7 +9,7 @@
 | Level | 含义 | 本项目状态 | 依据 |
 |---|---|---|---|
 | L0 Token-ready | 令牌与项目差异可解析、可审计、生成物无漂移 | **pass** | resolver `--check` PASS；`audit.py --self-check` PASS（733 项静态检查，最低组合对比度 4.54:1）；`gen_lucent_go.py --check` PASS；CI 已加漂移检查 |
-| L1 Component-complete | 共享组件契约已实现且有状态矩阵/键盘/读屏/编译证据 | **部分 pass** | 状态矩阵与键盘/菜单/设置/继续安装交互有无窗口测试（28 个）；MyGo 原生读屏（VoiceOver）实机朗读未测 → unverified |
+| L1 Component-complete | 共享组件契约已实现且有状态矩阵/键盘/读屏/编译证据 | **部分 pass** | 状态矩阵与键盘/菜单/设置/外观/代理/继续安装交互有无窗口测试（31 个）；MyGo 原生读屏（VoiceOver）实机朗读未测 → unverified |
 | L2 Cross-project | 同一 core 在两种产品形态上验证 | **unverified** | 仅 Farrier 单项目接入；未做第二产品或跨项目 golden 对照 |
 | L3 Production | 真机无障碍 + Release 设备动效 + 生产 golden | **unverified** | 未采集 VoiceOver、真机 Reduce Motion/Transparency 人工确认、Release 帧轨迹 |
 
@@ -38,13 +38,13 @@ cd app && FARRIER_GALLERY_DIR=../docs/ui/gallery go test -count=1 -run TestGalle
 | 检查更新 / 错误 / 无源 | `TestCheckUpdates`（未检查空态 → 1 个更新 + 1 个失败 → 全部 tab 状态解释） | pass |
 | 搜索 / 排序 | `TestSearchFiltersList`（输入过滤、无匹配空态、清空恢复）、`TestSortMenu`（popover 菜单按体积/按名称） | pass |
 | 更新记录页 | `TestHistoryPage`（摘要计数、成功/失败行、返回与侧栏 toggle）、`TestHistoryPageEmpty` | pass |
-| 设置页（替代权限与自检） | `TestSettingsPageOnboarding`（权限缺失启动直落设置页 + 8 项折叠摘要；重新检查刷新）、`TestSettingsDiagnosticsFold`（完整自检默认折叠，展开/收起）、`TestDiagnosticsCopyAndRepo`（剪贴板诊断文本、GitHub 链接）、`TestSettingsGeneralToggles`（自动检查/更新后重开开关保存）、`TestSettingsLaunchAtLogin`（登录项切换与失败回滚）、`TestSettingsStorageCard`（临时目录更改/自定义/恢复默认/清理）、`TestSettingsBackupsToggleAndClean`（备份占用、保留开关持久化并透传升级、清理备份）、`TestSettingsClickAppOpensDetail`（设置页点击其他/已选中 App 都跳详情）、`TestSettingsAutoCheckOnLaunch`（启动后自动检查） | pass |
+| 设置页（替代权限与自检） | `TestSettingsPageOnboarding`（权限缺失启动直落设置页 + 权限卡前置 + 8 项折叠摘要；重新检查刷新）、`TestSettingsDiagnosticsFold`（完整自检默认折叠，展开/收起）、`TestDiagnosticsCopyAndRepo`（剪贴板诊断文本、GitHub 链接）、`TestSettingsGeneralToggles`（自动检查/更新后重开开关保存）、`TestSettingsLaunchAtLogin`（登录项切换与失败回滚）、`TestSettingsStorageCard`（临时目录更改/自定义/恢复默认/清理）、`TestSettingsBackupsToggleAndClean`（备份占用、保留开关持久化并透传升级、清理备份）、`TestSettingsClickAppOpensDetail`（设置页点击其他/已选中 App 都跳详情）、`TestSettingsAutoCheckOnLaunch`（启动后自动检查）、`TestSettingsAppearanceMode`（跟随系统/白天/黑夜即时切换主题、保存与原生外观同步）、`TestSettingsDarkPreferenceAppliesOnOpen`（已保存深色在首帧生效）、`TestSettingsUseSystemProxy`（代理开关保存与失败回滚）；`internal/sysproxy` 覆盖 scutil HTTP/HTTPS/SOCKS/PAC 解析，`internal/engine` 覆盖按代理开关选择源/下载客户端与超时；`internal/settings` 覆盖旧配置缺字段默认与外观归一化 | pass |
 | 上下文菜单 | `TestRowContextMenu`（右键 → 复制 Bundle ID；右键 → 跳过此版本） | pass |
 | 键盘 | `TestKeyboardShortcuts`（`Cmd+R` 检查更新、`Cmd+Shift+U` 全部更新）、`TestKeyboardListNavigation`（列表 ↓/↑ 切换选中并刷新详情） | pass（结构） |
 | Reduce Motion / Dark / Reduce Transparency | `TestReduceMotionAndDarkStillWork`：三种 `ui.TesterOptions` 下关键信息与操作可达、`Untracked()==0`；状态图 `10-reduce-motion.jpg` | pass（无窗口）；真机系统开关人工确认 unverified |
 | 无数据库降级 | `TestNoDatabase`：错误横幅、空列表、检查更新不 panic、历史空态、设置页自检未运行空态 | pass |
 | 200% 文本缩放 / 长英文 / RTL | 未执行 | unverified |
-| 视觉 golden 像素对照 | 图库 16 张（`golden-manifest.json`）由 `ui.Tester.Image()` 固定时钟渲染并人工目检；未建立跨机器阈值对照 | unverified |
+| 视觉 golden 像素对照 | 图库 17 张（`golden-manifest.json`）由 `ui.Tester.Image()` 固定时钟渲染并人工目检；未建立跨机器阈值对照 | unverified |
 | 真机读屏（VoiceOver） | 未执行 | unverified |
 | 丰富动效 / 120fps | 未采集 Release 设备 trace | unverified（见 [`motion-benchmark.md`](motion-benchmark.md)） |
 
@@ -55,7 +55,7 @@ cd app && FARRIER_GALLERY_DIR=../docs/ui/gallery go test -count=1 -run TestGalle
 | ID | 文件 | 状态 |
 |---|---|---|
 | GAL-01 | `gallery/01-updates-light.jpg` | 浅色 · 2 个更新 · Tingo 选中 |
-| GAL-02 | `gallery/02-updates-dark.jpg` | 深色 · 同状态（选中行按 core 令牌为浅色透镜） |
+| GAL-02 | `gallery/02-updates-dark.jpg` | 深色 · 同状态（靛蓝品牌浅色透镜、淡紫选中行、收敛柔光的新暗色英雄卡） |
 | GAL-03 | `gallery/03-upgrade-progress.jpg` | 下载 50%（7.3 MB / 14.6 MB）· 四步进度 · 数字 morph 目标 |
 | GAL-04 | `gallery/04-upgrade-failed.jpg` | 升级失败 · 红色描边进度卡 + 错误原因 |
 | GAL-05 | `gallery/05-skipped-empty.jpg` | 已跳过空态 |
@@ -70,12 +70,15 @@ cd app && FARRIER_GALLERY_DIR=../docs/ui/gallery go test -count=1 -run TestGalle
 | GAL-14 | `gallery/14-notes-html.jpg` | 更新说明 · HTML 片段渲染为加粗小标题与列表，无原始标签/CSS |
 | GAL-15 | `gallery/15-notes-url-link.jpg` | 更新说明 · 仅 URL（Sparkle releaseNotesLink）显示链接卡与「查看更新说明」按钮 |
 | GAL-16 | `gallery/16-notes-plain-text.jpg` | 更新说明 · 纯文本保留两行换行 |
+| GAL-17 | `gallery/17-settings-dark-appearance.jpg` | 设置页 · 深色外观选择器（跟随系统/白天/黑夜）+ 使用系统代理开关 + 新品牌暗色侧栏英雄卡 |
 
 ## 4. 已知偏差与未完成项
 
 - **读屏**：控件有可读标签（按钮 `Label`、列表 `RowLabel`、搜索框 `Label`、popover 菜单项文本），但未做 VoiceOver 实机朗读与焦点顺序录音。
 - **RTL / 200% 缩放 / 长英文**：本轮未测；`s.SingleLine(true)` 的文案在极窄宽度下会省略，但没有截图证据。
-- **选中行配色**：列表/分段选中透镜统一使用品牌角色 `brand.fill/onFill`（浅色 `#8C431A`/`#FFFFFF`，深色 `#F0B183`/`#17181D`），由对比度审计保护；hover 是未选中时才显示的绝对定位半透明层，避免选中行叠灰。
+- **选中行配色**：列表/分段选中透镜统一使用品牌角色 `brand.fill/onFill`（浅色靛蓝 `#4640B8`/`#FFFFFF`，深色淡紫 `#BDB8FF`/`#17181D`），由对比度审计保护；hover 是未选中时才显示的绝对定位半透明层，避免选中行叠灰。
+- **系统代理**：macOS 读取 `scutil --proxy` 的 HTTP/HTTPS/SOCKS 配置并每 2 秒短缓存；PAC 自动配置（ProxyAutoConfigEnable）不解析，仅 PAC 时直连；非 macOS 平台回退标准 `HTTP_PROXY`/`HTTPS_PROXY` 环境变量。
+- **外观模式**：设置内提供跟随系统/白天/黑夜，`mygo.Theme.SetSource` 同步原生窗口外观，`ui.Context.SetTheme(s)` 切换视图主题；已保存偏好下次启动首帧生效。
 - **像素 golden**：当前图库用于人工审查；若要升级为 CI 视觉回归，需要固定字体渲染环境再录基线。
 - **指针 hover 态**：无窗口测试与 CPU 图库不模拟鼠标 hover，选中行不叠灰由「条件渲染 hover 层 + 选中行结构测试」覆盖，真实指针目检 unverified。
 - **未发版**：本轮未改 `app/mygo.json` 版本号，未 tag / push / 发 Release（遵循 lucent-ui "不得因使用技能而发布" 与用户约定）。

@@ -13,8 +13,8 @@ Farrier（蹄铁匠）是一个开源的、跨平台的本机软件更新器：�
 - **分级校验**：bundle id 相同、版本更新、minOS 兼容、`codesign --verify --deep --strict` 全架构有效；源侧签名（Sparkle EdDSA / GitHub digest）有则必验；身份连续性按已装 App 的签名形态决定（team id / 公证 / ad-hoc 需 EdDSA 或 digest）。ad-hoc 且无源侧签名时默认拒绝自动安装，只提供下载链接；用户确认信任来源后可在界面弹窗里「仍然继续安装」，或 CLI 显式传 `--allow-unverified-identity`，其余硬门槛仍不可绕过
 - **安全替换**：独立 `farrier-helper` 等目标 App 退出后原子替换，失败回滚，成功后重启
 - **CLI 一等公民**：`farrier list` / `check` / `verify` / `upgrade`（含 `--all`） / `skip` / `info` / `doctor`，全部支持 `--json`
-- **三端 UI**：MyGo（`github.com/egoist/mygo`），纯 Go、无 cgo；界面按 [Lucent UI](app/DESIGN.md) 设计语言重做——浅/深色主题、Air/Content/Control 分层、语义令牌（`app/tokens.resolved.json` 由 resolver 审计，`app/lucent_tokens_gen.go` 确定性生成，CI 检查漂移）
-- **桌面窗口功能**：隐藏系统标题栏通铺窗口（自绘 Air 背景、红绿灯按 Lucent regular 16 DIP 边距定位并支持拖窗）、自有品牌应用图标（暖棕马蹄铁）、扫描到的 App 显示其真实应用图标（读取 bundle 的 `.icns`，读不到才回退首字母）、搜索（名称 / Bundle ID / 来源）、4 种排序、无滑块列表（选中底色与上方卡片等宽对齐）、行右键菜单、`Cmd+R` 检查更新 / `Cmd+Shift+U` 全部更新、四步进度卡（下载→校验→安装→完成）、ad-hoc 身份拒绝后的「继续安装…」确认流、App 更新记录卡、全局「更新记录」页、「设置」页（登录时启动 / 启动后自动检查 / 更新后重新打开；存储与清理：临时文件目录更改/恢复默认/打开/清理、保留旧版本备份开关、旧版本备份占用与一键清理；App 管理权限与安装助手；关于与可折叠完整自检、复制诊断信息）、Reduce Motion / Reduce Transparency 适配
+- **三端 UI**：MyGo（`github.com/egoist/mygo`），纯 Go、无 cgo；界面按 [Lucent UI](app/DESIGN.md) 设计语言重做——轻盈空气层 Air/Content/Control 分层（靛蓝/淡紫品牌色）、明暗主题与跟随系统、语义令牌（`app/tokens.resolved.json` 由 resolver 审计，`app/lucent_tokens_gen.go` 确定性生成，CI 检查漂移）
+- **桌面窗口功能**：隐藏系统标题栏通铺窗口（自绘 Air 背景、红绿灯按 Lucent regular 16 DIP 边距定位并支持拖窗）、自有品牌应用图标（靛蓝渐变马蹄铁，随品牌色更新）、扫描到的 App 显示其真实应用图标（读取 bundle 的 `.icns`，读不到才回退首字母）、搜索（名称 / Bundle ID / 来源）、4 种排序、无滑块列表（选中底色与上方卡片等宽对齐）、行右键菜单、`Cmd+R` 检查更新 / `Cmd+Shift+U` 全部更新、四步进度卡（下载→校验→安装→完成）、ad-hoc 身份拒绝后的「继续安装…」确认流、App 更新记录卡、全局「更新记录」页、「设置」页（外观：跟随系统 / 白天 / 黑夜；登录时启动 / 启动后自动检查 / 更新后重新打开 / 使用系统代理；存储与清理：临时文件目录更改/恢复默认/打开/清理、保留旧版本备份开关、旧版本备份占用与一键清理；App 管理权限与安装助手；关于与可折叠完整自检、复制诊断信息）、Reduce Motion / Reduce Transparency 适配
 
 ## 安装（macOS）
 

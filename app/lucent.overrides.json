@@ -10,13 +10,19 @@
   "overrides": {
     "color": {
       "light": {
-        "brand.text": "#8C431A",
-        "brand.fill": "#8C431A",
+        "air.warm": "#F1EEFA",
+        "air.mint": "#E9F2F1",
+        "brand.text": "#4640B8",
+        "brand.fill": "#4640B8",
         "brand.onFill": "#FFFFFF"
       },
       "dark": {
-        "brand.text": "#E7A876",
-        "brand.fill": "#F0B183",
+        "air.base": "#0E1017",
+        "air.ice": "#131C2E",
+        "air.warm": "#181727",
+        "air.mint": "#111F27",
+        "brand.text": "#BDB8FF",
+        "brand.fill": "#BDB8FF",
         "brand.onFill": "#17181D"
       }
     },

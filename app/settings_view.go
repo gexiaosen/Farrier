@@ -15,16 +15,24 @@ import (
 // into four compact cards: general switches, temp storage, permissions and
 // the about / diagnostics block. The full doctor report is folded away.
 func (a *app) settingsPage() {
-	ui.Column().Style(stylePageBody, a.pagePadding(14, 20, 14, 20)).Children(func() {
+	ui.Column().Style(stylePageBody, a.pagePadding(12, 20, 12, 20)).Children(func() {
 		a.pageSubHeader("设置", func() string {
-			return "常用选项、存储与清理、权限与诊断"
+			return "外观、更新行为、权限与存储清理"
 		}, "返回更新")
 		a.banner()
 		ui.ScrollView().Style(s.Of(s.Grow(1), s.Width(s.Fill), s.MinHeight(0))).Children(func() {
-			ui.Column().Style(s.Of(s.Width(s.Fill), s.Padding(0, 2, 4, 0), s.Gap(12))).Children(func() {
+			// While a permission blocks upgrades, bring its card directly
+			// under General so its actions stay on the first screen at the
+			// default window height; otherwise storage comes first.
+			ui.Column().Style(s.Of(s.Width(s.Fill), s.Padding(0), s.Gap(8))).Children(func() {
 				a.settingsGeneralCard()
-				a.settingsStorageCard()
-				a.settingsAccessCard()
+				ui.Show(func() bool { return a.permStatus.Get() == engine.CheckFail }, func() {
+					a.settingsAccessCard()
+					a.settingsStorageCard()
+				}, func() {
+					a.settingsStorageCard()
+					a.settingsAccessCard()
+				})
 				a.settingsAboutCard()
 			})
 		})
@@ -35,8 +43,8 @@ func (a *app) settingsPage() {
 func settingsCard(title string, body func()) {
 	ui.Column().Style(s.Of(
 		s.Width(s.Fill),
-		s.Padding(14, 16),
-		s.Gap(10),
+		s.Padding(11, 14),
+		s.Gap(7),
 		s.Radius(lucentRadius.Panel),
 		s.Background(cSurface.Alpha(0.94)),
 		s.BorderWidth(1), s.BorderColor(cHairline),
@@ -51,10 +59,12 @@ func settingsDivider() {
 	ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(cHairline))
 }
 
-// settingsGeneralCard holds the three behavior switches.
+// settingsGeneralCard holds the appearance picker and behavior switches.
 func (a *app) settingsGeneralCard() {
 	settingsCard("通用", func() {
-		ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Gap(7)).Children(func() {
+			a.settingsAppearanceRow()
+			settingsDivider()
 			a.settingsToggleRow(
 				"登录时启动",
 				"登录 macOS 后在后台启动 Farrier，由系统「登录项」管理。",
@@ -72,6 +82,52 @@ func (a *app) settingsGeneralCard() {
 				"替换成功后自动启动新版本；关闭时只完成替换，不自动打开。",
 				a.relaunch, "更新完成后重新打开 App", a.onRelaunchChange,
 			)
+			settingsDivider()
+			a.settingsToggleRow(
+				"使用系统代理",
+				"检查与下载走系统代理（HTTP / HTTPS / SOCKS）；关闭后直接连接。",
+				a.useSystemProxy, "使用系统代理", a.onUseSystemProxyChange,
+			)
+		})
+	})
+}
+
+// settingsAppearanceRow chooses light, dark or follow-system appearance.
+// The segmented control uses a sliding brand lens like the sidebar filter,
+// so selection reads the same across the app.
+func (a *app) settingsAppearanceRow() {
+	ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(14), s.Align(s.Center))).Children(func() {
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+			ui.Text("外观").Style(s.Of(s.FontSize(lucentType.Body), s.FontWeight(s.Medium), s.TextColor(cInkPrimary)))
+			ui.Text("选择明暗，或跟随系统外观。").Style(styleCaption)
+		})
+		const segW float32 = 74
+		lensX := ui.AnimateTo(func() float32 {
+			return 3 + float32(a.appearance.Get())*segW
+		}, transLens)
+		seg := ui.SegmentedBase(a.appearance)
+		seg.Group.Style(s.Of(
+			s.Direction(s.Horizontal), s.Width(3*segW+6), s.Height(34), s.Padding(3), s.Gap(0), s.Align(s.Center),
+			s.Radius(lucentRadius.Tile), s.Background(cSurfaceSoft), s.BorderWidth(1), s.BorderColor(cHairline),
+		)).Label("外观").OnChange(a.onAppearanceChange)
+		seg.Group.Children(func() {
+			ui.Box().Style(s.Of(
+				s.Position(s.Absolute), s.Top(3), s.Left(0), s.Width(segW), s.Height(28), s.Radius(9),
+				s.Background(cSelFill),
+				s.Shadow(s.BoxShadow{Y: 1, Blur: 3, Color: cShadow.Alpha(0.16)}),
+			), ui.LivePose(ui.AnimatedPose{X: lensX}))
+			for i := range appearanceLabels {
+				idx := i
+				seg.Segment().Label(appearanceLabels[idx]).Style(s.Of(
+					s.Grow(1), s.Height(28), s.Align(s.Center), s.Justify(s.Center),
+					s.Cursor(s.CursorPointer), s.TextColor(cInkSecondary),
+					ui.Animate(transHover),
+					s.Hover(s.TextColor(cInkPrimary)),
+					s.Checked(s.TextColor(cSelOnFill)),
+				)).Children(func() {
+					ui.Text(appearanceLabels[idx]).Style(s.Of(s.FontSize(12), s.FontWeight(s.Medium), s.NoWrap(true)))
+				})
+			}
 		})
 	})
 }
@@ -91,8 +147,8 @@ func (a *app) settingsToggleRow(title, desc string, on *ui.Signal[bool], label s
 // backups so they never pile up.
 func (a *app) settingsStorageCard() {
 	settingsCard("存储与清理", func() {
-		ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
-			ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(3)).Children(func() {
 				ui.Text("临时文件目录").Style(s.Of(s.FontSize(lucentType.Body), s.FontWeight(s.Medium), s.TextColor(cInkPrimary)))
 				ui.Text("下载的安装包与解压后的暂存副本放在这里；更新成功、失败或校验未通过后会自动清理。").Style(styleCaption)
 			})
@@ -145,7 +201,7 @@ func (a *app) settingsStorageCard() {
 // App Management permission and the install helper.
 func (a *app) settingsAccessCard() {
 	settingsCard("权限与助手", func() {
-		ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 			a.settingsStatusRow(icoShield, "App 管理权限", func() string {
 				if a.permStatus.Get() == engine.CheckFail {
 					return "需要允许 Farrier 修改 /Applications，才能替换已安装的 App。"
@@ -199,7 +255,7 @@ func (a *app) settingsStatusRow(ic *ui.SVG, title string, detail func() string, 
 // full self-check report.
 func (a *app) settingsAboutCard() {
 	settingsCard("关于与诊断", func() {
-		ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
 			ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Align(s.Center)).Children(func() {
 				a.emblem(32)
 				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {

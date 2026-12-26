@@ -126,6 +126,16 @@
 - [ ] 检查失败复查：CLI 复跑 21 个源仅 Telegram 更新源 `osx.telegram.org/updates/versions.xml` 15s 超时 1 项失败，其余 4 个为瞬态网络错误已恢复
 - [ ] 未发版：`app/mygo.json` 版本仍 0.1.0，未 tag / push / 发 Release
 
+### M12 品牌更新、外观模式与系统代理（2026-12-26，未发版）
+- [x] 新品牌色：`app/lucent.overrides.json` 从棕色改为靛蓝/淡紫（浅色 `brand.fill/text #4640B8`、深色 `#BDB8FF`），并收敛浅/深色 `air.*` 空气层偏色；`resolve_tokens.py` 重新解析并通过对比度审计（sha256 `8cd21c20…e4cb9`），重新生成 `tokens.resolved.json` 与 `lucent_tokens_gen.go`；应用图标随品牌更新为靛蓝渐变 + 淡紫白马蹄铁
+- [x] 暗色左上「待更新」英雄卡：`brandGlow` alpha 0.30→0.16，去掉暗色下浑浊棕色光斑；新暗色空气层为冷调墨蓝/紫黑，英雄卡保持近不透明表面
+- [x] 外观模式：设置页「通用」新增 跟随系统 / 白天 / 黑夜 三段选择（`SegmentedBase` + 品牌滑动透镜），立即切换 `ui.Context` 主题并通过 `mygo.Theme.SetSource` 同步原生外观；`settings.json` 持久化 `appearance`，旧配置缺字段默认 system，首帧按保存值生效
+- [x] 使用系统代理：`settings.json` 新增 `use_system_proxy`（默认开）；新增 `internal/sysproxy`，macOS 解析 `/usr/sbin/scutil --proxy` 的 HTTP/HTTPS/SOCKS（2 秒短缓存，PAC 自动配置不解析），非 macOS 回退环境变量；`engine.sourceSnapshot` 按偏好为源检查（15s 超时）与下载（无总超时）分别构造带代理传输层的客户端，注入 Client 时保持原样
+- [x] 细节对齐：详情页/设置页滚动列去掉右侧 2 DIP 内边距，使右上「检查更新 / 全部更新」与下方卡片右边缘对齐；设置页压缩留白，权限缺失时自动把「权限与助手」卡提到通用卡之后，700 高默认窗口首屏仍可点击权限操作
+- [x] 测试与图库：`internal/settings` 增加旧配置默认值与外观归一化测试；`internal/sysproxy` 6 个解析/传输层单测；`engine` 增加系统代理客户端选择与超时测试；`app` 增加 `TestSettingsAppearanceMode`、`TestSettingsDarkPreferenceAppliesOnOpen`、`TestSettingsUseSystemProxy`（无窗口测试 31 个）；图库增至 17 张（新增 GAL-17 暗色设置页）
+- [x] 验证：gofmt / `gen_lucent_go.py --check` / `go vet ./...` / `mygo vet .` / `go test -count=1 ./...` / 三端交叉编译 / universal 构建并重装打开 `/Applications/Farrier.app`
+- [ ] 未发版：`app/mygo.json` 版本仍 0.1.0，未 tag / push / 发 Release
+
 ## 排期
 
 | 周 | 日期 | 里程碑 |
