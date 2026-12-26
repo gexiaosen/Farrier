@@ -11,3 +11,5 @@ mygo_windows_*.syso
 
 # macOS
 .DS_Store
+# Helper built into the app bundle by scripts/build-helper.sh
+/app/resources/darwin/bin/

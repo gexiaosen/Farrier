@@ -494,6 +494,23 @@ func TestFindHelperEnv(t *testing.T) {
 	}
 }
 
+func TestHelperCandidates(t *testing.T) {
+	exe := "/Applications/Farrier.app/Contents/MacOS/Farrier"
+	got := helperCandidates(exe)
+	want := []string{
+		"/Applications/Farrier.app/Contents/MacOS/farrier-helper",
+		"/Applications/Farrier.app/Contents/Resources/bin/farrier-helper",
+	}
+	if len(got) != len(want) {
+		t.Fatalf("helperCandidates(%q) = %v", exe, got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("helperCandidates[%d] = %q, want %q", i, got[i], want[i])
+		}
+	}
+}
+
 func TestRunningPIDIgnoresNestedHelpers(t *testing.T) {
 	l := newLayout(t, "old", "new")
 	exe := withSleepExe(t, l.target)

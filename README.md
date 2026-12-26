@@ -4,7 +4,7 @@
 
 Farrier（蹄铁匠）是一个开源的、跨平台的本机软件更新器：扫描本机已安装的 App，向软件自带的更新源（Sparkle appcast / GitHub Releases）询问有没有新版，严格校验签名后替你完成下载与替换。
 
-> 状态：P0 开发中，macOS 首发（M0–M6 已落地，下一步 M7 打包发布）
+> 状态：P0 开发中，macOS 首发（M0–M6 已落地；M7 打包与发布工作流就绪，等 `v0.1.0` tag 发布）
 
 ## 设计要点
 
@@ -13,6 +13,23 @@ Farrier（蹄铁匠）是一个开源的、跨平台的本机软件更新器：�
 - **安全替换**：独立 `farrier-helper` 等目标 App 退出后原子替换，失败回滚，成功后重启
 - **CLI 一等公民**：`farrier list` / `check` / `verify` / `upgrade`（含 `--all`） / `skip` / `info` / `doctor`，全部支持 `--json`
 - **三端 UI**：MyGo（`github.com/egoist/mygo`），纯 Go、无 cgo
+
+## 安装（macOS）
+
+从 [Releases](https://github.com/gexiaosen/Farrier/releases) 下载 `farrier-<version>.dmg`，打开后把 Farrier 拖进「应用程序」。
+
+> 没有付费 Apple 开发者账号：安装包用免费的 Apple Development 证书签名，**未公证**，首次打开请在「应用程序」里**右键 Farrier → 打开**。
+> 替换其他 App 需要「App 管理」权限（系统设置 → 隐私与安全性 → App 管理），应用内会引导。
+
+命令行版下载 `farrier-<version>-macos-universal.tar.gz`（universal：arm64 + x86_64），解压后把 `farrier` 和 `farrier-helper` 放在同一目录（或加进 `PATH`）：
+
+```sh
+./farrier doctor
+./farrier check
+./farrier upgrade --all
+```
+
+`SHA256SUMS` 用于校验下载文件；`farrier.rb` 是 Homebrew cask 片段（放进自建 tap 的 `Casks/farrier.rb`，`brew install --cask gexiaosen/tap/farrier`）。
 
 ## 仓库结构
 
@@ -34,9 +51,9 @@ internal/update/      Prepare 管道：下载 → 解包 → 校验 → staging
 internal/install/     替换：job 文件、启动 helper、换包 / 回滚 / 崩溃自愈
 internal/engine/      CLI 与 UI 共用的核心：Check / Upgrade（带进度回调）/ Skip / Doctor
 app/                  MyGo 桌面 UI（原生 ui 组件：主窗口 + 权限引导 + 托盘）
-docs/                 架构选型（architecture.md）与开发计划（roadmap.md）
+docs/                 架构选型（architecture.md）、开发计划（roadmap.md）、发布说明（releases/）
 recipes/              内置更新配方（YAML + schema.json，go:embed，Go 包）
-scripts/              签名证书等维护脚本
+scripts/              打包与签名脚本：build-helper.sh、package-cli.sh、render-cask.sh、upload-signing-cert.sh
 ```
 
 ## 开发
@@ -64,9 +81,16 @@ go build -o /tmp/farrier-bin/ ./cmd/farrier ./cmd/farrier-helper
 /tmp/farrier-bin/farrier upgrade iina --relaunch=false
 
 go test ./app                  # UI 无窗口测试（ui.NewTester，不弹窗）
-cd app && go tool mygo build   # 构建 Farrier.app（MyGo）
 cd app && go tool mygo vet .   # MyGo 专用静态检查
+
+# 本地打 macOS universal 包（ad-hoc 签名；CI 用证书签）
+./scripts/build-helper.sh                                  # farrier-helper（arm64 + amd64）→ app/resources/darwin/bin/
+cd app && go tool mygo build -platform darwin/universal    # app/build/darwin-universal/Farrier.app + farrier-0.1.0.dmg
+cd .. && ./scripts/package-cli.sh 0.1.0 dist               # CLI：farrier + farrier-helper → farrier-0.1.0-macos-universal.tar.gz
+./scripts/render-cask.sh 0.1.0 dist/farrier-0.1.0.dmg      # Homebrew cask 片段
 ```
+
+**发版**：`app/mygo.json` 的 `version` 与 tag 一致（`v0.1.0`）→ `git tag v0.1.0 && git push origin v0.1.0` → `.github/workflows/release.yml` 在 CI 里构建、用 `FARRIER_SIGNING_CERT_P12` 证书签名并核对 DR 含 `anchor apple generic`，产物（DMG、CLI 包、`SHA256SUMS`、`farrier.rb`）上传到一个 **draft Release**，检查后手动发布。发布说明在 `docs/releases/v<version>.md`。
 
 数据默认放在：
 
@@ -77,6 +101,7 @@ cd app && go tool mygo vet .   # MyGo 专用静态检查
 
 - 架构选型：[docs/architecture.md](docs/architecture.md)
 - 开发计划：[docs/roadmap.md](docs/roadmap.md)
+- 发布说明：[docs/releases/v0.1.0.md](docs/releases/v0.1.0.md)
 
 ## 许可证
 

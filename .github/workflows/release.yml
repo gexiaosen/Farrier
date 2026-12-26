@@ -1,0 +1,156 @@
+name: Release
+
+# Pushing a version tag builds Farrier for macOS (universal: arm64 + x86_64),
+# signs it with the reused Apple Development certificate, checks the
+# signature, and opens a draft GitHub Release for review.
+#   git tag v0.1.0 && git push origin v0.1.0
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: write
+
+jobs:
+  macos:
+    name: macOS universal (arm64 + x86_64)
+    runs-on: macos-latest
+    timeout-minutes: 30
+    env:
+      DIST: dist
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      # A tag that disagrees with app/mygo.json would publish the build under
+      # another version: stop before anything is built.
+      - name: Check the tag matches app/mygo.json
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          configured="$(jq -r .version app/mygo.json)"
+          if [ "$version" != "$configured" ]; then
+            echo "tag ${GITHUB_REF_NAME} does not match app/mygo.json version ${configured}"
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Test
+        run: go test ./...
+
+      # farrier-helper is a separate binary: build arm64 + amd64, lipo them
+      # into one universal file under app/resources/darwin/bin/, and mygo
+      # build copies it to Contents/Resources/bin/ and signs it with the app.
+      - name: Build farrier-helper (universal) into app resources
+        run: ./scripts/build-helper.sh
+
+      - name: Import the signing certificate
+        id: signing
+        env:
+          P12: ${{ secrets.FARRIER_SIGNING_CERT_P12 }}
+          P12_PASSWORD: ${{ secrets.FARRIER_SIGNING_CERT_PASSWORD }}
+        run: |
+          if [ -z "$P12" ]; then
+            echo "::warning::FARRIER_SIGNING_CERT_P12 is not set; building an ad-hoc signed app"
+            echo "identity=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          keychain="$RUNNER_TEMP/farrier-signing.keychain-db"
+          password="$(openssl rand -base64 24)"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          echo "$P12" | base64 --decode > "$RUNNER_TEMP/signing.p12"
+          security import "$RUNNER_TEMP/signing.p12" -k "$keychain" -P "$P12_PASSWORD" -T /usr/bin/codesign
+          rm -f "$RUNNER_TEMP/signing.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" login.keychain
+          identity="$(security find-identity -v -p codesigning "$keychain" | sed -n 's/.*"\(.*\)"/\1/p' | head -1)"
+          if [ -z "$identity" ]; then
+            echo "no codesigning identity found in the imported keychain"
+            security find-identity -v -p codesigning "$keychain" || true
+            exit 1
+          fi
+          echo "Signing identity: $identity"
+          echo "identity=$identity" >> "$GITHUB_OUTPUT"
+
+      - name: Build Farrier.app and DMG (universal)
+        env:
+          IDENTITY: ${{ steps.signing.outputs.identity }}
+        run: |
+          cd app
+          if [ -n "$IDENTITY" ]; then
+            go tool mygo build -platform darwin/universal -sign "$IDENTITY"
+          else
+            go tool mygo build -platform darwin/universal
+          fi
+
+      - name: Verify the bundle
+        env:
+          IDENTITY: ${{ steps.signing.outputs.identity }}
+        run: |
+          app="app/build/darwin-universal/Farrier.app"
+          dmg="app/build/darwin-universal/farrier-${VERSION}.dmg"
+          [ -d "$app" ] || { echo "missing $app"; exit 1; }
+          [ -f "$dmg" ] || { echo "missing $dmg"; exit 1; }
+          for bin in "$app/Contents/MacOS/Farrier" "$app/Contents/Resources/bin/farrier-helper"; do
+            [ -x "$bin" ] || { echo "missing $bin"; exit 1; }
+            archs=" $(lipo -archs "$bin") "
+            for want in arm64 x86_64; do
+              case "$archs" in *" $want "*) ;; *) echo "$bin lacks $want:$archs"; exit 1 ;; esac
+            done
+          done
+          version="$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")"
+          [ "$version" = "$VERSION" ] || { echo "Info.plist version $version != $VERSION"; exit 1; }
+          codesign --verify --deep --strict --verbose=2 "$app"
+          req="$(codesign -d -r- "$app" 2>&1)"
+          echo "designated requirement:"
+          echo "$req"
+          if [ -n "$IDENTITY" ]; then
+            # A certificate signature names "anchor apple generic" in the DR;
+            # an ad-hoc signature leaves only cdhash entries, which would make
+            # every new version ask for App Management again. Fail loudly.
+            case "$req" in
+              *"anchor apple generic"*) ;;
+              *) echo "signed ad-hoc: designated requirement has no anchor apple generic"; exit 1 ;;
+            esac
+            codesign -dvv "$app" 2>&1 | grep -Fqx "Authority=${IDENTITY}" \
+              || { echo "app is not signed by ${IDENTITY}"; codesign -dvv "$app" 2>&1; exit 1; }
+            codesign -dvv "$app/Contents/Resources/bin/farrier-helper" 2>&1 | grep -Fqx "Authority=${IDENTITY}" \
+              || { echo "farrier-helper is not signed by ${IDENTITY}"; codesign -dvv "$app/Contents/Resources/bin/farrier-helper" 2>&1; exit 1; }
+            codesign --verify --verbose=2 "$dmg"
+          else
+            echo "::warning::ad-hoc build; Gatekeeper will block this app on other Macs"
+          fi
+
+      - name: Package CLI (universal)
+        run: ./scripts/package-cli.sh "$VERSION" "$DIST"
+
+      - name: Stage release files
+        run: |
+          cp "app/build/darwin-universal/farrier-${VERSION}.dmg" "$DIST/"
+          ./scripts/render-cask.sh "$VERSION" "$DIST/farrier-${VERSION}.dmg" > "$DIST/farrier.rb"
+          (cd "$DIST" && shasum -a 256 farrier-*.dmg farrier-*.tar.gz > SHA256SUMS && cat SHA256SUMS)
+
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes="$RUNNER_TEMP/release-notes.md"
+          if [ -f "docs/releases/v${VERSION}.md" ]; then
+            cp "docs/releases/v${VERSION}.md" "$notes"
+          else
+            printf '未公证：首次打开请在「应用程序」里右键 Farrier → 打开。\n' > "$notes"
+          fi
+          state="$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null || true)"
+          case "$state" in
+            "") gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+                  --draft --title "Farrier ${VERSION}" --notes-file "$notes" ;;
+            true) ;;
+            *) echo "release ${GITHUB_REF_NAME} is already published; refusing to overwrite it"; exit 1 ;;
+          esac
+          gh release upload "$GITHUB_REF_NAME" "$DIST"/* --repo "$GITHUB_REPOSITORY" --clobber
+          echo "Draft release: https://github.com/${GITHUB_REPOSITORY}/releases/tag/${GITHUB_REF_NAME}"
+          echo "Review it, then publish."

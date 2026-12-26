@@ -1,6 +1,9 @@
 {
   "name": "Farrier",
+  "slug": "farrier",
   "identifier": "app.farrier.desktop",
   "version": "0.1.0",
+  "copyright": "© 2026 Farrier contributors",
+  "license": "GPL-3.0-or-later",
   "out": "build"
 }

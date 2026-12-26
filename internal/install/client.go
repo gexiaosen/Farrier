@@ -47,21 +47,35 @@ type Outcome struct {
 }
 
 // FindHelper locates farrier-helper: $FARRIER_HELPER, then next to the
-// running farrier binary, then on PATH.
+// running farrier binary (or in Resources/bin of the app bundle), then on
+// PATH.
 func FindHelper() (string, error) {
 	if p := os.Getenv(HelperEnv); p != "" {
 		return p, nil
 	}
 	if exe, err := os.Executable(); err == nil {
-		p := filepath.Join(filepath.Dir(exe), helperName)
-		if fi, err := os.Stat(p); err == nil && !fi.IsDir() && fi.Mode()&0o111 != 0 {
-			return p, nil
+		for _, p := range helperCandidates(exe) {
+			if fi, err := os.Stat(p); err == nil && !fi.IsDir() && fi.Mode()&0o111 != 0 {
+				return p, nil
+			}
 		}
 	}
 	if p, err := exec.LookPath(helperName); err == nil {
 		return p, nil
 	}
 	return "", fmt.Errorf("install: cannot find %s: put it next to the farrier binary, add it to PATH, or set %s", helperName, HelperEnv)
+}
+
+// helperCandidates lists where farrier-helper may sit relative to the
+// running executable: beside it (CLI tarball, go run), then in the
+// Resources/bin folder of a macOS app bundle (Contents/MacOS/Farrier ->
+// Contents/Resources/bin/farrier-helper).
+func helperCandidates(exe string) []string {
+	dir := filepath.Dir(exe)
+	return []string{
+		filepath.Join(dir, helperName),
+		filepath.Join(dir, "..", "Resources", "bin", helperName),
+	}
 }
 
 // Run writes a job file, starts farrier-helper detached and waits for its

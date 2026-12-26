@@ -79,10 +79,13 @@
 - [x] 验证：gofmt / `go vet ./...` / `go test -count=1 ./...` 全绿；`go tool mygo vet .` 通过；darwin·windows·linux 交叉编译通过；`go build ./cmd/farrier ./cmd/farrier-helper` 真机 CLI 复跑（doctor / check / upgrade 已是最新）正常。未打开 GUI 窗口（遵循不操控电脑约定）
 
 ### M7 打包发布（W3 末–W4）
-- [ ] `mygo build` 出 .app / .dmg；macOS universal（arm64 + amd64 + `lipo`）
-- [ ] CI 导入 `FARRIER_SIGNING_CERT_P12` 到临时 keychain → `codesign`（Apple Development）→ 核对 DR 含 `anchor apple generic`（不是 cdhash），否则失败
-- [ ] 未公证：Release 标题 / 说明注明「未公证，首次打开需右键 → 打开」
-- [ ] GitHub Release 0.1.0；Homebrew cask（自建 tap）
+- [x] `mygo build` 出 .app / .dmg；macOS universal（arm64 + amd64 由 MyGo 合并）：`app/mygo.json` 补 `slug: farrier` / `copyright` / `license: GPL-3.0-or-later`；`scripts/build-helper.sh` 把 `farrier-helper` 编成 arm64+amd64 再 `lipo` 成 universal，放进 `app/resources/darwin/bin/`，`mygo build` 自动带进 `Contents/Resources/bin/` 并随 app 一起签；`install.FindHelper` 增加 bundle 内 `Resources/bin/farrier-helper` 查找（单测 `TestHelperCandidates`）
+- [x] `scripts/package-cli.sh`：universal 的 `farrier`（`-X main.version` 写入版本）+ `farrier-helper` 打成 `farrier-<version>-macos-universal.tar.gz`；`scripts/render-cask.sh` 生成带 sha256 的 Homebrew cask
+- [x] `.github/workflows/release.yml`：push `v*.*.*` 触发；先校验 tag == `app/mygo.json` 的 version；`go test ./...`；导入 `FARRIER_SIGNING_CERT_P12` / `FARRIER_SIGNING_CERT_PASSWORD` 到临时 keychain → `cd app && go tool mygo build -platform darwin/universal -sign <身份>`；校验步骤：双架构（Farrier 与 helper）、Info.plist 版本、`codesign --verify --deep --strict`、DR 含 `anchor apple generic` 且 app 与 helper 的 Authority 都是导入的证书（签成 ad-hoc 直接失败）、DMG 签名；无 Secret 时 `::warning::` 回退 ad-hoc；产物（DMG / CLI tar.gz / `SHA256SUMS` / `farrier.rb`）上传到 **draft** Release（已发布则拒绝覆盖）；无 `docs/releases/v<version>.md` 时兜底说明也带「未公证」提示
+- [x] 未公证：`docs/releases/v0.1.0.md` 写明「未公证，首次打开请右键 → 打开」、下载文件说明、权限引导、CLI 命令、已知限制；cask 的 `caveats` 同样写明
+- [x] 本地验证（2026-12-26）：`./scripts/build-helper.sh` → `x86_64 arm64`；`cd app && go tool mygo build -platform darwin/universal` 16.6s → `Farrier.app`（44.6 MB，含 `Contents/Resources/bin/farrier-helper`）与 `farrier-0.1.0.dmg`（14.9 MB）；`codesign --verify --deep --strict` 通过（本地 ad-hoc，DR 是 cdhash，符合预期）；`package-cli.sh` → 解压 `farrier --version` = `farrier version 0.1.0`、两二进制均 universal、`doctor` 找到同目录 helper；`render-cask.sh` 输出 cask 文本。带证书签名 + DR 校验路径待在 CI 首跑验证；CI `test` job 增加 universal 打包冒烟（`-skip-dmg`）
+- [ ] GitHub Release 0.1.0（push 代码 + `git tag v0.1.0 && git push origin v0.1.0` 触发工作流，检查 draft 后手动发布）
+- [ ] Homebrew cask 进自建 tap（`gexiaosen/homebrew-tap` 尚未创建；Release 附 `farrier.rb`，建仓后放到 `Casks/farrier.rb`）
 - [ ] 另一台 Mac（或另一套用户环境）安装验证
 
 ### M8 实测收口（W4）

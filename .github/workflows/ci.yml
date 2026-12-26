@@ -35,6 +35,14 @@ jobs:
       - name: Build
         run: go build ./...
 
+      # Prove the app still packages: universal helper into resources, then
+      # mygo build an ad-hoc universal app (no DMG on every push).
+      - name: Package app (universal, ad-hoc)
+        run: |
+          ./scripts/build-helper.sh
+          cd app
+          go tool mygo build -platform darwin/universal -skip-dmg
+
   cross-build:
     name: cross-build (${{ matrix.goos }})
     runs-on: ubuntu-latest
