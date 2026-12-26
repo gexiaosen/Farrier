@@ -23,18 +23,18 @@
 ### M0 地基（W1 前半）
 - [x] 仓库已建：github.com/gexiaosen/Farrier（GPL-3.0 LICENSE 已入库）；本地目录已接上 origin/main
 - [x] 签名证书已复用 MiscKit 的 Apple Development 身份：Secrets `FARRIER_SIGNING_CERT_P12` / `FARRIER_SIGNING_CERT_PASSWORD` 已写入；`scripts/upload-signing-cert.sh`、`scripts/export-identity-p12.py` 就位
-- [ ] `go mod init github.com/gexiaosen/farrier`；建 `cmd/farrier`、`cmd/farrier-helper`、`internal/*` 空包
-- [ ] `README.md`、`.gitignore`、`.github/workflows/ci.yml`
-- [ ] CI：`go vet` / `go test ./...` / `go build ./...` / golangci-lint（可选）
-- [ ] MyGo 探路（半天~1 天）：`mygo` 空壳 → 托盘图标 + 窗口 + 列表 200 行 → 确认能构建、能跑、内存可接受
-- [ ] docs + scripts 首次提交
+- [x] `go mod init github.com/gexiaosen/farrier`；建 `cmd/farrier`、`cmd/farrier-helper`、`internal/{model,version,scan,store,config}`、`app/`
+- [x] `README.md`、`.gitignore`、`.github/workflows/ci.yml`（gofmt / go vet / `mygo vet` / `go test ./...` / `go build ./...` / darwin·windows·linux 交叉编译）
+- [ ] CI 首跑绿（workflow 已就位，待 push 到 GitHub 后确认；golangci-lint 暂未加）
+- [x] MyGo 探路：`app/` 托盘图标 + 主窗口 + `ui.List` 200 行；`go tool mygo build` 9s 出 `Farrier.app`（8.7 MB，ad-hoc）+ arm64 DMG；`ui.NewTester` 无窗口单测通过。未打开 GUI（遵循不操控电脑约定），内存待首次打开确认
+- [x] docs + scripts 已提交（`e8f1386`，待 push）
 
 ### M1 扫描与模型（W1）
-- [ ] `internal/model`：InstalledApp / UpdateCandidate / SourceKind
-- [ ] `internal/scan/scan_darwin.go`：遍历 `/Applications`、`~/Applications`（深度 ≤3）→ 读 Info.plist（howett.net/plist）→ `codesign -dvv` 取 team id / signing id；过滤 Apple 系统 App
-- [ ] `internal/version`：Sparkle 语义版本比较 + 表驱动单测（含 `2.5.10 > 2.5.9`）
-- [ ] `internal/store`：modernc.org/sqlite，schema v1 + migration
-- [ ] CLI：`farrier list [--json]`
+- [x] `internal/model`：InstalledApp / UpdateCandidate / SourceKind
+- [x] `internal/scan/scan_darwin.go`：遍历 `/Applications`、`~/Applications`（深度 ≤3）→ 读 Info.plist（howett.net/plist）→ `codesign -dvv` 取 team id / signing id；过滤 Apple 系统 App（本机实测 92 个 App，约 1s）
+- [x] `internal/version`：Sparkle 语义版本比较 + 表驱动单测（含 `2.5.10 > 2.5.9`）
+- [x] `internal/store`：modernc.org/sqlite，schema v1 + migration
+- [x] CLI：`farrier list [--json]`
 
 ### M2 Sparkle 源（W1 末–W2 初）
 - [ ] `internal/source/sparkle.go`：encoding/xml 解析 appcast（`sparkle:version`、`shortVersionString`、`minimumSystemVersion`、`enclosure@url`、`edSignature`、channel）

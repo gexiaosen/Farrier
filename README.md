@@ -1,0 +1,64 @@
+# Farrier
+
+**Keep every app well-shod.**
+
+Farrier（蹄铁匠）是一个开源的、跨平台的本机软件更新器：扫描本机已安装的 App，向软件自带的更新源（Sparkle appcast / GitHub Releases）询问有没有新版，严格校验签名后替你完成下载与替换。
+
+> 状态：P0 开发中，macOS 首发（M0–M1 已落地）
+
+## 设计要点
+
+- **用软件自己的更新源**：有 `SUFeedURL` 的 App 直接读它的 Sparkle appcast；没有的用配方（`recipes/*.yaml`）映射到 GitHub Releases
+- **分级校验**：bundle id 相同、版本更新、minOS 兼容、`codesign --verify --deep --strict` 全架构有效；源侧签名（Sparkle EdDSA / GitHub digest）有则必验；身份连续性按已装 App 的签名形态决定（team id / 公证 / ad-hoc 需 EdDSA 或 digest）
+- **安全替换**：独立 `farrier-helper` 等目标 App 退出后原子替换，失败回滚，成功后重启
+- **CLI 一等公民**：`farrier list` / `check` / `upgrade` / `skip` / `doctor`，全部支持 `--json`
+- **三端 UI**：MyGo（`github.com/egoist/mygo`），纯 Go、无 cgo
+
+## 仓库结构
+
+```
+cmd/farrier/          CLI 入口
+cmd/farrier-helper/   替换助手（等目标退出 → 备份 → 替换 → 重启 / 回滚）
+internal/model/       共享数据模型：InstalledApp、UpdateCandidate
+internal/version/     版本比较（对齐 Sparkle SUStandardVersionComparator）
+internal/scan/        本机 App 扫描（macOS：/Applications、~/Applications、Info.plist、codesign）
+internal/store/       SQLite（modernc.org/sqlite）持久化
+internal/config/      数据 / 缓存 / 日志目录
+app/                  MyGo 桌面 UI
+docs/                 架构选型（architecture.md）与开发计划（roadmap.md）
+recipes/              更新配方（M5 起）
+scripts/              签名证书等维护脚本
+```
+
+## 开发
+
+需要 Go 1.27+（本机 `go1.27.5`）。国内网络拉依赖需要代理：
+
+```sh
+go env -w GOPROXY=https://goproxy.cn,direct
+```
+
+```sh
+go build ./...                 # 构建 CLI 与 UI
+go test ./...                  # 单测
+go vet ./...
+go run ./cmd/farrier list      # 扫描并列出本机 App
+go run ./cmd/farrier --json list
+
+cd app && go tool mygo build   # 构建 Farrier.app（MyGo）
+cd app && go tool mygo vet .   # MyGo 专用静态检查
+```
+
+数据默认放在：
+
+- macOS：`~/Library/Application Support/Farrier/`、`~/Library/Caches/Farrier/`、`~/Library/Logs/Farrier/`
+- 设置 `FARRIER_HOME` 可整体重定向（测试 / 便携用）
+
+## 文档
+
+- 架构选型：[docs/architecture.md](docs/architecture.md)
+- 开发计划：[docs/roadmap.md](docs/roadmap.md)
+
+## 许可证
+
+[GPL-3.0](LICENSE)

@@ -1,0 +1,106 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package store
+
+import (
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/gexiaosen/farrier/internal/model"
+)
+
+func TestSyncApps(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "farrier.db")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	at := time.Unix(1_800_000_000, 0)
+	apps := []model.InstalledApp{
+		{BundleID: "com.example.b", Name: "Beta", Path: "/Applications/Beta.app", ShortVersion: "1.0", BuildVersion: "100"},
+		{BundleID: "com.example.a", Name: "Alpha", Path: "/Applications/Alpha.app", ShortVersion: "2.0", BuildVersion: "200", TeamID: "TEAM123456", SparkleFeed: "https://example.com/a.xml"},
+	}
+	if err := s.SyncApps(apps, at); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := s.Apps()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("got %d apps, want 2", len(got))
+	}
+	// Sorted by name: Alpha first.
+	if got[0].BundleID != "com.example.a" || got[0].Name != "Alpha" ||
+		got[0].ShortVersion != "2.0" || got[0].TeamID != "TEAM123456" ||
+		got[0].SparkleFeed != "https://example.com/a.xml" {
+		t.Errorf("got[0] = %+v", got[0])
+	}
+
+	// Rescan: Alpha updated, Beta removed. User state on Alpha must survive.
+	if _, err := s.db.Exec(`UPDATE apps SET skipped_version = '2.1', latest_version = '2.1' WHERE bundle_id = 'com.example.a'`); err != nil {
+		t.Fatal(err)
+	}
+	apps = []model.InstalledApp{
+		{BundleID: "com.example.a", Name: "Alpha", Path: "/Applications/Alpha.app", ShortVersion: "2.0", BuildVersion: "200"},
+		{BundleID: "com.example.c", Name: "Gamma", Path: "/Applications/Gamma.app", ShortVersion: "0.1"},
+	}
+	if err := s.SyncApps(apps, at.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	got, err = s.Apps()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].BundleID != "com.example.a" || got[1].BundleID != "com.example.c" {
+		t.Fatalf("after rescan: %+v", got)
+	}
+	var skipped, latest string
+	if err := s.db.QueryRow(`SELECT skipped_version, latest_version FROM apps WHERE bundle_id = 'com.example.a'`).Scan(&skipped, &latest); err != nil {
+		t.Fatal(err)
+	}
+	if skipped != "2.1" || latest != "2.1" {
+		t.Errorf("user state lost: skipped=%q latest=%q", skipped, latest)
+	}
+
+	// Reopening the file keeps data and does not rerun the migration.
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	got, err = s.Apps()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 {
+		t.Errorf("after reopen: %d apps, want 2", len(got))
+	}
+}
+
+func TestSyncAppsEmpty(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "farrier.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if err := s.SyncApps([]model.InstalledApp{{BundleID: "com.example.a", Name: "Alpha", Path: "/x.app"}}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SyncApps(nil, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Apps()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 0 {
+		t.Errorf("got %d apps after empty sync, want 0", len(got))
+	}
+}

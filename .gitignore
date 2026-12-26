@@ -1,0 +1,13 @@
+# Go
+*.exe
+*.test
+*.out
+/dist/
+
+# MyGo
+/app/build/
+/app/.mygo/
+mygo_windows_*.syso
+
+# macOS
+.DS_Store
