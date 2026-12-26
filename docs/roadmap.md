@@ -84,15 +84,15 @@
 - [x] `.github/workflows/release.yml`：push `v*.*.*` 触发；先校验 tag == `app/mygo.json` 的 version；`go test ./...`；导入 `FARRIER_SIGNING_CERT_P12` / `FARRIER_SIGNING_CERT_PASSWORD` 到临时 keychain → `cd app && go tool mygo build -platform darwin/universal -sign <身份>`；校验步骤：双架构（Farrier 与 helper）、Info.plist 版本、`codesign --verify --deep --strict`、DR 含 `anchor apple generic` 且 app 与 helper 的 Authority 都是导入的证书（签成 ad-hoc 直接失败）、DMG 签名；无 Secret 时 `::warning::` 回退 ad-hoc；产物（DMG / CLI tar.gz / `SHA256SUMS` / `farrier.rb`）上传到 **draft** Release（已发布则拒绝覆盖）；无 `docs/releases/v<version>.md` 时兜底说明也带「未公证」提示
 - [x] 未公证：`docs/releases/v0.1.0.md` 写明「未公证，首次打开请右键 → 打开」、下载文件说明、权限引导、CLI 命令、已知限制；cask 的 `caveats` 同样写明
 - [x] 本地验证（2026-12-26）：`./scripts/build-helper.sh` → `x86_64 arm64`；`cd app && go tool mygo build -platform darwin/universal` 16.6s → `Farrier.app`（44.6 MB，含 `Contents/Resources/bin/farrier-helper`）与 `farrier-0.1.0.dmg`（14.9 MB）；`codesign --verify --deep --strict` 通过（本地 ad-hoc，DR 是 cdhash，符合预期）；`package-cli.sh` → 解压 `farrier --version` = `farrier version 0.1.0`、两二进制均 universal、`doctor` 找到同目录 helper；`render-cask.sh` 输出 cask 文本。带证书签名 + DR 校验路径待在 CI 首跑验证；CI `test` job 增加 universal 打包冒烟（`-skip-dmg`）
-- [ ] GitHub Release 0.1.0（push 代码 + `git tag v0.1.0 && git push origin v0.1.0` 触发工作流，检查 draft 后手动发布）
-- [ ] Homebrew cask 进自建 tap（`gexiaosen/homebrew-tap` 尚未创建；Release 附 `farrier.rb`，建仓后放到 `Casks/farrier.rb`）
-- [ ] 另一台 Mac（或另一套用户环境）安装验证
+- [x] GitHub Release 0.1.0（2026-12-26：`git tag v0.1.0` 触发 `release.yml`，1m45s 成功；draft 产物下载核对：`SHA256SUMS` OK、DMG 签名 `Authority=Apple Development: gexiaosen@outlook.com (AK52JP2G5T)`、app 的 DR 为 `identifier "app.farrier.desktop" and anchor apple generic and certificate leaf[subject.CN] = "Apple Development: …"`（固定证书身份，不是 cdhash）、`Contents/Resources/bin/farrier-helper` 同身份签名且 universal、CLI 包里 `farrier --version` = 0.1.0；已发布 https://github.com/gexiaosen/Farrier/releases/tag/v0.1.0 ）
+- [x] Homebrew cask 进自建 tap（2026-12-26：新建 `gexiaosen/homebrew-tap`（public），`Casks/farrier.rb` 用发布 DMG 的 sha256；`brew tap gexiaosen/tap` → `brew trust gexiaosen/tap` → `brew info --cask gexiaosen/tap/farrier` 显示 0.1.0 与 caveats ✓）
+- [ ] 另一台 Mac（或另一套用户环境）安装验证（用户 2026-12-26 说先放一放）
 
 ### M8 实测收口（W4）
 - [x] 本机覆盖率统计（2026-12-26）：93 个 App → 21 个命中源（17 Sparkle + 4 配方，22.6%）；11 个有更新 / 9 个已最新 / 1 个超时（Telegram，网络）；72 个无源，原因分类与完整清单见 [coverage.md](coverage.md)
 - [x] 文档补全：README（安装 / 发版 / 开发命令）、docs/architecture.md §10、docs/releases/v0.1.0.md、docs/coverage.md
 - [x] 实测清理项：staging 2 个残留（verify 留下的 BuhoLaunchpad、DaisyDisk）已清，`doctor` 全 ✓；未发现需要改代码的 bug（Telegram 是网络超时；PlayCover 是 Sparkle 同 build 边界，判定正确）
-- [ ] 打 tag 发 0.1.0（见 M7）
+- [x] 打 tag 发 0.1.0（2026-12-26 已发布，见 M7）
 
 ## 排期
 

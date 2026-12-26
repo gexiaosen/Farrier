@@ -4,7 +4,7 @@
 
 Farrier（蹄铁匠）是一个开源的、跨平台的本机软件更新器：扫描本机已安装的 App，向软件自带的更新源（Sparkle appcast / GitHub Releases）询问有没有新版，严格校验签名后替你完成下载与替换。
 
-> 状态：P0 开发中，macOS 首发（M0–M6 已落地；M7 打包与发布工作流就绪，等 `v0.1.0` tag 发布）
+> 状态：macOS **0.1.0 已发布** → [Releases](https://github.com/gexiaosen/Farrier/releases/tag/v0.1.0)（Windows / Linux 在后续计划里）
 
 ## 设计要点
 
@@ -29,7 +29,15 @@ Farrier（蹄铁匠）是一个开源的、跨平台的本机软件更新器：�
 ./farrier upgrade --all
 ```
 
-`SHA256SUMS` 用于校验下载文件；`farrier.rb` 是 Homebrew cask 片段（放进自建 tap 的 `Casks/farrier.rb`，`brew install --cask gexiaosen/tap/farrier`）。
+`SHA256SUMS` 用于校验下载文件。
+
+也可以用 Homebrew 装（自建 tap：[gexiaosen/homebrew-tap](https://github.com/gexiaosen/homebrew-tap)；Homebrew 7 对第三方 tap 要显式信任）：
+
+```sh
+brew tap gexiaosen/tap
+brew trust gexiaosen/tap
+brew install --cask gexiaosen/tap/farrier
+```
 
 ## 仓库结构
 
