@@ -190,7 +190,7 @@ func newApp(b backend) *app {
 		rows:         ui.NewSignalFunc([]row(nil), slices.Equal),
 		checkErrs:    ui.NewSignalFunc(map[string]string(nil), nil),
 		selected:     ui.NewSignal(""),
-		tab:          ui.NewSignal(0),
+		tab:          ui.NewSignal(filterTabUpdates),
 		page:         ui.NewSignal(pageMain),
 		checking:     ui.NewSignal(false),
 		busy:         ui.NewSignal(false),
@@ -371,11 +371,11 @@ func (a *app) visibleRows() []row {
 	out := make([]row, 0, len(rows))
 	for _, r := range rows {
 		switch tab {
-		case 0:
+		case filterTabUpdates:
 			if r.Status != statusUpdate {
 				continue
 			}
-		case 1:
+		case filterTabSkipped:
 			if r.Status != statusSkipped {
 				continue
 			}
@@ -600,7 +600,7 @@ func (a *app) emptyListText() string {
 		return fmt.Sprintf("没有匹配「%s」的 App。", q)
 	}
 	switch a.tab.Get() {
-	case 0:
+	case filterTabUpdates:
 		if a.checking.Get() {
 			return "正在检查更新…"
 		}
@@ -608,7 +608,7 @@ func (a *app) emptyListText() string {
 			return "还没有检查过更新。点右上角「检查更新」开始。"
 		}
 		return "全部已是最新。"
-	case 1:
+	case filterTabSkipped:
 		return "没有跳过的更新。"
 	default:
 		return "还没有扫描到 App。"
@@ -630,9 +630,9 @@ func (a *app) totalCount() int { return len(a.rows.Get()) }
 // tabCount is the number shown beside a filter segment.
 func (a *app) tabCount(tab int) int {
 	switch tab {
-	case 0:
+	case filterTabUpdates:
 		return a.pendingCount()
-	case 1:
+	case filterTabSkipped:
 		return a.skippedCount()
 	default:
 		return a.totalCount()

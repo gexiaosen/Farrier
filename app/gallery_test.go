@@ -74,11 +74,11 @@ func TestGallery(t *testing.T) {
 		tt := ui.NewTester(a.view, 1060, 700)
 		snap(tt, "04-upgrade-failed")
 	}
-	// 5. Empty skipped tab.
+	// 5. Empty skipped tab (start on it so the lens is settled).
 	{
 		a := newApp(fixture())
+		a.tab.Set(filterTabSkipped)
 		tt := ui.NewTester(a.view, 1060, 700)
-		mustClick(t, tt, "已跳过")
 		snap(tt, "05-skipped-empty")
 	}
 	// 6. Search with no match.
@@ -153,7 +153,7 @@ func TestGallery(t *testing.T) {
 		tt := ui.NewTester(a.view, 1060, 700)
 		mustClick(t, tt, "设置")
 		waitFor(t, tt, "cache usage", func() bool {
-			return tt.HasText("占用 24.6 MB") && tt.HasText("当前 3 份，占用 356.0 MB")
+			return tt.HasText("占用 24.6 MB") && tt.HasText("3 份 · 356.0 MB")
 		})
 		snap(tt, "13-settings-storage-custom")
 	}

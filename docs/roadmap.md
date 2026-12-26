@@ -169,6 +169,14 @@
 - [x] 验证、构建并安装新版供验收
 - [ ] 未 push / tag / 发 Release（版本号保持 0.1.0）
 
+### M16 筛选对齐、顺序调整与设置页精简（2026-12-26，未发版）
+- [x] 侧栏筛选段顺序改为 全部 / 已跳过 / 可更新，默认仍选中「可更新」；新增 tab 常量统一 `visibleRows`、`tabCount`、空列表与空详情文案
+- [x] 去掉 `filterTabs` 组左右 4 DIP padding，透镜宽改为 `sidebarContentWidth/3 = 271/3 = 90.33 DIP`（`sidebarContentWidth = 304 - 1 右边框 - 32 页边距`），位置 `tab*filterSegmentWidth`；最左/最右段透镜与搜索框、列表选中行/悬浮层左右边对齐；新增 `TestFilterOrderAndRowAlignment` 几何与顺序断言
+- [x] 设置页精简：移除页面副标题、外观说明、四个开关说明、临时文件目录说明；`settingsToggleRow` 改为标题 + 开关；`pageSubHeader` 支持无副标题；「保留旧版本备份」份数与大小改为标题后内联（`3 份 · 356.0 MB` / `暂无备份`），移除下方长说明
+- [x] 图库 20 张重渲染并人工复核 `01-updates-light.jpg`、`05-skipped-empty.jpg`、`08-settings-permission.jpg`、`09-settings-diagnostics.jpg`、`13-settings-storage-custom.jpg`、`17-settings-dark-appearance.jpg`；更新测试与文档（DESIGN / conformance / README / roadmap）
+- [ ] 校验、构建并安装新版（待本轮收口）
+- [ ] 未 push / tag / 发 Release（版本号保持 0.1.0）
+
 ## 排期
 
 | 周 | 日期 | 里程碑 |

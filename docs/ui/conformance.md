@@ -67,7 +67,7 @@ cd app && FARRIER_GALLERY_DIR=../docs/ui/gallery go test -count=1 -run TestGalle
 | GAL-10 | `gallery/10-reduce-motion.jpg` | Reduce Motion：同一信息，局部柔光静止 |
 | GAL-11 | `gallery/11-upgrade-adhoc-continue.jpg` | 升级失败 · ad-hoc 身份拒绝 · 进度卡提供「继续安装…」 |
 | GAL-12 | `gallery/12-settings-adhoc-confirm.jpg` | 「仍然继续安装这个更新？」确认弹窗（破坏性按钮） |
-| GAL-13 | `gallery/13-settings-storage-custom.jpg` | 设置页 · 自定义临时文件目录（24.6 MB 占用）· 旧版本备份 3 份（356.0 MB）与清理入口 |
+| GAL-13 | `gallery/13-settings-storage-custom.jpg` | 设置页 · 已移除冗余描述；自定义临时文件目录（24.6 MB 占用）· 旧版本备份标题后显示「3 份 · 356.0 MB」与清理入口 |
 | GAL-14 | `gallery/14-notes-html.jpg` | 更新说明 · HTML 片段渲染为加粗小标题与列表，无原始标签/CSS |
 | GAL-15 | `gallery/15-notes-url-link.jpg` | 更新说明 · 仅 URL（Sparkle releaseNotesLink）显示链接卡与「查看更新说明」按钮 |
 | GAL-16 | `gallery/16-notes-plain-text.jpg` | 更新说明 · 纯文本保留两行换行 |
@@ -81,6 +81,8 @@ cd app && FARRIER_GALLERY_DIR=../docs/ui/gallery go test -count=1 -run TestGalle
 - **读屏**：控件有可读标签（按钮 `Label`、列表 `RowLabel`、搜索框 `Label`、popover 菜单项文本），但未做 VoiceOver 实机朗读与焦点顺序录音。
 - **RTL / 200% 缩放 / 长英文**：本轮未测；`s.SingleLine(true)` 的文案在极窄宽度下会省略，但没有截图证据。
 - **选中行配色**：列表/分段选中透镜统一使用品牌角色 `brand.fill/onFill`（浅色靛蓝 `#4640B8`/`#FFFFFF`，深色淡紫 `#BDB8FF`/`#17181D`），由对比度审计保护；hover 是未选中时才显示的绝对定位半透明层，避免选中行叠灰。
+- **侧栏筛选与列表对齐**：三段顺序为 全部 / 已跳过 / 可更新，筛选控件无左右 padding，滑动透镜宽 271/3 DIP；选中行/悬浮层与筛选控件、搜索框共用 271 DIP 侧栏内容宽（左右边对齐），由 `TestFilterOrderAndRowAlignment` 几何断言与 `01-updates-light.jpg` 图库复核。
+- **设置页精简**：移除页面副标题、外观/开关/临时目录说明文案；旧版本备份数量与体积内联在标题后（`3 份 · 356.0 MB`，无备份为 `暂无备份`）；图库 `08` / `13` / `17` 复核。
 - **侧栏待更新卡与版本箭头**：待更新卡使用整卡通铺的 `heroWash` + `heroHalo`（品牌色 alpha 渐变，层内收敛到透明、按卡圆角裁切），无独立矩形渐变块；详情版本区左右各 120 DIP 定宽居中、中间 24 DIP 箭头容器居中放置 18 DIP 自绘 `icoArrow`，箭头位于两个版本块中心的中点；状态图 `01-updates-light.jpg` / `02-updates-dark.jpg` 人工复核通过（仍是 CPU 图库，非桌面截图）。
 - **系统代理**：macOS 读取 `scutil --proxy` 的 HTTP/HTTPS/SOCKS 配置并每 2 秒短缓存；PAC 自动配置（ProxyAutoConfigEnable）不解析，仅 PAC 时直连；非 macOS 平台回退标准 `HTTP_PROXY`/`HTTPS_PROXY` 环境变量。
 - **外观模式**：设置内提供跟随系统/白天/黑夜，`mygo.Theme.SetSource` 同步原生窗口外观，`ui.Context.SetTheme(s)` 切换视图主题；已保存偏好下次启动首帧生效。

@@ -29,7 +29,9 @@ func (a *app) pageSubHeader(title string, subtitle func() string, back string) {
 	ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(8), s.Align(s.Center))).Children(func() {
 		ui.Column().DragWindow().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
 			ui.Text(title).Style(stylePageTitle)
-			ui.Text(subtitle).Style(s.Of(styleCaption, s.SingleLine(true)))
+			if subtitle != nil {
+				ui.Text(subtitle).Style(s.Of(styleCaption, s.SingleLine(true)))
+			}
 		})
 		ui.Button(back).Style(btnSecondary).OnClick(func() { a.openPage(pageMain) })
 	})

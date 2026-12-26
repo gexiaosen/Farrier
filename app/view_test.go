@@ -333,6 +333,44 @@ func TestVersionArrowCentered(t *testing.T) {
 	}
 }
 
+func TestFilterOrderAndRowAlignment(t *testing.T) {
+	a := newApp(fixture())
+	tt := newTestTester(a)
+	tt.Frame()
+	if a.tab.Peek() != filterTabUpdates {
+		t.Fatalf("default tab = %d, want updates (%d)", a.tab.Peek(), filterTabUpdates)
+	}
+	// Segments read 全部 → 已跳过 → 可更新 from left to right.
+	lastX := float32(-1)
+	for _, label := range []string{"全部", "已跳过", "可更新"} {
+		r, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("filter segment %q not found", label)
+		}
+		if r.Center().X <= lastX {
+			t.Fatalf("filter segment %q is out of order: x=%.1f after %.1f", label, r.Center().X, lastX)
+		}
+		lastX = r.Center().X
+	}
+	// The three-button control and the selected row share the same left/right edges.
+	group, ok := tt.Find("列表筛选")
+	if !ok {
+		t.Fatal("filter group not found")
+	}
+	row, ok := tt.Find("Tingo 0.6.1 → 0.8.1")
+	if !ok {
+		t.Fatal("selected row not found")
+	}
+	if math.Abs(float64(group.X-row.X)) > 0.5 || math.Abs(float64(group.W-row.W)) > 0.5 {
+		t.Fatalf("filter group x=%.1f w=%.1f, row x=%.1f w=%.1f: edges differ", group.X, group.W, row.X, row.W)
+	}
+	// Selecting 全部 shows every installed app, including up-to-date ones.
+	mustClick(t, tt, "全部")
+	if a.tab.Peek() != filterTabAll || !tt.HasText("Plain") {
+		t.Fatalf("all tab: tab=%d texts=%q", a.tab.Peek(), tt.Texts())
+	}
+}
+
 func TestSelectSkipAndClear(t *testing.T) {
 	fb := fixture()
 	a := newApp(fb)
@@ -1132,13 +1170,13 @@ func TestSettingsBackupsToggleAndClean(t *testing.T) {
 	a := newApp(fb)
 	tt := newTestTester(a)
 	mustClick(t, tt, "设置")
-	waitFor(t, tt, "backup usage", func() bool { return tt.HasText("当前 2 份，占用 3.0 MB") })
+	waitFor(t, tt, "backup usage", func() bool { return tt.HasText("2 份 · 3.0 MB") })
 
 	mustClick(t, tt, "保留旧版本备份")
 	waitFor(t, tt, "keep backups saved", func() bool { return fb.prefs.KeepBackups && a.keepBackups.Peek() })
 
 	mustClick(t, tt, "清理备份")
-	waitFor(t, tt, "backups cleaned", func() bool { return fb.cleanBackupCalls == 1 && tt.HasText("当前没有备份") })
+	waitFor(t, tt, "backups cleaned", func() bool { return fb.cleanBackupCalls == 1 && tt.HasText("暂无备份") })
 	if fb.backupCount != 0 || fb.backupBytes != 0 {
 		t.Errorf("backup usage after clean: count=%d bytes=%d", fb.backupCount, fb.backupBytes)
 	}

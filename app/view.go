@@ -15,7 +15,21 @@ import (
 
 type markdownOptions = markdown.Options
 
-var filterLabels = [3]string{"可更新", "已跳过", "全部"}
+const (
+	filterTabAll = iota
+	filterTabSkipped
+	filterTabUpdates
+)
+
+var filterLabels = [3]string{"全部", "已跳过", "可更新"}
+
+// sidebarContentWidth is the inner width of the sidebar: its 304 DIP width
+// minus the 1 DIP right border and the 16 DIP left/right page padding. The
+// filter lens and list rows share this exact width so their edges line up.
+const (
+	sidebarContentWidth float32 = sidebarWidth - 1 - 32
+	filterSegmentWidth  float32 = sidebarContentWidth / 3
+)
 
 // rowTrailWidth reserves a fixed column for the row's right-hand status
 // ("下载 58%", "可更新", …) so progress updates never shift the name column.
@@ -190,22 +204,23 @@ func (a *app) searchField() {
 // the three segments (Selection lens), instead of three separate highlights.
 func (a *app) filterTabs() {
 	lensX := ui.AnimateTo(func() float32 {
-		return 4 + float32(a.tab.Get())*88
+		return float32(a.tab.Get()) * filterSegmentWidth
 	}, transLens)
 
 	seg := ui.SegmentedBase(a.tab)
 	seg.Group.Style(s.Of(
-		s.Direction(s.Horizontal), s.Width(s.Fill), s.Height(38), s.Padding(4), s.Gap(0),
+		s.Direction(s.Horizontal), s.Width(s.Fill), s.Height(38), s.Padding(4, 0), s.Gap(0),
 		s.Radius(lucentRadius.Tile), s.Background(cSurfaceSoft),
 	)).Label("列表筛选")
 
 	seg.Group.Children(func() {
-		// The lens paints under the segments. The sidebar column is 272 wide
-		// inside its 16 DIP margins, so with 4 DIP padding each of the three
-		// equal segments is exactly 88 wide; the lens matches one segment.
+		// The lens paints under the segments and spans the full sidebar content
+		// width at the two extremes (no horizontal inset), so the three-button
+		// control's outer edges line up with the search field, cards and the
+		// list's selected/hover rows to the pixel.
 		ui.Box().Style(s.Of(
-			s.Position(s.Absolute), s.Top(4), s.Left(0), s.Width(88), s.Height(30), s.Radius(9),
-			s.Background(cSelFill),
+			s.Position(s.Absolute), s.Top(4), s.Left(0), s.Width(filterSegmentWidth), s.Height(30),
+			s.Radius(lucentRadius.Small), s.Background(cSelFill),
 			s.Shadow(s.BoxShadow{Y: 1, Blur: 3, Color: cShadow.Alpha(0.16)}),
 		), ui.LivePose(ui.AnimatedPose{X: lensX}))
 		for i := range filterLabels {
@@ -643,9 +658,9 @@ func (a *app) emptyDetailTitle() string {
 		return "还没有扫描到 App"
 	case strings.TrimSpace(a.query.Get()) != "" && len(a.visibleRows()) == 0:
 		return "没有匹配的 App"
-	case a.tab.Get() == 0:
+	case a.tab.Get() == filterTabUpdates:
 		return "没有可更新的 App"
-	case a.tab.Get() == 1:
+	case a.tab.Get() == filterTabSkipped:
 		return "没有跳过的更新"
 	default:
 		return "从左侧选择一个 App"
@@ -658,9 +673,9 @@ func (a *app) emptyDetailHint() string {
 		return "点一下「检查更新」，Farrier 会扫描本机 App 并检查更新源。"
 	case strings.TrimSpace(a.query.Get()) != "" && len(a.visibleRows()) == 0:
 		return "换个关键词试试，或者清空搜索框查看全部。"
-	case a.tab.Get() == 0:
+	case a.tab.Get() == filterTabUpdates:
 		return "可以切到「全部」查看已装 App，或者稍后再检查一次。"
-	case a.tab.Get() == 1:
+	case a.tab.Get() == filterTabSkipped:
 		return "在可更新列表里点「跳过此版本」的 App 会出现在这里。"
 	default:
 		return "查看它的版本、更新说明和历史记录。"

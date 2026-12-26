@@ -16,9 +16,7 @@ import (
 // the about / diagnostics block. The full doctor report is folded away.
 func (a *app) settingsPage() {
 	ui.Column().Style(stylePageBody, a.pagePadding(12, 20, 12, 20)).Children(func() {
-		a.pageSubHeader("设置", func() string {
-			return "外观、更新行为、权限与存储清理"
-		}, "返回更新")
+		a.pageSubHeader("设置", nil, "返回更新")
 		a.banner()
 		ui.ScrollView().Style(s.Of(s.Grow(1), s.Width(s.Fill), s.MinHeight(0))).Children(func() {
 			// While a permission blocks upgrades, bring its card directly
@@ -65,29 +63,13 @@ func (a *app) settingsGeneralCard() {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(7)).Children(func() {
 			a.settingsAppearanceRow()
 			settingsDivider()
-			a.settingsToggleRow(
-				"登录时启动",
-				"登录 macOS 后在后台启动 Farrier，由系统「登录项」管理。",
-				a.launchAtLogin, "登录时启动", a.onLaunchAtLoginChange,
-			)
+			a.settingsToggleRow("登录时启动", a.launchAtLogin, "登录时启动", a.onLaunchAtLoginChange)
 			settingsDivider()
-			a.settingsToggleRow(
-				"启动后自动检查更新",
-				"打开 Farrier 时自动扫描并检查一次更新源。",
-				a.autoCheck, "启动后自动检查更新", a.onAutoCheckChange,
-			)
+			a.settingsToggleRow("启动后自动检查更新", a.autoCheck, "启动后自动检查更新", a.onAutoCheckChange)
 			settingsDivider()
-			a.settingsToggleRow(
-				"更新完成后重新打开 App",
-				"替换成功后自动启动新版本；关闭时只完成替换，不自动打开。",
-				a.relaunch, "更新完成后重新打开 App", a.onRelaunchChange,
-			)
+			a.settingsToggleRow("更新完成后重新打开 App", a.relaunch, "更新完成后重新打开 App", a.onRelaunchChange)
 			settingsDivider()
-			a.settingsToggleRow(
-				"使用系统代理",
-				"检查与下载走系统代理（HTTP / HTTPS / SOCKS）；关闭后直接连接。",
-				a.useSystemProxy, "使用系统代理", a.onUseSystemProxyChange,
-			)
+			a.settingsToggleRow("使用系统代理", a.useSystemProxy, "使用系统代理", a.onUseSystemProxyChange)
 		})
 	})
 }
@@ -97,10 +79,7 @@ func (a *app) settingsGeneralCard() {
 // so selection reads the same across the app.
 func (a *app) settingsAppearanceRow() {
 	ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(14), s.Align(s.Center))).Children(func() {
-		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-			ui.Text("外观").Style(s.Of(s.FontSize(lucentType.Body), s.FontWeight(s.Medium), s.TextColor(cInkPrimary)))
-			ui.Text("选择明暗，或跟随系统外观。").Style(styleCaption)
-		})
+		ui.Text("外观").Style(s.Of(s.Grow(1), s.FontSize(lucentType.Body), s.FontWeight(s.Medium), s.TextColor(cInkPrimary)))
 		const segW float32 = 74
 		lensX := ui.AnimateTo(func() float32 {
 			return 3 + float32(a.appearance.Get())*segW
@@ -132,12 +111,9 @@ func (a *app) settingsAppearanceRow() {
 	})
 }
 
-func (a *app) settingsToggleRow(title, desc string, on *ui.Signal[bool], label string, onChange func()) {
+func (a *app) settingsToggleRow(title string, on *ui.Signal[bool], label string, onChange func()) {
 	ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(14), s.Align(s.Center))).Children(func() {
-		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-			ui.Text(title).Style(s.Of(s.FontSize(lucentType.Body), s.FontWeight(s.Medium), s.TextColor(cInkPrimary)))
-			ui.Text(desc).Style(styleCaption)
-		})
+		ui.Text(title).Style(s.Of(s.Grow(1), s.FontSize(lucentType.Body), s.FontWeight(s.Medium), s.TextColor(cInkPrimary)))
 		ui.Switch(on, "").Label(label).OnChange(onChange)
 	})
 }
@@ -150,7 +126,6 @@ func (a *app) settingsStorageCard() {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(3)).Children(func() {
 				ui.Text("临时文件目录").Style(s.Of(s.FontSize(lucentType.Body), s.FontWeight(s.Medium), s.TextColor(cInkPrimary)))
-				ui.Text("下载的安装包与解压后的暂存副本放在这里；更新成功、失败或校验未通过后会自动清理。").Style(styleCaption)
 			})
 			ui.Row().Style(s.Of(
 				s.Width(s.Fill), s.Height(36), s.Padding(0, 10), s.Gap(7), s.Align(s.Center),
@@ -184,8 +159,8 @@ func (a *app) settingsStorageCard() {
 			})
 			settingsDivider()
 			ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(12), s.Align(s.Center))).Children(func() {
-				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-					ui.Text("保留旧版本备份").Style(s.Of(s.FontSize(lucentType.Body), s.FontWeight(s.Medium), s.TextColor(cInkPrimary)))
+				ui.Row().Style(s.Of(s.Grow(1), s.MinWidth(0), s.Gap(8), s.Align(s.Baseline))).Children(func() {
+					ui.Text("保留旧版本备份").Style(s.Of(s.FontSize(lucentType.Body), s.FontWeight(s.Medium), s.TextColor(cInkPrimary), s.NoWrap(true)))
 					ui.Text(func() string { return a.backupUsageText() }).Style(s.Of(styleMeta, s.SingleLine(true), s.FontFeatures("tnum")))
 				})
 				ui.Button("清理备份").Tooltip("删除所有旧版本备份").Style(btnSecondary, s.Height(28)).

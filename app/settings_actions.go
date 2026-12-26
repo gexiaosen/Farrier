@@ -344,9 +344,9 @@ func (a *app) refreshBackupUsage() {
 func (a *app) backupUsageText() string {
 	count := a.backupCount.Get()
 	if count <= 0 {
-		return "更新成功后删除上一版本，开启后保留最近一份 · 当前没有备份"
+		return "暂无备份"
 	}
-	return fmt.Sprintf("更新成功后删除上一版本，开启后保留最近一份 · 当前 %d 份，占用 %s", count, sizeLabel(a.backupBytes.Get()))
+	return fmt.Sprintf("%d 份 · %s", count, sizeLabel(a.backupBytes.Get()))
 }
 
 // settingsNeedsAttention reports whether the sidebar settings button should
