@@ -102,6 +102,7 @@ cd .. && ./scripts/package-cli.sh 0.1.0 dist               # CLI：farrier + far
 - 架构选型：[docs/architecture.md](docs/architecture.md)
 - 开发计划：[docs/roadmap.md](docs/roadmap.md)
 - 发布说明：[docs/releases/v0.1.0.md](docs/releases/v0.1.0.md)
+- 本机覆盖率实测：[docs/coverage.md](docs/coverage.md)
 
 ## 许可证
 

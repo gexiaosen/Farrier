@@ -89,8 +89,10 @@
 - [ ] 另一台 Mac（或另一套用户环境）安装验证
 
 ### M8 实测收口（W4）
-- [ ] 本机 20~30 App 覆盖率统计（命中源 / 漏检原因）
-- [ ] 修 bug、文档补全、打 tag 发 0.1.0
+- [x] 本机覆盖率统计（2026-12-26）：93 个 App → 21 个命中源（17 Sparkle + 4 配方，22.6%）；11 个有更新 / 9 个已最新 / 1 个超时（Telegram，网络）；72 个无源，原因分类与完整清单见 [coverage.md](coverage.md)
+- [x] 文档补全：README（安装 / 发版 / 开发命令）、docs/architecture.md §10、docs/releases/v0.1.0.md、docs/coverage.md
+- [x] 实测清理项：staging 2 个残留（verify 留下的 BuhoLaunchpad、DaisyDisk）已清，`doctor` 全 ✓；未发现需要改代码的 bug（Telegram 是网络超时；PlayCover 是 Sparkle 同 build 边界，判定正确）
+- [ ] 打 tag 发 0.1.0（见 M7）
 
 ## 排期
 
