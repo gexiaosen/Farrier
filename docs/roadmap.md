@@ -1,0 +1,133 @@
+# Farrier 开发计划
+
+> 2026-12-26 · 技术栈 Go + MyGo · P0 = macOS 0.1.0，4 周（12/28 – 1/24）
+> 仓库 github.com/gexiaosen/Farrier（GPL-3.0）· 本机 go1.27.5 ✓ · 签名复用 MiscKit 的 Apple Development 证书（已写入 Farrier Secrets）
+> 之后：P1 增强（0.2–0.3）→ P2 Windows → P3 Linux
+
+## 总览
+
+| 里程碑 | 时间 | 内容 | 完成标志（DoD） |
+|---|---|---|---|
+| M0 地基 | W1 前半 | `go mod`、目录骨架、LICENSE、CI、MyGo 探路 | `go test` 绿、CI 绿；MyGo 空壳托盘能跑起来 |
+| M1 扫描与模型 | W1 | scan + version + store + `farrier list` | 本机 .app 扫全，`--json` 字段齐全，有单测 |
+| M2 Sparkle 源 | W1 末–W2 初 | appcast 解析 + 选版 + `farrier check` | 本机 Sparkle 应用能正确报有新版 / 已最新 |
+| M3 下载 + 校验 | W2 | downloader、解包、完整校验链 | 6 类负例全部被拒，正例通过 |
+| M4 替换链路 | W2 | job + helper + 回滚 + 重启 | 真机升级 3 个真实 App，失败注入能回滚 |
+| M5 GitHub 源 + 配方 | W2 末–W3 初 | 配方 YAML、GitHub resolver、skip/info/doctor | ≥3 个 GitHub App 检测 + 升级通过 |
+| M6 MyGo UI | W3 | 托盘 + 主窗口 + 权限引导 | 托盘里点一下完成升级 |
+| M7 打包发布 | W3 末–W4 | `mygo build` 出 DMG、签名、公证、Release | 另一台 Mac 下载 DMG 安装即用 |
+| M8 实测收口 | W4 | 本机 20~30 App 覆盖率、修 bug | 发 0.1.0 |
+
+## P0 任务拆解
+
+### M0 地基（W1 前半）
+- [x] 仓库已建：github.com/gexiaosen/Farrier（GPL-3.0 LICENSE 已入库）；本地目录已接上 origin/main
+- [x] 签名证书已复用 MiscKit 的 Apple Development 身份：Secrets `FARRIER_SIGNING_CERT_P12` / `FARRIER_SIGNING_CERT_PASSWORD` 已写入；`scripts/upload-signing-cert.sh`、`scripts/export-identity-p12.py` 就位
+- [ ] `go mod init github.com/gexiaosen/farrier`；建 `cmd/farrier`、`cmd/farrier-helper`、`internal/*` 空包
+- [ ] `README.md`、`.gitignore`、`.github/workflows/ci.yml`
+- [ ] CI：`go vet` / `go test ./...` / `go build ./...` / golangci-lint（可选）
+- [ ] MyGo 探路（半天~1 天）：`mygo` 空壳 → 托盘图标 + 窗口 + 列表 200 行 → 确认能构建、能跑、内存可接受
+- [ ] docs + scripts 首次提交
+
+### M1 扫描与模型（W1）
+- [ ] `internal/model`：InstalledApp / UpdateCandidate / SourceKind
+- [ ] `internal/scan/scan_darwin.go`：遍历 `/Applications`、`~/Applications`（深度 ≤3）→ 读 Info.plist（howett.net/plist）→ `codesign -dvv` 取 team id / signing id；过滤 Apple 系统 App
+- [ ] `internal/version`：Sparkle 语义版本比较 + 表驱动单测（含 `2.5.10 > 2.5.9`）
+- [ ] `internal/store`：modernc.org/sqlite，schema v1 + migration
+- [ ] CLI：`farrier list [--json]`
+
+### M2 Sparkle 源（W1 末–W2 初）
+- [ ] `internal/source/sparkle.go`：encoding/xml 解析 appcast（`sparkle:version`、`shortVersionString`、`minimumSystemVersion`、`enclosure@url`、`edSignature`、channel）
+- [ ] 选版：版本最高 + 系统兼容 + 非 beta 通道
+- [ ] `crypto/ed25519` 验签（`SUPublicEDKey`）+ 测试向量
+- [ ] fixture：多份真实 appcast 入 `internal/source/testdata/`
+- [ ] CLI：`farrier check [--json]`
+
+### M3 下载 + 校验（W2）
+- [ ] downloader（net/http）：仅 HTTPS、重定向校验、大小上限、重试 3 次
+- [ ] 解包：dmg → `hdiutil attach` 只读挂载 + `ditto` 拷出；zip → `ditto -x -k`
+- [ ] 校验链（分级）：硬门槛 bundle id → 版本 > → minOS → `codesign` 全架构有效 → 源侧签名（EdDSA / digest）；身份连续性按已装 App 的签名形态：同 team id / 公证对公证 / ad-hoc 必须源侧签名
+- [ ] 负例单测：篡改包 / 错 bundle id / 降级 / 无签名 / team id 不符 / ad-hoc 无源侧签名 / 系统不兼容
+
+### M4 替换链路（W2）
+- [ ] `internal/install`：staging 准备、job 文件、spawn helper
+- [ ] `cmd/farrier-helper`：等进程退出（超时放弃）→ rename→backup → rename→target → 失败回滚 → `open -a` → 写结果
+- [ ] 备份只留 1 份；staging 清理
+- [ ] EPERM（缺 App Management 权限）人话报错 + 引导
+- [ ] 失败注入测试（目标文件被占 / 权限不足 / 中途 kill helper）
+
+### M5 GitHub 源 + 配方（W2 末–W3 初）
+- [ ] `recipes/*.yaml` + JSON Schema；`go:embed` 内置若干条（含自家 App）
+- [ ] `internal/source/github.go`：`/releases/latest`、asset 正则、`digest` 校验、ETag 缓存、`GITHUB_TOKEN` 可选
+- [ ] CLI：`skip` / `info` / `doctor`
+- [ ] `farrier upgrade --all` 串行版
+
+### M6 MyGo UI（W3）
+- [ ] `app/`：MyGo 工程（Web 前端为主，托盘用 MyGo API）
+- [ ] 主窗口：可更新列表、版本 / 体积 / 来源 / 更新说明、「全部更新」、跳过此版本
+- [ ] 调 `internal/`（同进程直调，不用走 CLI 子进程）
+- [ ] 权限引导页（App Management）
+
+### M7 打包发布（W3 末–W4）
+- [ ] `mygo build` 出 .app / .dmg；macOS universal（arm64 + amd64 + `lipo`）
+- [ ] CI 导入 `FARRIER_SIGNING_CERT_P12` 到临时 keychain → `codesign`（Apple Development）→ 核对 DR 含 `anchor apple generic`（不是 cdhash），否则失败
+- [ ] 未公证：Release 标题 / 说明注明「未公证，首次打开需右键 → 打开」
+- [ ] GitHub Release 0.1.0；Homebrew cask（自建 tap）
+- [ ] 另一台 Mac（或另一套用户环境）安装验证
+
+### M8 实测收口（W4）
+- [ ] 本机 20~30 App 覆盖率统计（命中源 / 漏检原因）
+- [ ] 修 bug、文档补全、打 tag 发 0.1.0
+
+## 排期
+
+| 周 | 日期 | 里程碑 |
+|---|---|---|
+| W1 | 12/28 – 1/3 | M0（含 MyGo 探路）、M1，M2 起步 |
+| W2 | 1/4 – 1/10 | M2 完成、M3、M4 |
+| W3 | 1/11 – 1/17 | M5、M6，M7 起步 |
+| W4 | 1/18 – 1/24 | M7、M8 → **0.1.0** |
+
+## P1（0.2–0.3，2–4 周）
+
+- 更多源：Homebrew cask 元数据（只读 API，不执行 brew）、Electron `latest.yml`
+- 远程配方仓 `farrier-recipes` + 客户端 ETag 拉取
+- 定时检查 + 系统通知（MyGo 自带通知）
+- 回滚入口、更新历史
+- 自更新（MyGo 自带签名自动更新）
+- 批量并行下载、全部更新
+
+## P2 Windows（3–4 周）
+
+- 扫描：注册表 Uninstall + 开始菜单快捷方式
+- 校验：Authenticode
+- 替换：占用文件的延迟替换 / 重启后替换
+- MyGo 窗口（与 macOS 同一套前端）
+- winget 作为兜底源（只查不装）
+
+## P3 Linux（2–3 周）
+
+- 只读检测 dpkg / rpm / flatpak / snap，更新委派给包管理器
+- AppImage + zsync
+- MyGo 窗口（同一套前端）
+
+## 风险与对策
+
+| 风险 | 影响 | 对策 |
+|---|---|---|
+| MyGo 1.0 beta 很新，API 可能变 | UI 返工 | UI 做薄只调 `internal/`；不行就换 Wails 或 SwiftUI，core 不动 |
+| `SUFeedURL` 写死在代码不在 Info.plist | 自动探测漏 | P1 用配方 / Homebrew cask 补，P0 接受 |
+| GitHub API 匿名 60 次/小时 | 检查失败 | ETag 缓存 + 可选 token |
+| TCC App Management 被拒 / 周期性重确认 | 无法替换 | `doctor` 自检 + 明确引导文案 |
+| App 正在运行 | 替换失败 | 先请求退出，超时直接报错，不动文件 |
+| 已装 App 未公证 / 是 ad-hoc（自家 App） | 公证校验不可用 | 按签名形态分级：同 team id 即可；ad-hoc 必须 EdDSA/digest |
+| 签名证书一年到期 / 换身份 | CI 签名失效或 TCC 重问 | 重跑 `scripts/upload-signing-cert.sh` 重传 |
+| dmg 里多个 App / 命名不一 | 找错包 | 一律按 bundle id 找，不看文件名 |
+| macOS 15.1+ 权限反复 | 体验差 | 文案说明 + 失败后一键重试 |
+
+## 已确认的输入（2026-12-26）
+
+- **GitHub**：`gexiaosen/Farrier`（public，GPL-3.0）→ module `github.com/gexiaosen/farrier`
+- **证书**：不买付费证书；复用 MiscKit 的免费 **Apple Development** 身份（`Apple Development: gexiaosen@outlook.com (AK52JP2G5T)`），已写入 Farrier Secrets
+- **许可证**：仓库已有 GPL-3.0 `LICENSE`；源文件头 SPDX 用 `GPL-3.0-or-later`（要 `-only` 说一声）
+- **本机 Go**：`go1.27.5 darwin/arm64` ✓（MyGo 要求 1.27+）

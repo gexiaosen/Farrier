@@ -1,0 +1,238 @@
+# Farrier 架构选型
+
+> 状态：v0.3 · 2026-12-26 · 技术栈 Go + MyGo
+> 仓库 github.com/gexiaosen/Farrier · module github.com/gexiaosen/farrier · 本机 Go 1.27.5 ✓ · 协议 GPL-3.0（LICENSE 已入库）
+> 范围：P0（macOS 首发）→ 三端
+
+## 1. 一句话定位
+
+把本机已安装的 App 扫描出来，通过软件自带的更新源判断有没有新版，校验签名后替用户完成替换——**开源、跨平台、本地优先，不上传任何清单**。
+
+## 2. 设计原则
+
+1. **安全优先**：任何校验失败一律拒绝，宁可让用户手动装，也不放行可疑包。
+2. **本地优先**：无账号、无服务端、无遥测。
+3. **核心只有一份**：扫描 / 判断 / 校验 / 替换逻辑全部在 `internal/`，CLI 与三端 UI 共用。
+4. **可脚本化**：CLI 是一等公民，`--json` 输出是 UI 与外部集成的稳定契约。
+5. **少造轮子**：平台能力（ditto / hdiutil / codesign / spctl）先调系统自带工具。
+6. **UI 做薄**：UI 只做展示与触发，决策和动作都在 core——将来换 UI 框架零成本。
+
+## 3. 关键选型（决策表）
+
+| # | 决策点 | 选型 | 备选 | 理由 |
+|---|---|---|---|---|
+| D1 | 核心语言 | **Go 1.27+** | Rust | 编译秒级、`CGO_ENABLED=0` 任意机器交叉编译、单文件静态二进制 |
+| D2 | 三端 UI | **MyGo**（github.com/egoist/mygo，MIT） | Wails / Fyne / SwiftUI | 一套 Go 覆盖 mac/Win/Linux；纯 Go 无 cgo；系统 WebView 网页前端或 Go 原生 UI 可混用；自带托盘 / 菜单 / 通知 / 全局快捷键；自带打包、签名、公证、自动更新 |
+| D3 | UI ↔ 核心 | **同进程直调 `internal/` 包** | 子进程 JSON | UI 与 core 编进同一个 Go 二进制，少一层桥接 |
+| D4 | CLI | **cobra** + `--json` 契约 | stdlib flag | 子命令结构清晰，用户熟 |
+| D5 | 并发 / 网络 | **goroutines + net/http（stdlib）** | — | 并发检查、下载不需要第三方库 |
+| D6 | 存储 | **modernc.org/sqlite**（纯 Go） | mattn/go-sqlite3（cgo） | 保持 `CGO_ENABLED=0`，交叉编译零障碍 |
+| D7 | XML / plist | **encoding/xml + howett.net/plist** | — | 标准库 + 成熟的 plist 库 |
+| D8 | 验签 / 哈希 | **crypto/ed25519 + crypto/sha256（stdlib）** | — | Sparkle EdDSA 直接用标准库，零依赖 |
+| D9 | 系统能力 | **os/exec 调系统工具**：codesign / spctl / ditto / hdiutil / open | cgo + Security.framework | 不用 cgo；输出透明可复现 |
+| D10 | 替换执行 | **独立 `farrier-helper` 可执行文件** + JSON job | 同二进制隐藏子命令 | 替换运行中的 App 必须外部进程 |
+| D11 | 配方 | YAML + JSON Schema，`go:embed` 内置；P1 远程 `farrier-recipes` | — | 离线可用 |
+| D12 | 自更新 | P1 用 **MyGo 自带签名自动更新**；P0 手动 | 自举 | 不自造 |
+| D13 | 分发 | `mygo build` 出 .app/.dmg/.msi/.deb/.rpm；GitHub Actions 矩阵（arm64 + amd64，macOS `lipo` 成 universal）；**不公证**（没付费账号） | — | 省一大截打包脚本 |
+| D14 | 许可证 | **GPL-3.0** | GPL-3.0-only | LICENSE 已在仓库 |
+| D15 | 签名身份 | **免费 Apple Development 证书**（复用 MiscKit 同一身份）+ Secrets `FARRIER_SIGNING_CERT_P12` / `FARRIER_SIGNING_CERT_PASSWORD`；缺失时回退 ad-hoc | ad-hoc（Selected 做法） | 固定证书让 DR 是 `anchor apple generic + leaf CN`，App Management 等 TCC 授权跨版本有效；ad-hoc 的 DR 是 cdhash，每发一版都变，更新一次要重新授权 |
+
+## 4. 系统架构
+
+```
+┌──────────────────────────────────────────────────────┐
+│ MyGo 应用（三端同一个 Go 程序）                           │
+│  macOS / Windows / Linux：托盘 + 主窗口 + 通知            │
+│  前端：Web（TS+HTML/CSS，mygo generate 出类型绑定）        │
+│       或 mygo/ui 原生组件，可混用                         │
+└──────────────┬────────────────────────────────────────┘
+               │ 直接 import
+┌──────────────▼────────────────────────────────────────┐
+│ internal/   scanner → source → verifier → installer   │
+│             store(SQLite) · version · recipes · config │
+└──────┬───────────────────────────────┬────────────────┘
+       │                               │ job file
+┌──────▼─────────┐           ┌─────────▼──────────┐
+│ 更新源          │           │ farrier-helper     │
+│ Sparkle appcast │           │ 等退出→替换→回滚→重启│
+│ GitHub Releases │           └────────────────────┘
+└────────────────┘
+┌──────────────────────────────────────────────────────┐
+│ farrier（CLI，同一 module 另一个 main）                 │
+│  list / check / upgrade / skip / doctor · --json      │
+└──────────────────────────────────────────────────────┘
+```
+
+## 5. 目录结构
+
+```
+Farrier/
+├─ go.mod                       # module github.com/gexiaosen/farrier
+├─ cmd/
+│  ├─ farrier/main.go           # CLI 入口
+│  └─ farrier-helper/main.go    # 替换 helper
+├─ internal/
+│  ├─ model/                    # InstalledApp / UpdateCandidate / SourceKind / Job
+│  ├─ scan/                     # scan_darwin.go · scan_windows.go · scan_linux.go
+│  ├─ version/                  # Sparkle 语义版本比较
+│  ├─ source/                   # sparkle.go · github.go · recipe.go
+│  ├─ verify/                   # verify.go · darwin.go
+│  ├─ install/                  # staging · job 文件 · 调 helper
+│  ├─ store/                    # SQLite + migrations
+│  ├─ config/                   # 目录约定、设置
+│  └─ recipes/                  # go:embed 内置配方
+├─ app/                         # MyGo UI 工程
+├─ recipes/                     # YAML 配方（社区可 PR）
+├─ scripts/                     # upload-signing-cert.sh · export-identity-p12.py
+├─ docs/
+├─ .github/workflows/
+├─ LICENSE                      # GPL-3.0
+└─ README.md
+```
+
+## 6. 关键数据模型
+
+```go
+type InstalledApp struct {
+	BundleID      string
+	Name          string
+	Path          string
+	ShortVersion  string
+	BuildVersion  string
+	TeamID        string
+	SigningID     string
+	SparkleFeed   string // SUFeedURL
+	SparklePubKey string // SUPublicEDKey
+	MinOS         string
+}
+
+type UpdateCandidate struct {
+	App          InstalledApp
+	Version      string
+	DownloadURL  string
+	Size         int64
+	SHA256       string
+	EdSignature  string
+	ReleaseNotes string
+	Source       SourceKind // Sparkle | GitHub | Recipe
+}
+```
+
+SQLite `schema v1`：
+
+```sql
+CREATE TABLE apps (
+  bundle_id TEXT PRIMARY KEY, path TEXT NOT NULL, name TEXT,
+  short_version TEXT, build_version TEXT, team_id TEXT,
+  feed_url TEXT, public_key TEXT, source TEXT,
+  latest_version TEXT, latest_url TEXT, latest_notes TEXT,
+  skipped_version TEXT, ignored INTEGER DEFAULT 0,
+  last_scanned_at INTEGER, last_checked_at INTEGER
+);
+CREATE TABLE history (
+  id INTEGER PRIMARY KEY, bundle_id TEXT, from_version TEXT, to_version TEXT,
+  status TEXT, error TEXT, at INTEGER
+);
+CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT);
+```
+
+Helper job 文件（`~/Library/Application Support/Farrier/jobs/<uuid>.json`）：
+
+```json
+{
+  "job_id": "…",
+  "bundle_id": "com.example.foo",
+  "target_path": "/Applications/Foo.app",
+  "staged_path": "…/Caches/Farrier/staging/Foo-2.0.app",
+  "backup_path": "…/Application Support/Farrier/backups/com.example.foo/1.9/Foo.app",
+  "wait_pid": 1234,
+  "relaunch": true
+}
+```
+
+## 7. 核心流程
+
+**检查（check）**
+1. `scan`：发现 App → 读 plist / 签名信息 → 入库
+2. 匹配源：内置配方 → `SUFeedURL`(Sparkle) → GitHub 配方 → 无源（标记"无法检测"）
+3. 各源并发（≤8）拉取 → 选最高兼容版本 → 与已装版本比较
+4. 写回 `apps.latest_*`，输出候选列表
+
+**升级（upgrade）**
+1. 发起 upgrade（CLI / UI）
+2. 下载到 `~/Library/Caches/Farrier/downloads/<bundle_id>/<version>/`（重试 3 次，仅 HTTPS）
+3. 过校验链（第 8 节），任何一步失败 → 终止并报人话
+4. 写 job 文件 → 启动 `farrier-helper`（detached）
+5. helper：等目标进程退出（超时放弃）→ `rename(target → backup)` → `rename(staged → target)` → 失败回滚 → `open -a` 重启 → 写结果 JSON
+6. 写 history，清理 staging，备份只留最近 1 份
+
+状态机：
+
+```
+Idle → Checking → UpdateAvailable → Downloading → Verifying → Ready
+  → QuittingApp → Replacing → Relaunching → Done
+                        ↘ Failed（自动回滚）
+```
+
+## 8. 安全模型
+
+- **信任根是已装 App 自己**：`CFBundleIdentifier` + 现有代码签名的 team id + App 自带 `SUPublicEDKey`（在 Info.plist 里）。
+- 候选包先过**硬门槛**（缺一不可）：
+  1. bundle id == 已装 App
+  2. 版本严格大于已装（防降级）
+  3. `LSMinimumSystemVersion` ≤ 当前系统
+  4. 全架构代码签名有效（`codesign --verify --deep --strict`）
+  5. 源侧完整性：Sparkle 用已装 App 的 `SUPublicEDKey` 验 `edSignature`（有则必验）；GitHub 用 `digest`(sha256)（有则必验）
+- 再按**已装 App 自己的签名形态**决定身份连续性：
+
+| 已装 App 的情况 | 候选包额外要求 |
+|---|---|
+| 有 team id（Developer ID / Apple Development） | 候选 team id 必须相同 |
+| 有 team id 且公证过（`spctl` → Notarized Developer ID） | 候选也必须公证 |
+| ad-hoc（无 team id，如 Selected） | 没有签名延续可验 → 必须过源侧签名（EdDSA 或 digest），否则拒绝自动安装，只给下载链接 |
+
+  > 免费分发的 App（比如 MiscKit：Apple Development 证书、未公证）落在第二档：只校验同 team id，不要求公证。
+- **下载**：仅 HTTPS；重定向后 scheme 仍须为 https；最大大小限制。
+- **不信任更新源给的路径**：target 只能是扫描得到的已装 App 路径，绝不能由 feed 指定。
+- **权限**：不常驻 root；替换时依赖 macOS TCC 的 App Management；helper 继承 App 权限。
+- **隐私**：只对更新源发请求；不上传任何本机清单；无遥测。
+
+## 9. 目录约定
+
+| 用途 | macOS | Linux | Windows |
+|---|---|---|---|
+| 数据（db、backups、jobs） | `~/Library/Application Support/Farrier/` | `~/.local/share/farrier/` | `%APPDATA%\Farrier\` |
+| 缓存（downloads、staging） | `~/Library/Caches/Farrier/` | `~/.cache/farrier/` | `%LOCALAPPDATA%\Farrier\` |
+| 日志 | `~/Library/Logs/Farrier/` | `$XDG_STATE_HOME/farrier/` | `%LOCALAPPDATA%\Farrier\logs\` |
+
+## 10. 编译与分发
+
+- 构建：`CGO_ENABLED=0 go build ./cmd/farrier` → 单文件，秒级
+- 交叉编译：`GOOS=darwin|windows|linux GOARCH=arm64|amd64 go build`；macOS universal 用两份产物 `lipo -create`
+- 打包：`mygo build` → .app / .dmg / Windows installer / .deb / .rpm
+- CI：`go vet` + `go test ./...` + `go build`；打 tag 触发 GitHub Release
+- 版本：SemVer；0.x 阶段每 minor 约两周
+- 仓库 `farrier`，LICENSE = GPL-3.0，源文件头 `SPDX-License-Identifier: GPL-3.0-or-later`
+
+**签名（免费路线，无付费开发者账号）**
+
+- 复用 MiscKit 的 **Apple Development** 身份（`Apple Development: gexiaosen@outlook.com (AK52JP2G5T)`），已写入本仓 Secrets：`FARRIER_SIGNING_CERT_P12`、`FARRIER_SIGNING_CERT_PASSWORD`
+- CI：base64 解码 → 建临时 keychain → `security import` → `codesign` → 删 keychain；**校验 DR 含 `anchor apple generic`**（证书签名，不是 cdhash），否则直接失败
+- 不公证（没有 Developer ID，`notarytool` 用不了）→ Release 注明「未公证，首次打开需右键 → 打开」
+- 不用 ad-hoc 的原因：ad-hoc 的 DR 就是 cdhash，每版都变 → Farrier 要改别的 App，App Management 授权每版失效；固定证书身份跨版本有效
+- Secret 缺失时 CI 回退 ad-hoc 并发 warning；证书一年到期，重跑 `scripts/upload-signing-cert.sh` 重传
+
+## 11. 风险说明
+
+- **MyGo 很新**：1.0 beta 2026-12-04 才发（0.x 仅几个月历史），API 可能变。对策：UI 做薄、只调 `internal/`；MyGo 不给力时可整体换 Wails（Go + WebView，成熟）或 macOS 退回 SwiftUI，core / CLI / helper 一行不用改。
+- **MyGo 要求 Go 1.27+**（本机 1.27.5 ✓）。
+- **签名证书一年到期**：到期前重跑 `scripts/upload-signing-cert.sh` 重传；换身份那一次 TCC 授权会再问一轮。
+- **纯 Go SQLite** 性能略逊 CGO 版：本场景（几百个 App）无感。
+
+## 12. 非目标（明确不做）
+
+- 不做应用商店 / 卸载器（P0）
+- 不管 App Store / MSIX 商店应用
+- P0 不支持 `.pkg` 安装包
+- 不做服务端、账号、遥测、云同步
+- 不做依赖解析，不替代 brew / winget
