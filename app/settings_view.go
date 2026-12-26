@@ -17,11 +17,11 @@ import (
 func (a *app) settingsPage() {
 	ui.Column().Style(stylePageBody, a.pagePadding(14, 20, 14, 20)).Children(func() {
 		a.pageSubHeader("设置", func() string {
-			return "常用选项、临时文件、权限与诊断"
+			return "常用选项、存储与清理、权限与诊断"
 		}, "返回更新")
 		a.banner()
 		ui.ScrollView().Style(s.Of(s.Grow(1), s.Width(s.Fill), s.MinHeight(0))).Children(func() {
-			ui.Column().Style(s.Of(s.Width(s.Fill), s.Padding(0, 2, 4, 0), s.Gap(14))).Children(func() {
+			ui.Column().Style(s.Of(s.Width(s.Fill), s.Padding(0, 2, 4, 0), s.Gap(12))).Children(func() {
 				a.settingsGeneralCard()
 				a.settingsStorageCard()
 				a.settingsAccessCard()
@@ -35,8 +35,8 @@ func (a *app) settingsPage() {
 func settingsCard(title string, body func()) {
 	ui.Column().Style(s.Of(
 		s.Width(s.Fill),
-		s.Padding(16, 18),
-		s.Gap(12),
+		s.Padding(14, 16),
+		s.Gap(10),
 		s.Radius(lucentRadius.Panel),
 		s.Background(cSurface.Alpha(0.94)),
 		s.BorderWidth(1), s.BorderColor(cHairline),
@@ -54,7 +54,7 @@ func settingsDivider() {
 // settingsGeneralCard holds the three behavior switches.
 func (a *app) settingsGeneralCard() {
 	settingsCard("通用", func() {
-		ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
 			a.settingsToggleRow(
 				"登录时启动",
 				"登录 macOS 后在后台启动 Farrier，由系统「登录项」管理。",
@@ -87,13 +87,14 @@ func (a *app) settingsToggleRow(title, desc string, on *ui.Signal[bool], label s
 }
 
 // settingsStorageCard shows and moves the temp directory used for
-// downloads and staging.
+// downloads and staging, and controls cleanup of leftovers and old-version
+// backups so they never pile up.
 func (a *app) settingsStorageCard() {
-	settingsCard("临时文件", func() {
+	settingsCard("存储与清理", func() {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
 				ui.Text("临时文件目录").Style(s.Of(s.FontSize(lucentType.Body), s.FontWeight(s.Medium), s.TextColor(cInkPrimary)))
-				ui.Text("下载的安装包与解压后的暂存副本放在这里；暂存副本在更新完成或回滚后自动清理。").Style(styleCaption)
+				ui.Text("下载的安装包与解压后的暂存副本放在这里；更新成功、失败或校验未通过后会自动清理。").Style(styleCaption)
 			})
 			ui.Row().Style(s.Of(
 				s.Width(s.Fill), s.Height(36), s.Padding(0, 10), s.Gap(7), s.Align(s.Center),
@@ -125,6 +126,17 @@ func (a *app) settingsStorageCard() {
 					Disabled(func() bool { return a.busy.Get() || a.checking.Get() || a.cacheBytes.Get() == 0 }).
 					OnClick(a.cleanCache)
 			})
+			settingsDivider()
+			ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(12), s.Align(s.Center))).Children(func() {
+				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+					ui.Text("保留旧版本备份").Style(s.Of(s.FontSize(lucentType.Body), s.FontWeight(s.Medium), s.TextColor(cInkPrimary)))
+					ui.Text(func() string { return a.backupUsageText() }).Style(s.Of(styleMeta, s.SingleLine(true)))
+				})
+				ui.Button("清理备份").Tooltip("删除所有旧版本备份").Style(btnSecondary, s.Height(28)).
+					Disabled(func() bool { return a.busy.Get() || a.checking.Get() || a.backupCount.Get() == 0 }).
+					OnClick(a.cleanBackups)
+				ui.Switch(a.keepBackups, "").Label("保留旧版本备份").OnChange(a.onKeepBackupsChange)
+			})
 		})
 	})
 }
@@ -141,7 +153,7 @@ func (a *app) settingsAccessCard() {
 				return a.permDetail.Get()
 			}, a.permStatus)
 			ui.Show(func() bool { return a.permStatus.Get() == engine.CheckFail }, func() {
-				ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(8), s.Padding(10, 12), s.Radius(lucentRadius.Small), s.Background(cSurfaceSoft), s.BorderWidth(1), s.BorderColor(cHairline))).Children(func() {
+				ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(6), s.Padding(8, 10), s.Radius(lucentRadius.Small), s.Background(cSurfaceSoft), s.BorderWidth(1), s.BorderColor(cHairline))).Children(func() {
 					ui.Text("前往 系统设置 → 隐私与安全性 → App 管理，打开 Farrier 的开关，再回来点「重新检查」。").Style(styleCaption)
 					ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
 						ui.Button("").Label("打开系统设置").Style(btnSecondary, s.Height(32)).OnClick(a.openSettings).Children(func() {

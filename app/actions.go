@@ -86,6 +86,7 @@ func (a *app) startUpgradeWith(id string, allowUnverifiedIdentity bool) {
 			Relaunch:                a.relaunchEnabled(),
 			Wait:                    upgradeWait,
 			AllowUnverifiedIdentity: allowUnverifiedIdentity,
+			KeepBackups:             a.keepBackups.Peek(),
 			Progress:                func(p engine.Progress) { a.post(func() { a.applyProgress(id, p) }) },
 		})
 		a.post(func() {
@@ -141,6 +142,7 @@ func (a *app) startUpgradeAll() {
 		}
 	}
 	relaunch := a.relaunchEnabled()
+	keepBackups := a.keepBackups.Peek()
 	a.busy.Set(true)
 	a.updateAct(func(m map[string]activity) {
 		for id := range targets {
@@ -150,8 +152,9 @@ func (a *app) startUpgradeAll() {
 	go func() {
 		for _, target := range apps {
 			_, _ = a.b.Upgrade(context.Background(), target, engine.UpgradeOptions{
-				Relaunch: relaunch,
-				Wait:     upgradeWait,
+				Relaunch:    relaunch,
+				Wait:        upgradeWait,
+				KeepBackups: keepBackups,
 				Progress: func(p engine.Progress) {
 					a.post(func() { a.applyProgress(target.BundleID, p) })
 				},

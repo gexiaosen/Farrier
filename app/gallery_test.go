@@ -145,10 +145,14 @@ func TestGallery(t *testing.T) {
 		fb := fixture()
 		fb.prefs = settings.Settings{AutoCheckOnLaunch: true, RelaunchAfterUpgrade: false, CacheDir: "/Volumes/External/FarrierCache"}
 		fb.cacheBytes = 24_600_000
+		fb.backupCount = 3
+		fb.backupBytes = 356_000_000
 		a := newApp(fb)
 		tt := ui.NewTester(a.view, 1060, 700)
 		mustClick(t, tt, "设置")
-		waitFor(t, tt, "cache usage", func() bool { return tt.HasText("占用 24.6 MB") })
+		waitFor(t, tt, "cache usage", func() bool {
+			return tt.HasText("占用 24.6 MB") && tt.HasText("当前 3 份，占用 356.0 MB")
+		})
 		snap(tt, "13-settings-storage-custom")
 	}
 }

@@ -4,10 +4,58 @@ package engine
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
+
+	"github.com/gexiaosen/farrier/internal/config"
 )
+
+// backupsRoot is where the install helper keeps previous app versions.
+func backupsRoot() string {
+	return filepath.Join(config.DataDir(), "backups")
+}
+
+// BackupUsage reports how many previous-version backups exist and how many
+// bytes they hold.
+func (e *Engine) BackupUsage() (int, int64) {
+	return countBackups(backupsRoot())
+}
+
+// CleanBackups removes every previous-version backup and returns the bytes
+// freed. Downloads and staging copies are cleaned by CleanCache instead.
+func (e *Engine) CleanBackups() (int64, error) {
+	_, size := countBackups(backupsRoot())
+	if err := os.RemoveAll(backupsRoot()); err != nil {
+		return 0, err
+	}
+	return size, nil
+}
+
+// removeBackup deletes one backup bundle's version folder under the
+// backups root. It refuses paths outside the standard
+// backups/<bundle>/<version>/<App.app> layout.
+func removeBackup(backupPath string) error {
+	if backupPath == "" {
+		return nil
+	}
+	root := backupsRoot()
+	rel, err := filepath.Rel(root, backupPath)
+	if err != nil || rel == "." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || rel == ".." {
+		return fmt.Errorf("backup path %s is outside %s", backupPath, root)
+	}
+	if parts := strings.Split(filepath.ToSlash(rel), "/"); len(parts) != 3 || parts[0] == "" || parts[1] == "" || parts[2] == "" {
+		return fmt.Errorf("backup path %s is not backups/<bundle>/<version>/<app>", backupPath)
+	}
+	versionDir := filepath.Dir(backupPath)
+	if err := os.RemoveAll(versionDir); err != nil {
+		return err
+	}
+	_ = os.Remove(filepath.Dir(versionDir)) // per-app folder, only if empty
+	return nil
+}
 
 // tempDirs lists the cache subdirectories Farrier may delete freely:
 // downloaded archives and unpacked staging copies. The github ETag cache

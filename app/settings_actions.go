@@ -45,6 +45,7 @@ func (a *app) applyPrefs(p settings.Settings) {
 	a.relaunch.Set(p.RelaunchAfterUpgrade)
 	a.cacheDir.Set(p.CacheDir)
 	a.cachePath.Set(p.EffectiveCacheDir())
+	a.keepBackups.Set(p.KeepBackups)
 }
 
 // syncLaunchAtLogin reads the system login item state when available.
@@ -71,6 +72,7 @@ func (a *app) savePreferenceToggle() {
 	p := a.b.Settings()
 	p.AutoCheckOnLaunch = a.autoCheck.Peek()
 	p.RelaunchAfterUpgrade = a.relaunch.Peek()
+	p.KeepBackups = a.keepBackups.Peek()
 	if err := a.b.SaveSettings(p); err != nil {
 		a.notice.Set("保存设置失败：" + err.Error())
 		a.applyPrefs(a.b.Settings())
@@ -86,8 +88,9 @@ func (a *app) clearSettingsNotice() {
 	}
 }
 
-func (a *app) onAutoCheckChange() { a.savePreferenceToggle() }
-func (a *app) onRelaunchChange()  { a.savePreferenceToggle() }
+func (a *app) onAutoCheckChange()   { a.savePreferenceToggle() }
+func (a *app) onRelaunchChange()    { a.savePreferenceToggle() }
+func (a *app) onKeepBackupsChange() { a.savePreferenceToggle() }
 func (a *app) onLaunchAtLoginChange() {
 	want := a.launchAtLogin.Peek()
 	if a.sys == nil {
@@ -156,6 +159,7 @@ func (a *app) applyCacheDir(dir string) {
 	}
 	a.applyPrefs(p)
 	a.refreshCacheUsage()
+	a.refreshBackupUsage()
 	if a.ctx != nil {
 		if dir == "" {
 			a.ctx.Toast("已恢复默认临时文件目录")
@@ -220,6 +224,55 @@ func (a *app) cacheUsageText() string {
 		return "没有临时文件"
 	}
 	return "占用 " + sizeLabel(n)
+}
+
+// cleanBackups removes every previous-version backup in the background.
+func (a *app) cleanBackups() {
+	if a.b == nil || a.busy.Peek() || a.checking.Peek() {
+		return
+	}
+	go func() {
+		n, err := a.b.CleanBackups()
+		a.post(func() {
+			if err != nil {
+				a.notice.Set("清理旧版本备份失败：" + err.Error())
+				return
+			}
+			a.backupCount.Set(0)
+			a.backupBytes.Set(0)
+			if a.ctx != nil {
+				if n > 0 {
+					a.ctx.Toast("已清理旧版本备份 " + sizeLabel(n))
+				} else {
+					a.ctx.Toast("没有旧版本备份需要清理")
+				}
+			}
+		})
+	}()
+}
+
+// refreshBackupUsage measures previous-version backups in the background.
+func (a *app) refreshBackupUsage() {
+	if a.b == nil {
+		a.backupCount.Set(0)
+		a.backupBytes.Set(0)
+		return
+	}
+	go func() {
+		count, bytes := a.b.BackupUsage()
+		a.post(func() {
+			a.backupCount.Set(count)
+			a.backupBytes.Set(bytes)
+		})
+	}()
+}
+
+func (a *app) backupUsageText() string {
+	count := a.backupCount.Get()
+	if count <= 0 {
+		return "更新成功后删除上一版本，开启后保留最近一份 · 当前没有备份"
+	}
+	return fmt.Sprintf("更新成功后删除上一版本，开启后保留最近一份 · 当前 %d 份，占用 %s", count, sizeLabel(a.backupBytes.Get()))
 }
 
 // settingsNeedsAttention reports whether the sidebar settings button should

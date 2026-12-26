@@ -183,7 +183,7 @@ Helper 结果（原子写入 `result_path`）：
 3. 过校验链（第 8 节），任何一步失败 → 终止并报人话
 4. 写 job 文件 → 启动 `farrier-helper`（detached，独立会话，日志追加 `~/Library/Logs/Farrier/helper.log`）→ 轮询 result 文件
 5. helper：校验 job →（上次被 kill 留下的状态：目标缺失且备份还在 → 先把备份挪回）→ 等目标主进程退出（按 `CFBundleExecutable` 精确匹配，嵌套 helper 不算；超时放弃且不动文件）→ 清掉该 App 的旧备份（只留 1 份）→ `rename(target → backup)` → `rename(staged → target)` → 失败回滚 → `open -a` 重启（失败仅记 warning）→ 写结果 JSON
-6. farrier：写 history；成功则刷新该 App 的扫描列、清 `latest_*`、清理 staging
+6. farrier：写 history；成功则刷新该 App 的扫描列、清 `latest_*`；helper 给出明确结果（成功/失败/回滚）后清理 downloads 与 staging；成功时默认删除旧版本备份（`keep_backups` 开启或 CLI `--keep-backup` 则保留最近一份，失败/回滚保留备份供恢复）
 
 状态机：
 

@@ -95,6 +95,8 @@ type backend interface {
 	SaveSettings(settings.Settings) error
 	CacheUsage() (int64, error)
 	CleanCache() (int64, error)
+	BackupUsage() (int, int64)
+	CleanBackups() (int64, error)
 }
 
 // app is the window's state, in signals: what the elements show follows
@@ -137,6 +139,9 @@ type app struct {
 	cacheDir      *ui.Signal[string] // custom override; "" means default
 	cachePath     *ui.Signal[string] // effective directory shown to the user
 	cacheBytes    *ui.Signal[int64]
+	keepBackups   *ui.Signal[bool] // keep the last previous-version backup
+	backupCount   *ui.Signal[int]  // previous-version backups on disk
+	backupBytes   *ui.Signal[int64]
 	checksOpen    *ui.Signal[bool]
 	forceAsk      *ui.Signal[bool]   // ad-hoc override confirmation dialog
 	forceTarget   *ui.Signal[string] // app whose update waits for confirmation
@@ -187,6 +192,9 @@ func newApp(b backend) *app {
 		cacheDir:      ui.NewSignal(""),
 		cachePath:     ui.NewSignal(config.CacheDir()),
 		cacheBytes:    ui.NewSignal(int64(0)),
+		keepBackups:   ui.NewSignal(false),
+		backupCount:   ui.NewSignal(0),
+		backupBytes:   ui.NewSignal(int64(0)),
 		checksOpen:    ui.NewSignal(false),
 		forceAsk:      ui.NewSignal(false),
 		forceTarget:   ui.NewSignal(""),
@@ -633,6 +641,7 @@ func (a *app) openPage(p page) {
 		a.syncPreferences()
 		a.syncLaunchAtLogin()
 		a.refreshCacheUsage()
+		a.refreshBackupUsage()
 	case pageHistory:
 		a.loadAllHistory()
 	}

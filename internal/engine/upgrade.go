@@ -5,8 +5,6 @@ package engine
 import (
 	"context"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -80,6 +78,12 @@ type UpgradeOptions struct {
 	// source signature install after the user explicitly confirmed it. All
 	// other verification failures stay fatal.
 	AllowUnverifiedIdentity bool
+
+	// KeepBackups keeps the previous version backup after a successful
+	// install. By default the backup is deleted once the new version is in
+	// place so old copies do not pile up; a failed/rolled-back install
+	// always keeps whatever the helper left for recovery.
+	KeepBackups bool
 }
 
 // UpgradeResult is what Upgrade did (or refused to do) for one app.
@@ -176,6 +180,9 @@ func (e *Engine) Upgrade(ctx context.Context, app model.InstalledApp, opts Upgra
 		AllowUnverifiedIdentity: opts.AllowUnverifiedIdentity,
 	})
 	if perr != nil {
+		// Verification or unpack failed: drop the downloaded archive and
+		// staged copy now; the report is already in memory.
+		prepared.Cleanup()
 		msg := perr.Error()
 		var report *verify.Report
 		if prepared != nil {
@@ -219,14 +226,31 @@ func (e *Engine) Upgrade(ctx context.Context, app model.InstalledApp, opts Upgra
 	}
 	_ = e.Store.SaveHistory(app.BundleID, from, to, status, errMsg, now)
 	ok := jobRes != nil && jobRes.Status == model.JobOK
+	// Once the helper reported a definitive result it no longer needs the
+	// download or staging copy, whether the install succeeded or failed.
+	// An interrupted call may leave the detached helper still working, so
+	// those files are left for the next attempt or manual cleanup.
+	definitive := outcome != nil && outcome.Result.Status != ""
+	if definitive {
+		prepared.Cleanup()
+	}
 	if ok {
-		// Refresh the stored row for this app and drop the staging copy.
+		// Refresh the stored row for this app.
 		if updated, found := scan.InspectBundle(app.Path); found {
 			_ = e.Store.UpsertApp(updated, now)
 		}
 		_ = e.Store.ClearLatest(app.BundleID)
-		_ = os.RemoveAll(filepath.Dir(prepared.StagedPath))
-		_ = os.Remove(filepath.Dir(filepath.Dir(prepared.StagedPath)))
+		if jobRes.BackupPath != "" {
+			if opts.KeepBackups {
+				// The helper already pruned older backups for this app.
+			} else {
+				if rerr := removeBackup(jobRes.BackupPath); rerr != nil {
+					jobRes.Warning = strings.Trim(jobRes.Warning+"; remove backup: "+rerr.Error(), "; ")
+				} else {
+					jobRes.BackupPath = ""
+				}
+			}
+		}
 	}
 	out.Job = jobRes
 	if !ok {

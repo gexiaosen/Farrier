@@ -105,7 +105,8 @@ func TestPrepare(t *testing.T) {
 		DownloadURL: ts.URL + "/Demo-2.0.zip", SHA256: "sha256:" + sha,
 		Source: model.SourceGitHub,
 	}
-	opts := Options{Dir: t.TempDir(), OSVersion: "27.4", Client: client, Download: download.Options{Retries: -1}}
+	cacheRoot := t.TempDir()
+	opts := Options{Dir: cacheRoot, OSVersion: "27.4", Client: client, Download: download.Options{Retries: -1}}
 
 	p, err := Prepare(context.Background(), installed, cand, opts)
 	if err != nil {
@@ -122,6 +123,13 @@ func TestPrepare(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(p.StagedPath, "Contents", "Info.plist")); err != nil {
 		t.Errorf("staged app is incomplete: %v", err)
+	}
+	// Cleanup drops both the download folder and the staging folder.
+	p.Cleanup()
+	for _, sub := range []string{filepath.Join("downloads", "com.example.demo"), filepath.Join("staging", "com.example.demo")} {
+		if _, err := os.Stat(filepath.Join(cacheRoot, sub)); !os.IsNotExist(err) {
+			t.Errorf("%s still present after Cleanup: %v", sub, err)
+		}
 	}
 
 	// Wrong digest: verification fails, the report still comes back.
@@ -141,6 +149,11 @@ func TestPrepare(t *testing.T) {
 	noApp.SHA256 = ""
 	if p, err := Prepare(context.Background(), installed, noApp, opts); err == nil || p != nil {
 		t.Errorf("zip without an app: prepared = %+v, err = %v", p, err)
+	}
+	for _, sub := range []string{filepath.Join("downloads", "com.example.demo"), filepath.Join("staging", "com.example.demo")} {
+		if _, err := os.Stat(filepath.Join(cacheRoot, sub)); !os.IsNotExist(err) {
+			t.Errorf("%s left behind after a failed unpack: %v", sub, err)
+		}
 	}
 
 	// HTTP download URL: refused.

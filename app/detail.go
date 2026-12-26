@@ -47,10 +47,18 @@ func (a *app) detailHero(r row) {
 			a.statusBadge(r)
 		})
 
-		ui.Row().Style(s.Width(s.Fill), s.Gap(18), s.Align(s.Center)).Children(func() {
-			a.versionMetric("已安装", r.Installed)
-			ui.Text("→").Style(s.Of(s.FontSize(lucentType.Section), s.TextColor(cInkTertiary)))
-			a.versionMetric("最新版本", latestOrDash(r.Latest))
+		// Both version columns keep a fixed width so switching apps never
+		// shifts the arrow, the labels or the chips below.
+		ui.Row().Style(s.Width(s.Fill), s.Gap(12), s.Align(s.Center)).Children(func() {
+			ui.Box().Style(s.Width(versionColumnWidth)).Children(func() {
+				a.versionMetric("已安装", r.Installed)
+			})
+			ui.Box().Style(s.Width(16), s.Align(s.Center)).Children(func() {
+				ui.Text("→").Style(s.Of(s.FontSize(lucentType.Section), s.TextColor(cInkTertiary)))
+			})
+			ui.Box().Style(s.Width(versionColumnWidth)).Children(func() {
+				a.versionMetric("最新版本", latestOrDash(r.Latest))
+			})
 			ui.Spacer()
 		})
 
@@ -134,6 +142,10 @@ func (a *app) heroTile(r row, size float32) {
 		))
 	})
 }
+
+// versionColumnWidth is the reserved width of each version metric in the
+// inspector hero: stable layout across apps with different version lengths.
+const versionColumnWidth float32 = 168
 
 func (a *app) versionMetric(label, value string) {
 	ui.Column().Style(s.Gap(1)).Children(func() {

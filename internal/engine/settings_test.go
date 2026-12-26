@@ -25,7 +25,7 @@ func TestSaveSettingsPersistsAndMovesCache(t *testing.T) {
 	e.GitHub.CacheDir = filepath.Join(home, "cache", "github")
 
 	custom := filepath.Join(home, "custom-cache")
-	want := settings.Settings{AutoCheckOnLaunch: false, RelaunchAfterUpgrade: true, CacheDir: custom}
+	want := settings.Settings{AutoCheckOnLaunch: false, RelaunchAfterUpgrade: true, CacheDir: custom, KeepBackups: true}
 	if err := e.SaveSettings(want); err != nil {
 		t.Fatalf("SaveSettings: %v", err)
 	}
@@ -130,5 +130,53 @@ func TestDoctorAtUsesGivenCacheDir(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("doctor report has no cache dir check")
+	}
+}
+
+func TestBackupUsageAndClean(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("FARRIER_HOME", home)
+	root := filepath.Join(home, "data", "backups")
+	for _, f := range []struct {
+		rel  string
+		size int
+	}{
+		{filepath.Join("com.a", "1.0", "A.app", "bin"), 100},
+		{filepath.Join("com.b", "2.0", "B.app", "bin"), 40},
+	} {
+		path := filepath.Join(root, f.rel)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(strings.Repeat("x", f.size)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e := &Engine{}
+	count, bytes := e.BackupUsage()
+	if count != 2 || bytes != 140 {
+		t.Fatalf("BackupUsage = (%d, %d), want (2, 140)", count, bytes)
+	}
+
+	// removeBackup only accepts backups/<bundle>/<version>/<app>.
+	if err := removeBackup(filepath.Join(root, "..", "escape", "1.0", "X.app")); err == nil {
+		t.Error("path outside backups root should be rejected")
+	}
+	if err := removeBackup(filepath.Join(root, "com.a", "1.0", "A.app")); err != nil {
+		t.Fatalf("removeBackup: %v", err)
+	}
+	if count, bytes = e.BackupUsage(); count != 1 || bytes != 40 {
+		t.Fatalf("after removeBackup: (%d, %d), want (1, 40)", count, bytes)
+	}
+
+	freed, err := e.CleanBackups()
+	if err != nil {
+		t.Fatalf("CleanBackups: %v", err)
+	}
+	if freed != 40 {
+		t.Fatalf("CleanBackups freed %d, want 40", freed)
+	}
+	if count, bytes = e.BackupUsage(); count != 0 || bytes != 0 {
+		t.Fatalf("after clean: (%d, %d), want (0, 0)", count, bytes)
 	}
 }

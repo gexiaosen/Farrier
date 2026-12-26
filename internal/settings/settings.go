@@ -27,6 +27,10 @@ type Settings struct {
 	// CacheDir overrides the default temp directory for downloads and
 	// staging. Empty means config.CacheDir().
 	CacheDir string `json:"cache_dir,omitempty"`
+	// KeepBackups keeps the previous version backup after a successful
+	// upgrade (one per app). Off by default: the backup is removed once the
+	// new version is in place so Farrier does not accumulate old copies.
+	KeepBackups bool `json:"keep_backups"`
 }
 
 // Default returns the out-of-the-box preferences.

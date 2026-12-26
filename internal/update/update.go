@@ -47,6 +47,25 @@ type Prepared struct {
 	ArchiveSHA256 string                `json:"archive_sha256"`
 	StagedPath    string                `json:"staged_path"` // the new .app
 	Report        *verify.Report        `json:"report"`
+
+	downloadDir string // per-app/per-version download folder
+	stageDir    string // per-app/per-version staging folder
+}
+
+// Cleanup removes this preparation's download and staging folders, along
+// with their per-app parent when it is left empty. It is safe to call on a
+// failed Prepare result and more than once.
+func (p *Prepared) Cleanup() {
+	if p == nil {
+		return
+	}
+	for _, dir := range []string{p.stageDir, p.downloadDir} {
+		if dir == "" {
+			continue
+		}
+		_ = os.RemoveAll(dir)
+		_ = os.Remove(filepath.Dir(dir)) // per-app parent, only if empty
+	}
 }
 
 // Prepare downloads the candidate, unpacks it and runs the verification
@@ -64,6 +83,8 @@ func Prepare(ctx context.Context, app model.InstalledApp, cand model.UpdateCandi
 	}
 	res, err := download.File(ctx, opts.Client, cand.DownloadURL, dlDir, opts.Download)
 	if err != nil {
+		_ = os.RemoveAll(dlDir)
+		_ = os.Remove(filepath.Dir(dlDir))
 		return nil, fmt.Errorf("download: %w", err)
 	}
 
@@ -73,6 +94,10 @@ func Prepare(ctx context.Context, app model.InstalledApp, cand model.UpdateCandi
 	}
 	appPath, err := unpack.ExtractApp(res.Path, stageDir)
 	if err != nil {
+		_ = os.RemoveAll(stageDir)
+		_ = os.Remove(filepath.Dir(stageDir))
+		_ = os.RemoveAll(dlDir)
+		_ = os.Remove(filepath.Dir(dlDir))
 		return nil, fmt.Errorf("unpack %s: %w", filepath.Base(res.Path), err)
 	}
 
@@ -82,6 +107,8 @@ func Prepare(ctx context.Context, app model.InstalledApp, cand model.UpdateCandi
 		ArchiveSize:   res.Size,
 		ArchiveSHA256: res.SHA256,
 		StagedPath:    appPath,
+		downloadDir:   dlDir,
+		stageDir:      stageDir,
 	}
 	p.Report = verify.Bundle(verify.BundleOptions{
 		Installed:     app,

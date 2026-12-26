@@ -142,6 +142,8 @@
       "TestNoDatabase",
       "TestKeyboardShortcuts",
       "TestKeyboardListNavigation",
+      "TestSettingsClickAppOpensDetail",
+      "TestSettingsBackupsToggleAndClean",
       "TestAppIconFromBundleWithFallback",
       "TestBuildRowsCarriesBundlePath"
     ]

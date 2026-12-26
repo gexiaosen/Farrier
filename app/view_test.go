@@ -38,11 +38,14 @@ type fakeBackend struct {
 	// Upgrade runs upgradeFn when set.
 	upgradeFn func(ctx context.Context, app model.InstalledApp, opts engine.UpgradeOptions) (engine.UpgradeResult, error)
 
-	prefs       settings.Settings
-	saveErr     error
-	cacheBytes  int64
-	cleanCalls  int
-	settingsSet int
+	prefs            settings.Settings
+	saveErr          error
+	cacheBytes       int64
+	cleanCalls       int
+	backupCount      int
+	backupBytes      int64
+	cleanBackupCalls int
+	settingsSet      int
 
 	scanned     int
 	checks      int
@@ -105,6 +108,16 @@ func (f *fakeBackend) CleanCache() (int64, error) {
 	f.cleanCalls++
 	n := f.cacheBytes
 	f.cacheBytes = 0
+	return n, nil
+}
+
+func (f *fakeBackend) BackupUsage() (int, int64) { return f.backupCount, f.backupBytes }
+
+func (f *fakeBackend) CleanBackups() (int64, error) {
+	f.cleanBackupCalls++
+	n := f.backupBytes
+	f.backupCount = 0
+	f.backupBytes = 0
 	return n, nil
 }
 
@@ -263,9 +276,16 @@ func mustClick(t *testing.T, tt *ui.Tester, label string) {
 func TestViewShowsUpdates(t *testing.T) {
 	a := newApp(fixture())
 	tt := newTestTester(a)
-	for _, want := range []string{"Farrier", "Tingo", "FlClash", "0.6.1 → 0.8.1", "0.9.6 → 0.9.7", "2 个更新可用", "全部更新 (2)", "GitHub Releases", "14.6 MB", "修复了若干问题", "更新说明", "更新记录", "0.6.0 → 0.6.1"} {
+	for _, want := range []string{"更新中心", "Tingo", "FlClash", "0.6.1 → 0.8.1", "0.9.6 → 0.9.7", "2 个更新可用", "全部更新 (2)", "GitHub Releases", "14.6 MB", "修复了若干问题", "更新说明", "更新记录", "0.6.0 → 0.6.1"} {
 		if !tt.HasText(want) {
 			t.Errorf("window does not show %q: %q", want, tt.Texts())
+		}
+	}
+	// The sidebar brand header (name, tagline, version pill) was removed;
+	// identity lives in Settings → About now.
+	for _, gone := range []string{"Farrier", "本机软件更新器"} {
+		if tt.HasText(gone) {
+			t.Errorf("sidebar still shows brand header text %q: %q", gone, tt.Texts())
 		}
 	}
 	if tt.HasText("Plain") {
@@ -916,7 +936,7 @@ func TestReduceMotionAndDarkStillWork(t *testing.T) {
 		fb := fixture()
 		a := newApp(fb)
 		tt := ui.NewTesterWith(a.view, 1000, 700, opts)
-		for _, want := range []string{"Farrier", "Tingo", "FlClash", "2 个更新可用", "全部更新 (2)", "0.6.1 → 0.8.1", "更新记录", "设置"} {
+		for _, want := range []string{"更新中心", "Tingo", "FlClash", "2 个更新可用", "全部更新 (2)", "0.6.1 → 0.8.1", "更新记录", "设置"} {
 			if !tt.HasText(want) {
 				t.Errorf("%+v: missing %q: %q", opts, want, tt.Texts())
 			}
@@ -1009,5 +1029,58 @@ func TestKeyboardListNavigation(t *testing.T) {
 	}
 	if u := tt.Untracked(); len(u) > 0 {
 		t.Errorf("signals read once, outside any binding, at %v", u)
+	}
+}
+
+func TestSettingsClickAppOpensDetail(t *testing.T) {
+	a := newApp(fixture())
+	tt := newTestTester(a)
+	mustClick(t, tt, "设置")
+	if a.page.Peek() != pageSettings {
+		t.Fatalf("page = %v, want settings", a.page.Peek())
+	}
+	// Another app: selection and page both follow the click.
+	mustClick(t, tt, "FlClash")
+	if a.page.Peek() != pageMain || a.selected.Peek() != "com.follow.clash" {
+		t.Fatalf("after click: page=%v selected=%q, want main/com.follow.clash", a.page.Peek(), a.selected.Peek())
+	}
+	if !tt.HasText("更新到 0.9.7") {
+		t.Errorf("detail for FlClash did not open: %q", tt.Texts())
+	}
+	// Already-selected app from settings: still jumps to its detail.
+	mustClick(t, tt, "设置")
+	if a.page.Peek() != pageSettings {
+		t.Fatalf("page = %v, want settings again", a.page.Peek())
+	}
+	mustClick(t, tt, "FlClash")
+	if a.page.Peek() != pageMain || a.selected.Peek() != "com.follow.clash" {
+		t.Fatalf("clicking selected row in settings: page=%v selected=%q", a.page.Peek(), a.selected.Peek())
+	}
+}
+
+func TestSettingsBackupsToggleAndClean(t *testing.T) {
+	fb := fixture()
+	fb.backupCount = 2
+	fb.backupBytes = 3_000_000
+	a := newApp(fb)
+	tt := newTestTester(a)
+	mustClick(t, tt, "设置")
+	waitFor(t, tt, "backup usage", func() bool { return tt.HasText("当前 2 份，占用 3.0 MB") })
+
+	mustClick(t, tt, "保留旧版本备份")
+	waitFor(t, tt, "keep backups saved", func() bool { return fb.prefs.KeepBackups && a.keepBackups.Peek() })
+
+	mustClick(t, tt, "清理备份")
+	waitFor(t, tt, "backups cleaned", func() bool { return fb.cleanBackupCalls == 1 && tt.HasText("当前没有备份") })
+	if fb.backupCount != 0 || fb.backupBytes != 0 {
+		t.Errorf("backup usage after clean: count=%d bytes=%d", fb.backupCount, fb.backupBytes)
+	}
+
+	// Starting an upgrade passes the toggle through to the engine.
+	mustClick(t, tt, "返回更新")
+	mustClick(t, tt, "更新到 0.8.1")
+	waitFor(t, tt, "upgrade option", func() bool { return len(fb.upgradeOpts) == 1 })
+	if !fb.upgradeOpts[0].KeepBackups {
+		t.Errorf("upgrade KeepBackups = false, want true")
 	}
 }

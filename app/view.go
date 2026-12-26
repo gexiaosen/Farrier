@@ -62,8 +62,13 @@ func (a *app) watchState() {
 	ui.Watch(a.sortBy.Get, func(_, _ int) { a.ensureSelection() })
 	ui.Watch(a.selected.Get, func(id, prev string) {
 		a.loadSelectedHistory()
-		if id != prev && id != "" && a.page.Peek() == pageHistory {
-			a.page.Set(pageMain)
+		// prev == "" is the watcher's initial registration call, not a user
+		// selection: ignore it so the onboarding settings page stays open.
+		if id != prev && id != "" && prev != "" {
+			switch a.page.Peek() {
+			case pageHistory, pageSettings:
+				a.page.Set(pageMain)
+			}
 		}
 	})
 }
@@ -84,29 +89,15 @@ func (a *app) air() {
 func (a *app) sidebar() {
 	// DragWindow lets a press on empty sidebar space (top inset included)
 	// move the window; rows, buttons and fields keep their own presses.
-	ui.Column().DragWindow().Style(styleSidebar, a.pagePadding(14, 16, 12, 16), s.Background(a.material(cOverlay, cOverlay.Alpha(0.72)))).Children(func() {
-		a.brandHeader()
+	// Top inset 48 clears the native traffic lights (16 DIP margin + ~14 DIP
+	// controls) now that the brand header is gone; the hero card starts below.
+	ui.Column().DragWindow().Style(styleSidebar, a.pagePadding(48, 16, 12, 16), s.Background(a.material(cOverlay, cOverlay.Alpha(0.72)))).Children(func() {
 		a.heroCard()
 		a.searchField()
 		a.filterTabs()
 		a.listToolbar()
 		a.appList()
 		a.sidebarFooter()
-	})
-}
-
-func (a *app) brandHeader() {
-	ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(10), s.Align(s.Center), s.Padding(2, 0))).Children(func() {
-		a.emblem(36)
-		ui.Column().Style(s.Grow(1), s.Gap(1)).Children(func() {
-			ui.Text("Farrier").Style(s.Of(s.FontSize(18), s.FontWeight(s.Bold), s.TextColor(cInkPrimary)))
-			ui.Text("本机软件更新器").Style(styleCaption)
-		})
-		if a.version != "" {
-			ui.Box().Style(s.Of(s.Height(22), s.Padding(0, 8), s.Radius(999), s.BorderWidth(1), s.BorderColor(cHairline), s.Background(cSurfaceSoft), s.Align(s.Center), s.Justify(s.Center))).Children(func() {
-				ui.Text("v" + a.version).Style(s.Of(s.FontSize(lucentType.DenseMetadata), s.FontWeight(s.Medium), s.TextColor(cInkSecondary)))
-			})
-		}
 	})
 }
 
@@ -271,7 +262,14 @@ func (a *app) appList() {
 
 // appRow is one row of the app list.
 func (a *app) appRow(r row, lr ui.ListRow) {
-	lr.Element().ContextMenu(func(m *ui.Menu) {
+	// A click on any row always lands on that app's detail, including a
+	// row that is already selected while Settings or History is open.
+	lr.Element().OnClick(func() {
+		a.selected.Set(r.BundleID)
+		if p := a.page.Peek(); p == pageSettings || p == pageHistory {
+			a.page.Set(pageMain)
+		}
+	}).ContextMenu(func(m *ui.Menu) {
 		if r.Status == statusUpdate {
 			item := m.Item("更新到 " + r.Latest).Disabled(a.busy.Peek() || a.checking.Peek())
 			item.OnClick(func() { a.startUpgrade(r.BundleID) })
@@ -294,11 +292,18 @@ func (a *app) appRow(r row, lr ui.ListRow) {
 
 	ui.Row().Style(s.Of(
 		s.Width(s.Fill), s.Height(s.Fill), s.Padding(0, 8), s.Gap(9), s.Align(s.Center),
-		ui.Animate(transRow),
-		// Hover is a translucent paint over the row so the selection lens
-		// underneath stays visible (pseudo attributes must be constants).
-		s.Hover(s.Background(cHover.Alpha(0.45))),
 	)).Children(func() {
+		// Hover is a translucent layer above the selection lens, shown only
+		// while the row is not selected so a selected row never gets a grey
+		// wash from the pointer resting on it.
+		ui.Show(func() bool { return !lr.Selected() }, func() {
+			ui.Box().Style(s.Of(
+				s.Position(s.Absolute), s.Left(0), s.Top(0), s.Width(s.Fill), s.Height(s.Fill),
+				s.Radius(lucentRadius.Tile),
+				ui.Animate(transRow),
+				s.Hover(s.Background(cHover.Alpha(0.45))),
+			))
+		})
 		// The app's own icon when the bundle has one; otherwise a neutral
 		// monogram tile (status is carried by the text trail in both cases).
 		if ic := a.appIcon(r); ic != nil {
@@ -469,9 +474,6 @@ func (a *app) mainHeader() {
 		ui.Column().DragWindow().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
 			ui.Text("更新中心").Style(stylePageTitle)
 			ui.Text(func() string { return a.summary() }).Style(s.Of(styleCaption, s.SingleLine(true)))
-		})
-		ui.Show(func() bool { return a.checking.Get() }, func() {
-			ui.Spinner().Style(s.Width(15), s.Height(15)).Label("正在检查更新")
 		})
 		ui.Button("").Label(func() string {
 			if a.checking.Get() {

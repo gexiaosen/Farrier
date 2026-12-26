@@ -54,7 +54,7 @@
 ### M4 替换链路（W2）
 - [x] `internal/install`：job 文件（`<DataDir>/jobs/<id>.job.json`，result 原子写回）→ 启动 `farrier-helper`（独立会话 detached，日志追加 `<LogDir>/helper.log`）→ 轮询 result；helper 查找顺序 `$FARRIER_HELPER` → 与 farrier 同目录 → PATH
 - [x] `cmd/farrier-helper`：等目标退出（pgrep/ps 按 `CFBundleExecutable` 精确匹配主可执行文件，嵌套 helper 不算；超时放弃且不动文件）→ rename→backup → rename→target → 失败回滚 → `open -a`（失败仅 warning）→ 写结果；崩溃自愈：目标缺失而备份还在时先把备份挪回
-- [x] 备份只留 1 份（`<DataDir>/backups/<bundleID>/<oldVersion>/<App>.app`，每次先清掉该 App 的旧备份树）；成功后刷新 DB 该 App 记录、清 `latest_*`、清 staging，并写 `history`
+- [x] 备份只留 1 份（`<DataDir>/backups/<bundleID>/<oldVersion>/<App>.app`，每次先清掉该 App 的旧备份树）；成功后刷新 DB 该 App 记录、清 `latest_*`，并写 `history`；M11 起升级成功默认删除该备份（`--keep-backup` / 设置「保留旧版本备份」可保留最近一份），下载与暂存目录在成功、失败、校验失败后自动清理
 - [x] EPERM（缺 App Management 权限）人话报错 + 引导（`moveError`：提示 System Settings → Privacy & Security → App Management）
 - [x] 失败注入单测：换包失败自动回滚 / 回滚也失败（备份仍在 + 明确报错）/ 权限不足（chmod 0555，提示 App Management 且目标未动）/ 运行中等待 + 超时 / 嵌套 helper 不误判 / 中途 kill 的恢复 / 旧备份轮换 / 非法 job / 子进程跑真实 helper（`go test ./internal/install`）
 - [x] CLI：`farrier upgrade <app> [--relaunch=false] [--wait N] [--json]`
@@ -117,7 +117,11 @@
 - [x] 红绿灯按 lucent-ui `regular` 的 `screenMargin` 对齐：`TrafficLightPosition{16,16}`，距窗口左/上边缘各 16 DIP（系统原生 12 DIP 圆形与系统间距）；页面顶部内边距继续由 `c.TitleBar()` 计算避让
 - [x] 列表与详情 Hero 显示 App 真实图标：新增 `internal/appicon`（解析 `Info.plist` 的 `CFBundleIconFile` / `CFBundleIconName` → bundle `.icns`，纯 Go 从 ICNS 容器提取合适尺寸 PNG，legacy 用 sips；失败回退首字母），`app/appicon.go` 按 bundle 路径缓存 128px 位图；`row` 增加 `Path`；单元测试 `TestAppIconFromBundleWithFallback` / `TestBuildRowsCarriesBundlePath` 与 `internal/appicon` 三项
 - [x] 隐藏 App 列表滚动条滑块（`Scrollbars(false)`，滚轮/键盘滚动保留）；去掉 `RowStyle` 水平 padding，选中底色透镜占满列表宽度并与上方卡片左右边对齐
+- [x] 侧栏去品牌头与版本药丸，顶部 48 DIP 留白避开 16 DIP 红绿灯；列表选中行改用品牌角色 `brand.fill/onFill`，hover 改为仅未选中时显示的绝对定位层（选中行不再叠灰）；详情页版本列固定 168 DIP ×2 + 16 DIP 箭头防跳动；去掉检查按钮外重复 spinner
+- [x] 设置页可点击任意 App 行跳转详情（含当前已选中行）；「临时文件」卡升级为「存储与清理」：保留旧版本备份开关（`settings.json: keep_backups`，默认关，升级选项透传 `engine.UpgradeOptions.KeepBackups` 与 CLI `--keep-backup`）、旧版本备份占用与「清理备份」；`engine.BackupUsage/CleanBackups/removeBackup`、`update.Prepared.Cleanup`；升级/校验失败/下载解包失败不再残留 downloads/staging
+- [x] 测试与图库：`app` 无窗口测试 27 个（新增 `TestSettingsClickAppOpensDetail`、`TestSettingsBackupsToggleAndClean`）、`engine` 备份清理单测、`update` Prepare 清理断言；13 张图库重渲染（存储与清理卡含备份占用）
 - [x] 验证：gofmt / `go vet ./...` / `(cd app && go tool mygo vet .)` / `go test -count=1 ./...` / 三端交叉编译 / 图库 13 张重渲染 / universal 构建并重装打开 `/Applications/Farrier.app`
+- [ ] 检查失败复查：CLI 复跑 21 个源仅 Telegram 更新源 `osx.telegram.org/updates/versions.xml` 15s 超时 1 项失败，其余 4 个为瞬态网络错误已恢复
 - [ ] 未发版：`app/mygo.json` 版本仍 0.1.0，未 tag / push / 发 Release
 
 ## 排期
