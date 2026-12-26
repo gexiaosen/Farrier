@@ -136,17 +136,31 @@ CREATE TABLE history (
 CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT);
 ```
 
-Helper job 文件（`~/Library/Application Support/Farrier/jobs/<uuid>.json`）：
+Helper job 文件（`~/Library/Application Support/Farrier/jobs/<job_id>.job.json`）：
 
 ```json
 {
   "job_id": "…",
   "bundle_id": "com.example.foo",
   "target_path": "/Applications/Foo.app",
-  "staged_path": "…/Caches/Farrier/staging/Foo-2.0.app",
+  "staged_path": "…/Caches/Farrier/staging/com.example.foo/2.0/Foo.app",
   "backup_path": "…/Application Support/Farrier/backups/com.example.foo/1.9/Foo.app",
   "wait_pid": 1234,
-  "relaunch": true
+  "wait_timeout_seconds": 30,
+  "relaunch": true,
+  "result_path": "…/Application Support/Farrier/jobs/<job_id>.result.json"
+}
+```
+
+Helper 结果（原子写入 `result_path`）：
+
+```json
+{
+  "job_id": "…",
+  "status": "ok | timeout | rolled_back | failed",
+  "error": "…", "warning": "…",
+  "rolled_back": false, "relaunched": true,
+  "backup_path": "…", "at": 1798267366
 }
 ```
 
@@ -162,9 +176,9 @@ Helper job 文件（`~/Library/Application Support/Farrier/jobs/<uuid>.json`）�
 1. 发起 upgrade（CLI / UI）
 2. 下载到 `~/Library/Caches/Farrier/downloads/<bundle_id>/<version>/`（重试 3 次，仅 HTTPS）
 3. 过校验链（第 8 节），任何一步失败 → 终止并报人话
-4. 写 job 文件 → 启动 `farrier-helper`（detached）
-5. helper：等目标进程退出（超时放弃）→ `rename(target → backup)` → `rename(staged → target)` → 失败回滚 → `open -a` 重启 → 写结果 JSON
-6. 写 history，清理 staging，备份只留最近 1 份
+4. 写 job 文件 → 启动 `farrier-helper`（detached，独立会话，日志追加 `~/Library/Logs/Farrier/helper.log`）→ 轮询 result 文件
+5. helper：校验 job →（上次被 kill 留下的状态：目标缺失且备份还在 → 先把备份挪回）→ 等目标主进程退出（按 `CFBundleExecutable` 精确匹配，嵌套 helper 不算；超时放弃且不动文件）→ 清掉该 App 的旧备份（只留 1 份）→ `rename(target → backup)` → `rename(staged → target)` → 失败回滚 → `open -a` 重启（失败仅记 warning）→ 写结果 JSON
+6. farrier：写 history；成功则刷新该 App 的扫描列、清 `latest_*`、清理 staging
 
 状态机：
 

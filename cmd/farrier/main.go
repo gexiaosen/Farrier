@@ -48,7 +48,7 @@ download's signature and swaps it in.`,
 		SilenceErrors: true,
 	}
 	root.PersistentFlags().BoolVar(&jsonOut, "json", false, "print JSON instead of a table")
-	root.AddCommand(newList(&jsonOut), newCheck(&jsonOut), newVerify(&jsonOut))
+	root.AddCommand(newList(&jsonOut), newCheck(&jsonOut), newVerify(&jsonOut), newUpgrade(&jsonOut))
 	return root
 }
 

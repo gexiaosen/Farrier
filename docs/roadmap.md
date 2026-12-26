@@ -52,11 +52,13 @@
 - [x] 真机实测（2026-12-26）：`farrier verify buholaunchpad` → 14.7 MB dmg，7 项全过（EdDSA ✓、team id S7F733N4B5 ✓、双方公证 ✓），约 10s；`farrier verify daisydisk` → 8.1 MB zip 解包 + codesign 过，但本机 DaisyDisk 是 TNT 签名（无 team id）且 feed 只有旧 DSA 签名 → identity 检查正确拒绝自动安装
 
 ### M4 替换链路（W2）
-- [ ] `internal/install`：staging 准备、job 文件、spawn helper
-- [ ] `cmd/farrier-helper`：等进程退出（超时放弃）→ rename→backup → rename→target → 失败回滚 → `open -a` → 写结果
-- [ ] 备份只留 1 份；staging 清理
-- [ ] EPERM（缺 App Management 权限）人话报错 + 引导
-- [ ] 失败注入测试（目标文件被占 / 权限不足 / 中途 kill helper）
+- [x] `internal/install`：job 文件（`<DataDir>/jobs/<id>.job.json`，result 原子写回）→ 启动 `farrier-helper`（独立会话 detached，日志追加 `<LogDir>/helper.log`）→ 轮询 result；helper 查找顺序 `$FARRIER_HELPER` → 与 farrier 同目录 → PATH
+- [x] `cmd/farrier-helper`：等目标退出（pgrep/ps 按 `CFBundleExecutable` 精确匹配主可执行文件，嵌套 helper 不算；超时放弃且不动文件）→ rename→backup → rename→target → 失败回滚 → `open -a`（失败仅 warning）→ 写结果；崩溃自愈：目标缺失而备份还在时先把备份挪回
+- [x] 备份只留 1 份（`<DataDir>/backups/<bundleID>/<oldVersion>/<App>.app`，每次先清掉该 App 的旧备份树）；成功后刷新 DB 该 App 记录、清 `latest_*`、清 staging，并写 `history`
+- [x] EPERM（缺 App Management 权限）人话报错 + 引导（`moveError`：提示 System Settings → Privacy & Security → App Management）
+- [x] 失败注入单测：换包失败自动回滚 / 回滚也失败（备份仍在 + 明确报错）/ 权限不足（chmod 0555，提示 App Management 且目标未动）/ 运行中等待 + 超时 / 嵌套 helper 不误判 / 中途 kill 的恢复 / 旧备份轮换 / 非法 job / 子进程跑真实 helper（`go test ./internal/install`）
+- [x] CLI：`farrier upgrade <app> [--relaunch=false] [--wait N] [--json]`
+- [x] 真机实测（2026-12-26，`--relaunch=false` 不在本机打开 App）：IINA 1.5.1 → 1.5.2（112 MB dmg，7 项校验过，约 56s）；Ladybird 2026.47.7 → 2026.52.0（84 MB dmg，约 44s）。两次均：`/Applications` 已换成新版、备份留在 `~/Library/Application Support/Farrier/backups/`、DB short/build 版本刷新、`latest_*` 清空、`history` 记 `ok`、staging 清掉
 
 ### M5 GitHub 源 + 配方（W2 末–W3 初）
 - [ ] `recipes/*.yaml` + JSON Schema；`go:embed` 内置若干条（含自家 App）

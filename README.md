@@ -4,7 +4,7 @@
 
 Farrier（蹄铁匠）是一个开源的、跨平台的本机软件更新器：扫描本机已安装的 App，向软件自带的更新源（Sparkle appcast / GitHub Releases）询问有没有新版，严格校验签名后替你完成下载与替换。
 
-> 状态：P0 开发中，macOS 首发（M0–M3 已落地）
+> 状态：P0 开发中，macOS 首发（M0–M4 已落地）
 
 ## 设计要点
 
@@ -31,6 +31,7 @@ internal/download/    下载器（仅 HTTPS、重试、流式 sha256）
 internal/unpack/      解包（dmg 挂载拷出 / zip）
 internal/verify/      EdDSA 验签 + 分级校验链（Bundle）
 internal/update/      Prepare 管道：下载 → 解包 → 校验 → staging
+internal/install/     替换：job 文件、启动 helper、换包 / 回滚 / 崩溃自愈
 app/                  MyGo 桌面 UI
 docs/                 架构选型（architecture.md）与开发计划（roadmap.md）
 recipes/              更新配方（M5 起）
@@ -51,6 +52,12 @@ go test ./...                  # 单测
 go vet ./...
 go run ./cmd/farrier list      # 扫描并列出本机 App
 go run ./cmd/farrier --json list
+go run ./cmd/farrier check     # 检查有更新的 App
+go run ./cmd/farrier verify iina   # 下载 + 解包 + 校验，不安装
+
+# upgrade 需要 helper 与 farrier 在同一目录（或设置 FARRIER_HELPER）
+go build -o /tmp/farrier-bin/ ./cmd/farrier ./cmd/farrier-helper
+/tmp/farrier-bin/farrier upgrade iina --relaunch=false
 
 cd app && go tool mygo build   # 构建 Farrier.app（MyGo）
 cd app && go tool mygo vet .   # MyGo 专用静态检查

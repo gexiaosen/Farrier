@@ -110,17 +110,9 @@ func (s *Store) migrate() error {
 	return nil
 }
 
-// SyncApps records a scan: the scanned columns are refreshed, user state
-// (skipped_version, ignored, latest_*) is kept, and apps that no longer
-// exist are removed.
-func (s *Store) SyncApps(apps []model.InstalledApp, at time.Time) error {
-	tx, err := s.db.Begin()
-	if err != nil {
-		return fmt.Errorf("store: begin: %w", err)
-	}
-	defer tx.Rollback()
-
-	const upsert = `
+// upsertAppSQL refreshes the scanned columns of one app and keeps user
+// state (skipped_version, ignored, latest_*).
+const upsertAppSQL = `
 INSERT INTO apps (bundle_id, path, name, short_version, build_version, team_id,
 	signing_id, feed_url, public_key, min_os, last_scanned_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -135,17 +127,32 @@ ON CONFLICT(bundle_id) DO UPDATE SET
 	public_key      = excluded.public_key,
 	min_os          = excluded.min_os,
 	last_scanned_at = excluded.last_scanned_at`
-	stmt, err := tx.Prepare(upsert)
+
+func upsertArgs(a model.InstalledApp, at time.Time) []any {
+	return []any{
+		a.BundleID, a.Path, a.Name, a.ShortVersion, a.BuildVersion,
+		a.TeamID, a.SigningID, a.SparkleFeed, a.SparklePubKey, a.MinOS,
+		at.Unix(),
+	}
+}
+
+// SyncApps records a scan: the scanned columns are refreshed, user state
+// (skipped_version, ignored, latest_*) is kept, and apps that no longer
+// exist are removed.
+func (s *Store) SyncApps(apps []model.InstalledApp, at time.Time) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return fmt.Errorf("store: begin: %w", err)
+	}
+	defer tx.Rollback()
+
+	stmt, err := tx.Prepare(upsertAppSQL)
 	if err != nil {
 		return fmt.Errorf("store: prepare upsert: %w", err)
 	}
 	defer stmt.Close()
 	for _, a := range apps {
-		if _, err := stmt.Exec(
-			a.BundleID, a.Path, a.Name, a.ShortVersion, a.BuildVersion,
-			a.TeamID, a.SigningID, a.SparkleFeed, a.SparklePubKey, a.MinOS,
-			at.Unix(),
-		); err != nil {
+		if _, err := stmt.Exec(upsertArgs(a, at)...); err != nil {
 			return fmt.Errorf("store: upsert %s: %w", a.BundleID, err)
 		}
 	}
@@ -167,6 +174,38 @@ ON CONFLICT(bundle_id) DO UPDATE SET
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("store: commit: %w", err)
+	}
+	return nil
+}
+
+// UpsertApp records one scanned app without touching the other rows. It is
+// used after an upgrade to refresh just that app.
+func (s *Store) UpsertApp(a model.InstalledApp, at time.Time) error {
+	if _, err := s.db.Exec(upsertAppSQL, upsertArgs(a, at)...); err != nil {
+		return fmt.Errorf("store: upsert %s: %w", a.BundleID, err)
+	}
+	return nil
+}
+
+// SaveHistory appends one install attempt to the history table.
+func (s *Store) SaveHistory(bundleID, fromVersion, toVersion, status, errMsg string, at time.Time) error {
+	_, err := s.db.Exec(`
+INSERT INTO history (bundle_id, from_version, to_version, status, error, at)
+VALUES (?, ?, ?, ?, ?, ?)`,
+		bundleID, fromVersion, toVersion, status, errMsg, at.Unix())
+	if err != nil {
+		return fmt.Errorf("store: save history %s: %w", bundleID, err)
+	}
+	return nil
+}
+
+// ClearLatest forgets the recorded update candidate for an app, after it
+// has been installed.
+func (s *Store) ClearLatest(bundleID string) error {
+	_, err := s.db.Exec(`
+UPDATE apps SET latest_version = '', latest_url = '', latest_notes = '' WHERE bundle_id = ?`, bundleID)
+	if err != nil {
+		return fmt.Errorf("store: clear latest %s: %w", bundleID, err)
 	}
 	return nil
 }
