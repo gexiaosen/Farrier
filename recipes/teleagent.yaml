@@ -1,0 +1,8 @@
+# TeleAgent — electron-updater generic feed (official agent.teleai.com.cn)
+id: teleagent
+name: TeleAgent
+bundle_id: com.teleai.superagent
+source: electron
+feed: https://agent.teleai.com.cn/superCowork/sapi/downloads/latest-mac.yml
+asset: '-arm64\.dmg$'
+asset_amd64: '-x64\.dmg$'

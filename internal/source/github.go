@@ -202,3 +202,103 @@ func gitHubHTTPError(resp *http.Response, body []byte, repo string) error {
 		return fmt.Errorf("GitHub API %d: %s", resp.StatusCode, message)
 	}
 }
+
+var githubReleaseLinkRE = regexp.MustCompile(`^https://github\.com/([^/]+)/([^/]+)/releases/tag/(.+?)/?$`)
+var githubLatestReleaseLinkRE = regexp.MustCompile(`^https://github\.com/([^/]+)/([^/]+)/releases/latest/?$`)
+
+// RepoFromReleaseLink extracts owner/name and tag (empty for /releases/latest)
+// from a GitHub release page URL such as the Sparkle releaseNotesLink S2Arm
+// publishes.
+func RepoFromReleaseLink(rawLink string) (repo, tag string, ok bool) {
+	link := strings.TrimSpace(rawLink)
+	if m := githubReleaseLinkRE.FindStringSubmatch(link); len(m) == 4 {
+		return m[1] + "/" + m[2], m[3], true
+	}
+	if m := githubLatestReleaseLinkRE.FindStringSubmatch(link); len(m) == 3 {
+		return m[1] + "/" + m[2], "", true
+	}
+	return "", "", false
+}
+
+// FetchGitHubReleaseNotesLink resolves a release page URL to its release
+// notes body. It returns ("", false) when the link is not a GitHub release
+// page or when fetching fails, so callers can keep the link as a fallback.
+func FetchGitHubReleaseNotesLink(ctx context.Context, rawLink string, opts GitHubOptions) (string, bool) {
+	repo, tag, ok := RepoFromReleaseLink(rawLink)
+	if !ok {
+		return "", false
+	}
+	var rel *GitHubRelease
+	var err error
+	if tag == "" {
+		rel, _, err = FetchGitHubRelease(ctx, repo, opts)
+	} else {
+		rel, err = FetchGitHubReleaseByTag(ctx, repo, tag, opts)
+	}
+	if err != nil || rel == nil || strings.TrimSpace(rel.Body) == "" {
+		return "", false
+	}
+	return rel.Body, true
+}
+
+// FetchGitHubReleaseByTag fetches one GitHub release by its tag, used when a
+// Sparkle feed points its release notes at a GitHub release page.
+func FetchGitHubReleaseByTag(ctx context.Context, repo, tag string, opts GitHubOptions) (*GitHubRelease, error) {
+	if !repoNameRE.MatchString(repo) {
+		return nil, fmt.Errorf("invalid repository %q: want owner/name", repo)
+	}
+	if strings.TrimSpace(tag) == "" {
+		return nil, errors.New("empty tag")
+	}
+	client := opts.Client
+	if client == nil {
+		client = NewHTTPClient()
+	}
+	base := strings.TrimRight(opts.APIBase, "/")
+	if base == "" {
+		base = DefaultGitHubAPI
+	}
+	apiURL := base + "/repos/" + repo + "/releases/tags/" + url.PathEscape(tag)
+	u, err := url.Parse(apiURL)
+	if err != nil || u.Scheme != "https" {
+		return nil, ErrInsecureURL
+	}
+	token := opts.Token
+	if token == "" {
+		token = firstNonEmpty(os.Getenv("GITHUB_TOKEN"), os.Getenv("GH_TOKEN"))
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, apiURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", UserAgent)
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		return nil, gitHubHTTPError(resp, body, repo)
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxGitHubJSON+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > maxGitHubJSON {
+		return nil, fmt.Errorf("GitHub response larger than %d bytes", maxGitHubJSON)
+	}
+	var release GitHubRelease
+	if err := json.Unmarshal(data, &release); err != nil {
+		return nil, fmt.Errorf("parse GitHub release: %w", err)
+	}
+	if release.TagName == "" {
+		return nil, errors.New("GitHub release has no tag_name")
+	}
+	return &release, nil
+}

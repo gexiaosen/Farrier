@@ -1,0 +1,7 @@
+# Pulse — GitHub Releases (published from egoist/pulse-feedback)
+id: pulse
+name: Pulse
+bundle_id: com.egoist.pulse
+source: github
+repo: egoist/pulse-feedback
+asset: '^Pulse\..*\.arm64\.dmg$'

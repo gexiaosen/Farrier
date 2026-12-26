@@ -9,6 +9,7 @@ import (
 	"context"
 	"net/http"
 	"regexp"
+	"strings"
 	"sync"
 
 	"github.com/gexiaosen/farrier/internal/model"
@@ -114,9 +115,13 @@ func checkOne(ctx context.Context, client *http.Client, app model.InstalledApp, 
 		errMsg string
 	)
 	if recipe != nil {
-		latest, cand, errMsg = checkGitHub(ctx, client, app, *recipe, gh)
+		if recipe.Source == "electron" {
+			latest, cand, errMsg = checkElectron(ctx, client, app, *recipe)
+		} else {
+			latest, cand, errMsg = checkGitHub(ctx, client, app, *recipe, gh)
+		}
 	} else {
-		latest, cand, errMsg = checkSparkle(ctx, client, app, osVersion)
+		latest, cand, errMsg = checkSparkle(ctx, client, app, osVersion, gh)
 	}
 	res.Latest = latest
 	if errMsg != "" {
@@ -137,7 +142,7 @@ func checkOne(ctx context.Context, client *http.Client, app model.InstalledApp, 
 	return res
 }
 
-func checkSparkle(ctx context.Context, client *http.Client, app model.InstalledApp, osVersion string) (latest string, cand *model.UpdateCandidate, errMsg string) {
+func checkSparkle(ctx context.Context, client *http.Client, app model.InstalledApp, osVersion string, gh source.GitHubOptions) (latest string, cand *model.UpdateCandidate, errMsg string) {
 	feed, err := source.FetchAppcast(ctx, client, app.SparkleFeed)
 	if err != nil {
 		return "", nil, err.Error()
@@ -151,6 +156,18 @@ func checkSparkle(ctx context.Context, client *http.Client, app model.InstalledA
 		return latest, nil, ""
 	}
 	c := item.Candidate(app)
+	// Sparkle feeds often use releaseNotesLink instead of embedding notes.
+	// When that link is a GitHub Release page (S2Arm and several other apps),
+	// fetch the release body so the inspector shows the real notes instead
+	// of only a web link; network/API failures keep the link fallback.
+	if strings.HasPrefix(strings.TrimSpace(c.ReleaseNotes), "https://") {
+		if gh.Client == nil {
+			gh.Client = client
+		}
+		if body, ok := source.FetchGitHubReleaseNotesLink(ctx, c.ReleaseNotes, gh); ok {
+			c.ReleaseNotes = body
+		}
+	}
 	return latest, &c, ""
 }
 
@@ -187,6 +204,44 @@ func checkGitHub(ctx context.Context, client *http.Client, app model.InstalledAp
 		SHA256:       asset.Digest,
 		ReleaseNotes: rel.Body,
 		Source:       model.SourceGitHub,
+	}
+	return latest, &c, ""
+}
+
+func checkElectron(ctx context.Context, client *http.Client, app model.InstalledApp, r recipes.Recipe) (latest string, cand *model.UpdateCandidate, errMsg string) {
+	feed, err := source.FetchElectronFeed(ctx, client, r.FeedURL())
+	if err != nil {
+		return "", nil, err.Error()
+	}
+	re, err := regexp.Compile(r.AssetPattern())
+	if err != nil {
+		return "", nil, "recipe asset: " + err.Error()
+	}
+	file, err := feed.PickFile(re)
+	if err != nil {
+		return "", nil, err.Error()
+	}
+	latest = source.NormalizeTag(feed.Version)
+	installed := app.ShortVersion
+	if installed == "" {
+		installed = app.BuildVersion
+	}
+	if installed == "" || !version.IsNewer(latest, installed) {
+		return latest, nil, ""
+	}
+	digest := strings.TrimSpace(file.SHA256)
+	if digest != "" && !strings.HasPrefix(strings.ToLower(digest), "sha256:") {
+		digest = "sha256:" + digest
+	}
+	c := model.UpdateCandidate{
+		App:          app,
+		Version:      latest,
+		ShortVersion: latest,
+		DownloadURL:  file.URL,
+		Size:         file.Size,
+		SHA256:       digest,
+		ReleaseNotes: feed.ReleaseNotes,
+		Source:       model.SourceRecipe,
 	}
 	return latest, &c, ""
 }

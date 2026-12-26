@@ -1,0 +1,9 @@
+# uTools — electron-updater generic feed (official publish.u-tools.cn)
+id: utools
+name: uTools
+bundle_id: org.yuanli.utools
+source: electron
+feed: https://publish.u-tools.cn/release/latest-arm64-mac.yml
+feed_amd64: https://publish.u-tools.cn/release/latest-mac.yml
+asset: '\.dmg$'
+asset_amd64: '\.dmg$'

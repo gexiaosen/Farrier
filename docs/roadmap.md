@@ -136,6 +136,19 @@
 - [x] 验证：gofmt / `gen_lucent_go.py --check` / `go vet ./...` / `mygo vet .` / `go test -count=1 ./...` / 三端交叉编译 / universal 构建并重装打开 `/Applications/Farrier.app`
 - [ ] 未发版：`app/mygo.json` 版本仍 0.1.0，未 tag / push / 发 Release
 
+### M13 暂停取消、失败文案与更新源扩充（2026-12-26，未发版）
+- [x] 下载暂停 / 续传 / 取消：`internal/download` 保留 `.part` + `.part.meta`（URL/ETag/Last-Modified/总长），继续时带 `Range` + `If-Range`；校验 206 `Content-Range` 起点，416 或起点变化自动重下；完成时先算已有分片 SHA256 再追加，原子重命名；取消删除分片；`internal/update` 的 `Prepare` 保留可续传分片并清理其它陈旧文件；`internal/engine` 新增 `StagePaused` / `StageCanceled` 与 `CleanAppCache` 按 App 清理 downloads/staging
+- [x] 界面暂停 / 继续 / 取消：单 App 进度卡提供「暂停」「继续下载」「取消更新」（仅在下载/校验/排队阶段，安装阶段说明不可暂停取消）；批量更新时头部切换为「暂停全部 / 继续全部 / 取消全部」，当前项暂停后队列停住，继续后从断点续传；取消清理缓存并给出提示；详情页主按钮在任务进行/暂停中禁用，避免与进度卡操作重复
+- [x] 失败原因精简：新增 `app/errors.go` `friendlyError`，把 ad-hoc 身份拒绝、App 仍在运行、签名/校验失败、限流、超时、连接失败、权限、磁盘空间、helper 异常、解包失败等原始英文报错映射为简短中文原因；ad-hoc 下方说明缩短为一句；详情卡、活动区与更新记录统一使用友好文案（CLI 与历史保留原始错误供诊断）
+- [x] 修复「继续安装…」无反应：移除确认弹窗对忙碌状态的拦截；批量/其他更新进行中时点击会记录待续队列并把该行置为排队，当前任务结束后自动带 `AllowUnverifiedIdentity=true` 重试；`TestContinueAlertDuringRunningBatchIsQueued` 覆盖
+- [x] 版本区箭头居中：已安装 / 箭头 / 最新版本三列共用 40 DIP 定高盒并垂直居中，箭头在 20 DIP 盒内居中，切换 App 不跳动
+- [x] 扩充更新源：新增 GitHub Releases 配方 ChatLab、Cicada、Filee、Pulse；新增 Electron `latest-mac.yml` 源（`recipes.Recipe` 支持 `source: electron`、`feed` / `feed_amd64`，`internal/source/electron.go` 解析 feed、按 asset 正则选包并解析相对 URL 与 sha256）及配方 Qoder CN、TeleAgent、uTools；本机覆盖预计从 21/93（4 个 GitHub 配方）提升到 28/93（8 个 GitHub + 3 个 Electron），可更新从 11 增至 15
+- [x] GitHub Release 更新说明：Sparkle `releaseNotesLink` 指向 `github.com/<owner>/<repo>/releases/tag/<tag>`（或 `latest`）时，抓取该 Release 正文作为更新说明；抓取失败保留链接兜底；覆盖 S2Arm 等托管在 GitHub 的 Sparkle 应用
+- [x] 测试与图库：`internal/download` 新增断点续传 / 取消清理单测；`internal/source/electron_test.go`；`internal/check` 新增 Electron 配方与 GitHub 更新说明抓取单测；`recipes` 校验 Electron 配方；`app` 无窗口测试增至 35 个（单 App 暂停继续取消、下载中取消、批量暂停继续取消全部、批量中继续安装排队）；图库增至 19 张（GAL-18 单 App 暂停、GAL-19 批量暂停）
+- [x] 文档同步：更新 `README.md`、`docs/architecture.md`、`docs/coverage.md`、`docs/roadmap.md`、`app/DESIGN.md`、`docs/ui/conformance.md`、`docs/ui/golden-manifest.json`
+- [x] 本地验证：gofmt / `gen_lucent_go.py --check` / `go vet ./...` / `mygo vet .` / `go test -count=1 ./...` / `-race` 并发用例 / 三端交叉编译 / helper 与 universal 构建（产物仅留在 `app/build/`）
+> 说明：按用户要求本轮不安装替换运行中的 `/Applications/Farrier.app`、不打开应用；不 push / tag / 发 Release；构建产物仅留在 `app/build/darwin-universal/Farrier.app`。
+
 ## 排期
 
 | 周 | 日期 | 里程碑 |
@@ -147,7 +160,7 @@
 
 ## P1（0.2–0.3，2–4 周）
 
-- 更多源：Homebrew cask 元数据（只读 API，不执行 brew）、Electron `latest.yml`
+- 更多源：Homebrew cask 元数据（只读 API，不执行 brew）、更多 Electron `latest.yml` 配方（首批 Qoder CN / TeleAgent / uTools 已接入）
 - 远程配方仓 `farrier-recipes` + 客户端 ETag 拉取
 - 定时检查 + 系统通知（MyGo 自带通知）
 - 回滚入口、更新历史

@@ -78,7 +78,7 @@ Farrier/
 │  ├─ model/                    # InstalledApp / UpdateCandidate / SourceKind / Job
 │  ├─ scan/                     # scan_darwin.go · scan_windows.go · scan_linux.go
 │  ├─ version/                  # Sparkle 语义版本比较
-│  ├─ source/                   # sparkle.go · github.go · recipe.go
+│  ├─ source/                   # sparkle.go · github.go · electron.go · recipe.go
 │  ├─ verify/                   # verify.go · darwin.go
 │  ├─ install/                  # staging · job 文件 · 调 helper
 │  ├─ engine/                   # CLI 与 UI 共用核心：check / upgrade 进度 / skip / doctor
@@ -175,17 +175,18 @@ Helper 结果（原子写入 `result_path`）：
 
 **检查（check）**
 1. `scan`：发现 App → 读 plist / 签名信息 → 入库
-2. 匹配源：有 `SUFeedURL` → Sparkle appcast（自家 App 即 GitHub Releases 托管的 appcast，走这条）；否则按 bundle id 查内置配方 → GitHub Releases `/releases/latest`（asset 正则选包，digest 进校验链，ETag 缓存）；都没有 → 无源（标记"无法检测"）
+2. 匹配源：有 `SUFeedURL` → Sparkle appcast（自家 App 即 GitHub Releases 托管的 appcast，走这条；若 releaseNotesLink 指向 GitHub Release 标签页，再抓取 Release 正文替换链接）；否则按 bundle id 查内置配方——`source: github` 走 GitHub Releases `/releases/latest`（asset 正则选包，digest 进校验链，ETag 缓存），`source: electron` 读 `latest-mac.yml`（选匹配 asset，取其中 sha256/size/releaseNotes）；都没有 → 无源（标记"无法检测"）
 3. 各源并发（≤8）拉取 → 选最高兼容版本 → 与已装版本比较
 4. 写回 `apps.latest_*`，输出候选列表
 
 **升级（upgrade）**
 1. 发起 upgrade（CLI / UI）
-2. 下载到 `~/Library/Caches/Farrier/downloads/<bundle_id>/<version>/`（重试 3 次，仅 HTTPS）
+2. 下载到 `~/Library/Caches/Farrier/downloads/<bundle_id>/<version>/`（重试 3 次，仅 HTTPS；下载中写 `.part` 与 `.meta` 记录 URL/ETag/Last-Modified/总长，暂停时保留，继续时带 `Range` + `If-Range` 续传并校验 206 `Content-Range`，源站不支持或文件变化则自动重下；取消时删除 `.part` 与缓存目录）
 3. 过校验链（第 8 节），任何一步失败 → 终止并报人话
 4. 写 job 文件 → 启动 `farrier-helper`（detached，独立会话，日志追加 `~/Library/Logs/Farrier/helper.log`）→ 轮询 result 文件
 5. helper：校验 job →（上次被 kill 留下的状态：目标缺失且备份还在 → 先把备份挪回）→ 等目标主进程退出（按 `CFBundleExecutable` 精确匹配，嵌套 helper 不算；超时放弃且不动文件）→ 清掉该 App 的旧备份（只留 1 份）→ `rename(target → backup)` → `rename(staged → target)` → 失败回滚 → `open -a` 重启（失败仅记 warning）→ 写结果 JSON
 6. farrier：写 history；成功则刷新该 App 的扫描列、清 `latest_*`；helper 给出明确结果（成功/失败/回滚）后清理 downloads 与 staging；成功时默认删除旧版本备份（`keep_backups` 开启或 CLI `--keep-backup` 则保留最近一份，失败/回滚保留备份供恢复）
+7. 暂停 / 取消（UI 与 engine）：单 App 下载中可暂停（`ErrPaused` 保留部分文件，stage=`paused`）、继续（重试同一目标续传）或取消（清理该 App 该版本的 downloads/staging，stage=`canceled`）；批量队列可暂停全部（当前项暂停后停住队列）、继续全部或取消全部（取消当前项并清空剩余队列）；校验与安装阶段不可暂停，取消只在校验/下载阶段生效。UI 失败信息统一经 `friendlyError` 映射为简短中文原因，原始错误仍保留在 history/CLI 诊断中
 
 状态机：
 

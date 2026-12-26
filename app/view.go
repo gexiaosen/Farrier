@@ -495,15 +495,69 @@ func (a *app) mainHeader() {
 					return "检查更新"
 				}).Style(s.NoWrap(true))
 			})
-		ui.PrimaryButton("").Label("全部更新").
-			Tooltip("更新全部可更新 App（" + ui.ShortcutText(ui.Cmd|ui.Shift, ui.KeyU) + "）").
-			Style(btnPrimaryStyle).
-			Disabled(func() bool { return a.pendingCount() == 0 || a.busy.Get() || a.checking.Get() }).
-			OnClick(a.startUpgradeAll).
-			Children(func() {
-				ui.Icon(icoBolt).Style(s.Width(14), s.Height(14))
-				ui.Text(func() string { return fmt.Sprintf("全部更新 (%d)", a.pendingCount()) }).Style(s.NoWrap(true))
+		ui.Show(func() bool { return a.batchState.Get() != "" }, func() {
+			ui.Row().Style(s.Of(s.Gap(8), s.Align(s.Center))).Children(func() {
+				ui.Show(func() bool { return a.batchState.Get() == "paused" }, func() {
+					ui.PrimaryButton("").Label("继续全部").
+						Tooltip("继续批量更新，已下载的部分会断点续传").
+						Style(btnPrimaryStyle).
+						OnClick(a.resumeUpgradeAll).
+						Children(func() {
+							ui.Icon(icoPlay).Style(s.Width(13), s.Height(13))
+							ui.Text("继续全部").Style(s.NoWrap(true))
+						})
+				}, func() {
+					ui.Button("").Label(func() string {
+						if a.batchState.Get() == "pausing" {
+							return "暂停中…"
+						}
+						return "暂停全部"
+					}).Tooltip("暂停批量更新；下载中的文件会保留已下载的部分").
+						Style(btnSecondary).
+						Disabled(func() bool { return a.batchState.Get() != "running" }).
+						OnClick(a.pauseUpgradeAll).
+						Children(func() {
+							ui.Show(func() bool { return a.batchState.Get() == "running" }, func() {
+								ui.Icon(icoPause).Style(s.Width(13), s.Height(13))
+							})
+							ui.Text(func() string {
+								if a.batchState.Get() == "pausing" {
+									return "暂停中…"
+								}
+								return "暂停全部"
+							}).Style(s.NoWrap(true))
+						})
+				})
+				ui.Button("").Label(func() string {
+					if a.batchState.Get() == "canceling" {
+						return "取消中…"
+					}
+					return "取消全部"
+				}).Tooltip("取消批量更新；安装中的 App 会先完成，其余不再继续").
+					Style(btnSecondary).
+					Disabled(func() bool { return a.batchState.Get() == "canceling" }).
+					OnClick(a.cancelUpgradeAll).
+					Children(func() {
+						ui.Icon(icoStop).Style(s.Width(13), s.Height(13))
+						ui.Text(func() string {
+							if a.batchState.Get() == "canceling" {
+								return "取消中…"
+							}
+							return "取消全部"
+						}).Style(s.NoWrap(true))
+					})
 			})
+		}, func() {
+			ui.PrimaryButton("").Label("全部更新").
+				Tooltip("更新全部可更新 App（" + ui.ShortcutText(ui.Cmd|ui.Shift, ui.KeyU) + "）").
+				Style(btnPrimaryStyle).
+				Disabled(func() bool { return a.pendingCount() == 0 || a.busy.Get() || a.checking.Get() }).
+				OnClick(a.startUpgradeAll).
+				Children(func() {
+					ui.Icon(icoBolt).Style(s.Width(14), s.Height(14))
+					ui.Text(func() string { return fmt.Sprintf("全部更新 (%d)", a.pendingCount()) }).Style(s.NoWrap(true))
+				})
+		})
 	})
 }
 

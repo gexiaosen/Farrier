@@ -1,0 +1,7 @@
+# ChatLab — GitHub Releases (Electron; arm64 disk image, publisher's own updater)
+id: chatlab
+name: ChatLab
+bundle_id: com.chatlab.fun
+source: github
+repo: ChatLab/ChatLab
+asset: '-arm64\.dmg$'

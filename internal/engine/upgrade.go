@@ -4,7 +4,10 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -16,6 +19,10 @@ import (
 	"github.com/gexiaosen/farrier/internal/update"
 	"github.com/gexiaosen/farrier/internal/verify"
 )
+
+// ErrPaused is the context cancellation cause used to pause an upgrade while
+// it is downloading. The partial download is kept for a later resume.
+var ErrPaused = download.ErrPaused
 
 // Stage names a step of Upgrade reported through Options.Progress.
 type Stage string
@@ -47,6 +54,12 @@ const (
 	// StageInstallFailed: the swap failed or was rolled back; Job is set
 	// when the helper reported one.
 	StageInstallFailed Stage = "install_failed"
+	// StagePaused: the download was paused by the user; the partial file is
+	// kept so a later Upgrade call resumes it.
+	StagePaused Stage = "paused"
+	// StageCanceled: the user cancelled the upgrade before installation
+	// started; nothing was changed and cached files were removed.
+	StageCanceled Stage = "canceled"
 )
 
 // Progress is one report of an upgrade in flight.
@@ -126,6 +139,10 @@ func (e *Engine) Upgrade(ctx context.Context, app model.InstalledApp, opts Upgra
 		emit(Progress{Stage: StageFailed, Error: err.Error()})
 		return out, err
 	}
+	if stage, cause, ok := upgradeInterrupted(ctx); ok {
+		emit(Progress{Stage: stage})
+		return out, cause
+	}
 	gh, sourceClient, downloadClient := e.sourceSnapshot()
 	res := check.Run(ctx, []model.InstalledApp{app}, check.Options{
 		OSVersion: e.OSVersion,
@@ -133,6 +150,10 @@ func (e *Engine) Upgrade(ctx context.Context, app model.InstalledApp, opts Upgra
 		GitHub:    gh,
 		Client:    sourceClient,
 	})[0]
+	if stage, cause, ok := upgradeInterrupted(ctx); ok {
+		emit(Progress{Stage: stage})
+		return out, cause
+	}
 
 	switch res.Status {
 	case check.StatusError:
@@ -180,9 +201,29 @@ func (e *Engine) Upgrade(ctx context.Context, app model.InstalledApp, opts Upgra
 		AllowUnverifiedIdentity: opts.AllowUnverifiedIdentity,
 	})
 	if perr != nil {
+		if errors.Is(perr, ErrPaused) {
+			// Paused during download: keep the .part file so the next
+			// Upgrade call can continue with a Range request.
+			emit(Progress{Stage: StagePaused, From: from, To: to})
+			return out, fmt.Errorf("%w", ErrPaused)
+		}
+		if stage, cause, ok := upgradeInterrupted(ctx); ok {
+			if prepared != nil {
+				prepared.Cleanup()
+			} else {
+				// Download cancelled before Prepare built a Prepared value.
+				cleanupDownloadDir(e.cacheRoot(), app.BundleID, cand.Version)
+			}
+			emit(Progress{Stage: stage, From: from, To: to})
+			return out, cause
+		}
 		// Verification or unpack failed: drop the downloaded archive and
 		// staged copy now; the report is already in memory.
-		prepared.Cleanup()
+		if prepared != nil {
+			prepared.Cleanup()
+		} else {
+			cleanupDownloadDir(e.cacheRoot(), app.BundleID, cand.Version)
+		}
 		msg := perr.Error()
 		var report *verify.Report
 		if prepared != nil {
@@ -260,6 +301,31 @@ func (e *Engine) Upgrade(ctx context.Context, app model.InstalledApp, opts Upgra
 	}
 	emit(Progress{Stage: StageDone, From: from, To: to, Job: jobRes})
 	return out, nil
+}
+
+// upgradeInterrupted checks whether ctx was paused or cancelled.
+func upgradeInterrupted(ctx context.Context) (Stage, error, bool) {
+	if ctx.Err() == nil {
+		return "", nil, false
+	}
+	cause := context.Cause(ctx)
+	if cause == nil {
+		cause = ctx.Err()
+	}
+	if errors.Is(cause, ErrPaused) {
+		return StagePaused, ErrPaused, true
+	}
+	return StageCanceled, cause, true
+}
+
+// cleanupDownloadDir removes the per-version cache directories for a
+// cancelled or failed Prepare that never returned a Prepared value.
+func cleanupDownloadDir(root, bundleID, version string) {
+	downloads, staging := update.AppCacheVersionDirs(root, bundleID, version)
+	_ = os.RemoveAll(downloads)
+	_ = os.Remove(filepath.Dir(downloads))
+	_ = os.RemoveAll(staging)
+	_ = os.Remove(filepath.Dir(staging))
 }
 
 // failedChecks summarises the failing checks of a verification report.

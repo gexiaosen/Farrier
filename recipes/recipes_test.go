@@ -3,6 +3,7 @@
 package recipes
 
 import (
+	"runtime"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -22,11 +23,16 @@ func TestAll(t *testing.T) {
 			t.Errorf("duplicate recipe id %q", r.ID)
 		}
 		ids[r.ID] = true
-		if r.Source != "" && r.Source != "github" {
+		if r.Source != "" && r.Source != "github" && r.Source != "electron" {
 			t.Errorf("recipe %s: source = %q", r.ID, r.Source)
 		}
+		if r.Source == "electron" && r.FeedURL() == "" {
+			t.Errorf("electron recipe %s has no feed", r.ID)
+		}
 	}
-	for _, want := range []string{"clash-verge-rev", "flclash", "readest", "tingo"} {
+	for _, want := range []string{
+		"chatlab", "cicada", "clash-verge-rev", "filee", "flclash", "pulse", "qoder-cn", "readest", "teleagent", "tingo", "utools",
+	} {
 		if !ids[want] {
 			t.Errorf("built-in recipe %q is missing", want)
 		}
@@ -47,6 +53,20 @@ func TestFind(t *testing.T) {
 	}
 }
 
+func TestElectronRecipeValidates(t *testing.T) {
+	r := Recipe{
+		ID: "demo-electron", BundleID: "com.example.electron", Source: "electron",
+		Feed: "https://example.com/latest-mac.yml", FeedAMD64: "https://example.com/latest-mac-x64.yml",
+		Asset: `\.dmg$`,
+	}
+	if err := r.Validate(); err != nil {
+		t.Fatalf("electron recipe: %v", err)
+	}
+	if r.FeedURL() != r.Feed {
+		t.Errorf("FeedURL() = %q on %s, want %q", r.FeedURL(), runtime.GOARCH, r.Feed)
+	}
+}
+
 func TestValidate(t *testing.T) {
 	good := Recipe{ID: "demo", BundleID: "com.example.demo", Repo: "owner/name", Asset: `\.dmg$`}
 	if err := good.Validate(); err != nil {
@@ -60,6 +80,9 @@ func TestValidate(t *testing.T) {
 		{"bad id", func(r *Recipe) { r.ID = "Demo_App" }, "id"},
 		{"no bundle id", func(r *Recipe) { r.BundleID = "" }, "bundle_id"},
 		{"bad source", func(r *Recipe) { r.Source = "sparkle" }, "source"},
+		{"electron no feed", func(r *Recipe) { r.Source = "electron"; r.Repo = "" }, "feed"},
+		{"electron http feed", func(r *Recipe) { r.Source = "electron"; r.Repo = ""; r.Feed = "http://example.com/latest.yml" }, "feed"},
+		{"electron with repo", func(r *Recipe) { r.Source = "electron"; r.Feed = "https://example.com/latest.yml" }, "repo"},
 		{"bad repo", func(r *Recipe) { r.Repo = "just-a-name" }, "repo"},
 		{"no asset", func(r *Recipe) { r.Asset = "" }, "asset"},
 		{"bad regexp", func(r *Recipe) { r.Asset = "(" }, "asset"},

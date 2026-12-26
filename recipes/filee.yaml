@@ -1,0 +1,8 @@
+# Filee — GitHub Releases (Tauri)
+id: filee
+name: Filee
+bundle_id: com.filee.app
+source: github
+repo: KnifeLemon/Filee
+asset: '-osx-arm64\.dmg$'
+asset_amd64: '-osx-x64\.dmg$'

@@ -1,0 +1,7 @@
+# Qoder CN — electron-updater generic feed (official static.qoder.com.cn)
+id: qoder-cn
+name: Qoder CN
+bundle_id: com.qodercn.app
+source: electron
+feed: https://static.qoder.com.cn/qoder-app/releases/latest-mac.yml
+asset: '\.zip$'

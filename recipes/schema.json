@@ -2,10 +2,10 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/gexiaosen/Farrier/recipes/schema.json",
   "title": "Farrier update recipe",
-  "description": "Maps an installed macOS app to a GitHub Releases repository. One recipe per *.yaml file in this directory.",
+  "description": "Maps an installed macOS app to an update source (GitHub Releases or an Electron latest-mac.yml feed). One recipe per *.yaml file in this directory.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["id", "bundle_id", "repo", "asset"],
+  "required": ["id", "bundle_id", "asset"],
   "properties": {
     "id": {
       "type": "string",
@@ -22,13 +22,24 @@
       "description": "CFBundleIdentifier of the installed app to match."
     },
     "source": {
-      "const": "github",
-      "description": "Update source kind. Only github is supported today."
+      "enum": ["github", "electron"],
+      "default": "github",
+      "description": "Update source kind: github (default) or electron (latest-mac.yml feed)."
     },
     "repo": {
       "type": "string",
       "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$",
-      "description": "GitHub repository, owner/name, whose latest release is checked."
+      "description": "GitHub repository, owner/name, required for source: github."
+    },
+    "feed": {
+      "type": "string",
+      "pattern": "^https://",
+      "description": "electron-updater latest-mac.yml URL, required for source: electron (arm64/universal)."
+    },
+    "feed_amd64": {
+      "type": "string",
+      "pattern": "^https://",
+      "description": "Optional Intel latest-mac.yml URL for source: electron."
     },
     "asset": {
       "type": "string",

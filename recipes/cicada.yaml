@@ -1,0 +1,8 @@
+# Cicada — GitHub Releases (Tauri)
+id: cicada
+name: Cicada
+bundle_id: com.wquguru.cicada
+source: github
+repo: wquguru/cicada
+asset: '-macOS-AppleSilicon\.dmg$'
+asset_amd64: '-macOS-Intel\.dmg$'

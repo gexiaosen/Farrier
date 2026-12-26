@@ -52,13 +52,16 @@ func (a *app) detailHero(r row) {
 		// Both version columns keep a fixed width so switching apps never
 		// shifts the arrow, the labels or the chips below.
 		ui.Row().Style(s.Width(s.Fill), s.Gap(12), s.Align(s.Center)).Children(func() {
-			ui.Box().Style(s.Width(versionColumnWidth)).Children(func() {
+			ui.Box().Style(s.Of(s.Width(versionColumnWidth), s.Height(versionBlockHeight))).Children(func() {
 				a.versionMetric("已安装", r.Installed)
 			})
-			ui.Box().Style(s.Width(16), s.Align(s.Center)).Children(func() {
+			ui.Box().Style(s.Of(
+				s.Width(20), s.Height(versionBlockHeight),
+				s.Align(s.Center), s.Justify(s.Center),
+			)).Children(func() {
 				ui.Text("→").Style(s.Of(s.FontSize(lucentType.Section), s.TextColor(cInkTertiary)))
 			})
-			ui.Box().Style(s.Width(versionColumnWidth)).Children(func() {
+			ui.Box().Style(s.Of(s.Width(versionColumnWidth), s.Height(versionBlockHeight))).Children(func() {
 				a.versionMetric("最新版本", latestOrDash(r.Latest))
 			})
 			ui.Spacer()
@@ -84,7 +87,7 @@ func (a *app) detailHero(r row) {
 				ui.Icon(icoAlert).Style(s.Width(15), s.Height(15), s.TextColor(cNegative))
 				ui.Column().Style(s.Grow(1), s.Gap(2)).Children(func() {
 					ui.Text("检查失败").Style(s.Of(s.FontSize(lucentType.CardTitle), s.FontWeight(s.Semibold), s.TextColor(cNegative)))
-					ui.Text(r.Err).Style(s.Of(s.FontSize(lucentType.Caption), s.TextColor(cNegative)))
+					ui.Text(friendlyError(r.Err)).Style(s.Of(s.FontSize(lucentType.Caption), s.TextColor(cNegative)))
 				})
 			})
 		}
@@ -94,14 +97,20 @@ func (a *app) detailHero(r row) {
 			case statusUpdate:
 				label := "更新到 " + r.Latest
 				ui.PrimaryButton("").Label(label).Style(btnPrimaryStyle).
-					Disabled(func() bool { return a.busy.Get() || a.checking.Get() }).
+					Disabled(func() bool {
+						st := a.actStage(r.BundleID)
+						return a.busy.Get() || a.checking.Get() || (st != "" && st != "failed")
+					}).
 					OnClick(func() { a.startUpgrade(r.BundleID) }).
 					Children(func() {
 						ui.Icon(icoTray).Style(s.Width(14), s.Height(14))
 						ui.Text(label).Style(s.NoWrap(true))
 					})
 				ui.Button("跳过此版本").Style(btnSecondary).
-					Disabled(func() bool { return a.busy.Get() || a.checking.Get() }).
+					Disabled(func() bool {
+						st := a.actStage(r.BundleID)
+						return a.busy.Get() || a.checking.Get() || (st != "" && st != "failed")
+					}).
 					OnClick(func() { a.skipRow(r) })
 			case statusSkipped:
 				ui.Button("取消跳过").Style(btnSecondary).
@@ -115,7 +124,17 @@ func (a *app) detailHero(r row) {
 			}
 			ui.Spacer()
 			ui.Show(func() bool { return a.busy.Get() && a.actForOther(r.BundleID) }, func() {
-				ui.Text("正在更新其他 App…").Style(styleCaption)
+				ui.Text(func() string {
+					switch a.batchState.Get() {
+					case "paused":
+						return "批量更新已暂停"
+					case "canceling":
+						return "正在取消批量更新…"
+					case "pausing":
+						return "正在暂停批量更新…"
+					}
+					return "正在更新其他 App…"
+				}).Style(styleCaption)
 			})
 		})
 	})
@@ -145,12 +164,16 @@ func (a *app) heroTile(r row, size float32) {
 	})
 }
 
-// versionColumnWidth is the reserved width of each version metric in the
-// inspector hero: stable layout across apps with different version lengths.
-const versionColumnWidth float32 = 168
+// versionColumnWidth and versionBlockHeight reserve the same box for both
+// version metrics and the arrow between them, so switching apps never shifts
+// the layout and the arrow stays vertically centred.
+const (
+	versionColumnWidth float32 = 168
+	versionBlockHeight float32 = 40
+)
 
 func (a *app) versionMetric(label, value string) {
-	ui.Column().Style(s.Gap(1)).Children(func() {
+	ui.Column().Style(s.Of(s.Width(s.Fill), s.Height(versionBlockHeight), s.Justify(s.Center), s.Gap(1))).Children(func() {
 		ui.Text(label).Style(s.Of(s.FontSize(lucentType.Caption), s.TextColor(cInkSecondary)))
 		ui.Text(value).
 			Style(s.Of(s.FontSize(lucentType.Section), s.FontWeight(lucentWeight.Section), s.TextColor(cInkPrimary), s.NoWrap(true))).
@@ -198,7 +221,7 @@ func stepRank(stage string) int {
 	switch stage {
 	case "queued":
 		return 0
-	case "downloading":
+	case "downloading", "pausing", "paused":
 		return 1
 	case "verifying":
 		return 2
@@ -257,16 +280,60 @@ func (a *app) progressArea(r row) {
 
 			ui.Show(func() bool {
 				st := a.actStage(id)
-				return st != "failed" && st != "done"
+				return st != "failed" && st != "done" && st != "canceled"
 			}, func() {
 				ui.ProgressBar(func() float64 { return a.actFraction(id) }).
 					Style(s.Of(s.Width(s.Fill), s.Height(8), s.Radius(4), s.Background(cHairline))).
 					Label("更新进度")
 			})
 
+			// Single-app upgrade controls: pause only while downloading,
+			// resume once paused, cancel before the helper takes over.
+			// Installing is not interruptible. Batch runs use the queue
+			// controls in the page header instead.
+			ui.Show(func() bool {
+				return a.batchState.Get() == "" &&
+					(a.actStage(id) == "downloading" || a.actStage(id) == "paused" ||
+						a.actStage(id) == "queued" || a.actStage(id) == "verifying")
+			}, func() {
+				ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(8), s.Align(s.Center))).Children(func() {
+					ui.Show(func() bool { return a.actStage(id) == "downloading" }, func() {
+						ui.Button("暂停").Tooltip("暂停下载，已下载的部分会保留").Style(btnSecondary, s.Height(32)).
+							OnClick(func() { a.pauseUpgrade(id) })
+					})
+					ui.Show(func() bool { return a.actStage(id) == "paused" }, func() {
+						ui.Button("继续下载").Tooltip("从上次停下的位置继续下载").Style(btnSecondary, s.Height(32)).
+							OnClick(func() { a.resumeUpgrade(id) })
+					})
+					ui.Button("取消更新").Tooltip("取消这次更新并清理临时文件").Style(btnSecondary, s.Height(32)).
+						OnClick(func() { a.cancelUpgrade(id) })
+					ui.Spacer()
+				})
+			})
+			ui.Show(func() bool {
+				return a.batchState.Get() == "" &&
+					(a.actStage(id) == "pausing" || a.actStage(id) == "canceling" || a.actStage(id) == "installing")
+			}, func() {
+				ui.Text(func() string {
+					switch a.actStage(id) {
+					case "pausing":
+						return "正在暂停，马上会保留已下载的部分…"
+					case "canceling":
+						return "正在取消并清理临时文件…"
+					default:
+						return "正在安装，这一步不能暂停或取消。"
+					}
+				}).Style(styleCaption)
+			})
+			ui.Show(func() bool {
+				return a.batchState.Get() == "paused" && a.actStage(id) == "paused"
+			}, func() {
+				ui.Text("已暂停。点右上角「继续全部」恢复下载，或「取消全部」清理。").Style(styleCaption)
+			})
+
 			ui.Show(func() bool { return a.actStage(id) == "failed" }, func() {
 				ui.Text(func() string {
-					msg := a.actErr(id)
+					msg := friendlyError(a.actErr(id))
 					if msg == "" {
 						msg = "升级没有完成，请稍后重试。"
 					}
@@ -279,7 +346,7 @@ func (a *app) progressArea(r row) {
 					s.Width(s.Fill), s.Gap(8), s.Padding(10, 12), s.Radius(lucentRadius.Small),
 					s.Background(cSurfaceSoft), s.BorderWidth(1), s.BorderColor(cHairline),
 				)).Children(func() {
-					ui.Text("这个 App 是 ad-hoc 签名，更新源也没有提供可验证的签名或摘要，无法确认发布者身份。确认信任软件来源后可以继续安装；bundle ID、版本号、系统版本和代码签名仍会校验。").Style(styleCaption)
+					ui.Text("确认信任来源后可继续安装，其余校验仍会执行。").Style(styleCaption)
 					ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
 						ui.Button("继续安装…").Tooltip("跳过身份连续性检查，继续安装这个更新").Style(btnSecondary).OnClick(func() { a.askContinueUpgrade(id) })
 						ui.Spacer()
@@ -441,7 +508,7 @@ func (a *app) historyBlock(h store.HistoryEntry) {
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
 			ui.Text(h.From + " → " + h.To).Style(s.Of(s.FontSize(lucentType.Caption), s.FontWeight(s.Medium), s.TextColor(cInkPrimary)))
 			if h.Error != "" {
-				ui.Text(h.Error).Style(s.Of(s.FontSize(lucentType.Caption), s.TextColor(cNegative)))
+				ui.Text(friendlyError(h.Error)).Style(s.Of(s.FontSize(lucentType.Caption), s.TextColor(cNegative)))
 			}
 		})
 		ui.Column().Style(s.Gap(1), s.Align(s.End)).Children(func() {

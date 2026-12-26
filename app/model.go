@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -50,7 +51,7 @@ type row struct {
 
 // activity is what an upgrade of one app is doing right now.
 type activity struct {
-	Stage  string // "queued", "downloading", "verifying", "installing", "done", "failed"
+	Stage  string // "queued", "downloading", "pausing", "paused", "verifying", "installing", "canceling", "canceled", "done", "failed"
 	Detail string
 	Done   int64
 	Total  int64
@@ -95,6 +96,7 @@ type backend interface {
 	SaveSettings(settings.Settings) error
 	CacheUsage() (int64, error)
 	CleanCache() (int64, error)
+	CleanAppCache(bundleID string) (int64, error)
 	BackupUsage() (int, int64)
 	CleanBackups() (int64, error)
 }
@@ -133,21 +135,27 @@ type app struct {
 	allHist *ui.Signal[[]store.HistoryEntry] // history across every app
 
 	// Settings page state.
-	appearance     *ui.Signal[int] // 0 follows the OS, 1 light, 2 dark
-	useSystemProxy *ui.Signal[bool]
-	appearanceMode settings.Appearance // active appearance, mirrored to the OS
-	autoCheck      *ui.Signal[bool]
-	relaunch       *ui.Signal[bool]
-	launchAtLogin  *ui.Signal[bool]
-	cacheDir       *ui.Signal[string] // custom override; "" means default
-	cachePath      *ui.Signal[string] // effective directory shown to the user
-	cacheBytes     *ui.Signal[int64]
-	keepBackups    *ui.Signal[bool] // keep the last previous-version backup
-	backupCount    *ui.Signal[int]  // previous-version backups on disk
-	backupBytes    *ui.Signal[int64]
-	checksOpen     *ui.Signal[bool]
-	forceAsk       *ui.Signal[bool]   // ad-hoc override confirmation dialog
-	forceTarget    *ui.Signal[string] // app whose update waits for confirmation
+	appearance      *ui.Signal[int] // 0 follows the OS, 1 light, 2 dark
+	useSystemProxy  *ui.Signal[bool]
+	appearanceMode  settings.Appearance // active appearance, mirrored to the OS
+	autoCheck       *ui.Signal[bool]
+	relaunch        *ui.Signal[bool]
+	launchAtLogin   *ui.Signal[bool]
+	cacheDir        *ui.Signal[string] // custom override; "" means default
+	cachePath       *ui.Signal[string] // effective directory shown to the user
+	cacheBytes      *ui.Signal[int64]
+	keepBackups     *ui.Signal[bool] // keep the last previous-version backup
+	backupCount     *ui.Signal[int]  // previous-version backups on disk
+	backupBytes     *ui.Signal[int64]
+	checksOpen      *ui.Signal[bool]
+	forceAsk        *ui.Signal[bool]   // ad-hoc override confirmation dialog
+	forceTarget     *ui.Signal[string] // app whose update waits for confirmation
+	pendingContinue string             // app queued to retry after the current busy work
+
+	runMu      sync.Mutex
+	activeRun  *upgradeRun        // current single or batch upgrade, for pause/cancel
+	batch      *batchControl      // active batch queue, nil outside a batch
+	batchState *ui.Signal[string] // "", "running", "pausing", "paused", "canceling"
 
 	md markdownOptions
 
@@ -204,6 +212,7 @@ func newApp(b backend) *app {
 		checksOpen:     ui.NewSignal(false),
 		forceAsk:       ui.NewSignal(false),
 		forceTarget:    ui.NewSignal(""),
+		batchState:     ui.NewSignal(""),
 		iconCache:      map[string]*ui.Bitmap{},
 		md: markdownOptions{
 			PreserveLineBreaks: true,
@@ -237,8 +246,12 @@ func buildRows(apps []model.InstalledApp, states map[string]store.AppState, list
 		case a.SparkleFeed != "":
 			r.Source = "Sparkle"
 		default:
-			if _, ok := recipes.Find(list, a.BundleID); ok {
-				r.Source = "GitHub"
+			if rec, ok := recipes.Find(list, a.BundleID); ok {
+				if rec.Source == "electron" {
+					r.Source = "Electron"
+				} else {
+					r.Source = "GitHub"
+				}
 			}
 		}
 		st := states[a.BundleID]
@@ -251,6 +264,8 @@ func buildRows(apps []model.InstalledApp, states map[string]store.AppState, list
 			r.Source = "GitHub"
 		case st.Source == string(model.SourceSparkle):
 			r.Source = "Sparkle"
+		case st.Source == string(model.SourceRecipe):
+			r.Source = "Electron"
 		}
 		switch {
 		case errs[a.BundleID] != "":
@@ -709,6 +724,10 @@ func (a *app) rowTone(r row) tone {
 			return toneNegative
 		case "done":
 			return tonePositive
+		case "paused":
+			return toneWarning
+		case "canceled":
+			return toneNeutral
 		default:
 			return toneBrand
 		}
@@ -737,6 +756,10 @@ func (a *app) badgeGlyph(r row) string {
 			return "×"
 		case "done":
 			return "✓"
+		case "paused":
+			return "Ⅱ"
+		case "canceled":
+			return "–"
 		default:
 			return "↻"
 		}
@@ -839,6 +862,8 @@ func sourceText(s string) string {
 		return "Sparkle 更新源"
 	case "GitHub":
 		return "GitHub Releases"
+	case "Electron", "recipe":
+		return "Electron 更新源"
 	default:
 		return "没有更新源"
 	}
@@ -863,6 +888,14 @@ func (a *app) rowTrail(r row) (string, bool) {
 				return fmt.Sprintf("下载 %d%%", act.Done*100/act.Total), false
 			}
 			return "下载中", false
+		case "pausing":
+			return "暂停中…", false
+		case "paused":
+			return "已暂停", false
+		case "canceling":
+			return "取消中…", false
+		case "canceled":
+			return "已取消", false
 		case "verifying":
 			return "校验中", false
 		case "installing":
@@ -897,6 +930,8 @@ func (a *app) badgeText(r row) string {
 			return "更新失败"
 		case "done":
 			return "已更新"
+		case "paused":
+			return "已暂停"
 		default:
 			return "更新中"
 		}
@@ -929,6 +964,14 @@ func (a *app) actStageText(id string) string {
 			return "下载完成，正在校验…"
 		}
 		return "正在下载…"
+	case "pausing":
+		return "正在暂停…"
+	case "paused":
+		return "已暂停"
+	case "canceling":
+		return "正在取消…"
+	case "canceled":
+		return "已取消"
 	case "verifying":
 		return "校验通过，准备安装…"
 	case "installing":
@@ -944,7 +987,7 @@ func (a *app) actStageText(id string) string {
 
 func (a *app) actPercentText(id string) string {
 	act := a.lookupActValue(id)
-	if act.Stage == "downloading" && act.Total > 0 {
+	if (act.Stage == "downloading" || act.Stage == "pausing" || act.Stage == "paused") && act.Total > 0 {
 		pct := act.Done * 100 / act.Total
 		if pct > 100 {
 			pct = 100
@@ -956,7 +999,7 @@ func (a *app) actPercentText(id string) string {
 
 func (a *app) actFraction(id string) float64 {
 	act := a.lookupActValue(id)
-	if act.Stage == "downloading" && act.Total > 0 {
+	if (act.Stage == "downloading" || act.Stage == "pausing" || act.Stage == "paused") && act.Total > 0 {
 		return float64(act.Done) / float64(act.Total)
 	}
 	return -1 // indeterminate

@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/url"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -25,14 +26,18 @@ import (
 //go:embed *.yaml schema.json
 var builtin embed.FS
 
-// Recipe maps one app to a GitHub Releases repository.
+// Recipe maps one app to an update source. GitHub recipes point at a
+// repository; electron recipes read the app's electron-updater
+// latest-mac.yml feed (provider generic).
 type Recipe struct {
 	ID         string `yaml:"id" json:"id"`
 	Name       string `yaml:"name,omitempty" json:"name,omitempty"`
 	BundleID   string `yaml:"bundle_id" json:"bundle_id"`
-	Source     string `yaml:"source,omitempty" json:"source,omitempty"` // "github" (the default)
-	Repo       string `yaml:"repo" json:"repo"`                         // "owner/name"
-	Asset      string `yaml:"asset" json:"asset"`                       // regexp on asset names: arm64 / universal
+	Source     string `yaml:"source,omitempty" json:"source,omitempty"` // "github" (default) or "electron"
+	Repo       string `yaml:"repo,omitempty" json:"repo,omitempty"`     // "owner/name" for github recipes
+	Feed       string `yaml:"feed,omitempty" json:"feed,omitempty"`     // latest-mac.yml URL for electron recipes
+	FeedAMD64  string `yaml:"feed_amd64,omitempty" json:"feed_amd64,omitempty"`
+	Asset      string `yaml:"asset" json:"asset"` // regexp on asset names: arm64 / universal
 	AssetAMD64 string `yaml:"asset_amd64,omitempty" json:"asset_amd64,omitempty"`
 	Notes      string `yaml:"notes,omitempty" json:"notes,omitempty"`
 }
@@ -50,11 +55,28 @@ func (r Recipe) Validate() error {
 	if r.BundleID == "" {
 		return errors.New("bundle_id is required")
 	}
-	if r.Source != "" && r.Source != "github" {
-		return fmt.Errorf("source %q: only github is supported", r.Source)
-	}
-	if !repoRE.MatchString(r.Repo) {
-		return fmt.Errorf("repo %q: want owner/name", r.Repo)
+	switch r.Source {
+	case "", "github":
+		if !repoRE.MatchString(r.Repo) {
+			return fmt.Errorf("repo %q: want owner/name", r.Repo)
+		}
+		if r.Feed != "" || r.FeedAMD64 != "" {
+			return errors.New("feed is only valid for source: electron")
+		}
+	case "electron":
+		if r.Repo != "" {
+			return errors.New("repo is only valid for source: github")
+		}
+		if err := validateHTTPS(r.Feed); err != nil {
+			return fmt.Errorf("feed: %w", err)
+		}
+		if r.FeedAMD64 != "" {
+			if err := validateHTTPS(r.FeedAMD64); err != nil {
+				return fmt.Errorf("feed_amd64: %w", err)
+			}
+		}
+	default:
+		return fmt.Errorf("source %q: only github and electron are supported", r.Source)
 	}
 	if r.Asset == "" {
 		return errors.New("asset is required")
@@ -68,6 +90,22 @@ func (r Recipe) Validate() error {
 		}
 	}
 	return nil
+}
+
+func validateHTTPS(raw string) error {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.Host == "" {
+		return fmt.Errorf("%q: want an https URL", raw)
+	}
+	return nil
+}
+
+// FeedURL returns the electron latest-mac.yml URL for this architecture.
+func (r Recipe) FeedURL() string {
+	if runtime.GOARCH == "amd64" && r.FeedAMD64 != "" {
+		return r.FeedAMD64
+	}
+	return r.Feed
 }
 
 // AssetPattern returns the asset regexp for this machine's architecture.

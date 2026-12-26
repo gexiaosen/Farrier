@@ -7,13 +7,16 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func testClient(ts *httptest.Server) *http.Client {
@@ -251,4 +254,146 @@ func TestFileName(t *testing.T) {
 // tsURL builds an absolute URL on the test server from a request to it.
 func tsURL(r *http.Request, path string) string {
 	return "https://" + r.Host + path
+}
+
+func TestFilePauseKeepsPartAndResumesWithRange(t *testing.T) {
+	payload := strings.Repeat("0123456789", 1000) // 10,000 bytes
+	const firstChunk = 4000
+	var (
+		hits       atomic.Int32
+		resumeFrom atomic.Int64
+		gotRange   atomic.Value
+		gotIfRange atomic.Value
+	)
+	ts := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := hits.Add(1)
+		w.Header().Set("ETag", `"v1"`)
+		if n == 1 {
+			w.Header().Set("Content-Length", "10000")
+			w.WriteHeader(http.StatusOK)
+			w.Write([]byte(payload[:firstChunk]))
+			if f, ok := w.(http.Flusher); ok {
+				f.Flush()
+			}
+			<-r.Context().Done()
+			return
+		}
+		gotRange.Store(r.Header.Get("Range"))
+		gotIfRange.Store(r.Header.Get("If-Range"))
+		off, _ := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(r.Header.Get("Range"), "bytes="), "-"))
+		resumeFrom.Store(int64(off))
+		w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", off, len(payload)-1, len(payload)))
+		w.Header().Set("Content-Length", strconv.Itoa(len(payload)-off))
+		w.WriteHeader(http.StatusPartialContent)
+		w.Write([]byte(payload[off:]))
+	}))
+	defer ts.Close()
+	client := testClient(ts)
+	dir := t.TempDir()
+
+	ctx, cancel := context.WithCancelCause(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		_, err := File(ctx, client, ts.URL+"/App.dmg", dir, Options{Retries: -1})
+		done <- err
+	}()
+	// Wait for the first chunk to be on disk, then pause.
+	part := filepath.Join(dir, "App.dmg.part")
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if fi, err := os.Stat(part); err == nil && fi.Size() > 0 {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	cancel(ErrPaused)
+	select {
+	case err := <-done:
+		if !errors.Is(err, ErrPaused) {
+			t.Fatalf("paused download error = %v, want ErrPaused", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("paused download did not return")
+	}
+	fi, err := os.Stat(part)
+	if err != nil {
+		t.Fatalf(".part was not kept after pause: %v", err)
+	}
+	if fi.Size() == 0 || fi.Size() >= int64(len(payload)) {
+		t.Fatalf(".part size = %d, want a partial file", fi.Size())
+	}
+	if _, err := os.Stat(part + ".meta"); err != nil {
+		t.Fatalf("resume metadata missing: %v", err)
+	}
+
+	res, err := File(context.Background(), client, ts.URL+"/App.dmg", dir, Options{Retries: -1})
+	if err != nil {
+		t.Fatalf("resume failed: %v", err)
+	}
+	if hits.Load() != 2 {
+		t.Errorf("server hits = %d, want 2", hits.Load())
+	}
+	if got := gotRange.Load(); got == nil || got.(string) != fmt.Sprintf("bytes=%d-", fi.Size()) {
+		t.Errorf("Range = %v, want bytes=%d-", got, fi.Size())
+	}
+	if got := gotIfRange.Load(); got == nil || got.(string) != `"v1"` {
+		t.Errorf("If-Range = %v, want ETag", got)
+	}
+	want := sha256.Sum256([]byte(payload))
+	if res.Size != int64(len(payload)) || res.SHA256 != hex.EncodeToString(want[:]) {
+		t.Errorf("resumed result = %+v, want size %d with full payload hash", res, len(payload))
+	}
+	if data, err := os.ReadFile(res.Path); err != nil || string(data) != payload {
+		t.Errorf("resumed file differs: %v", err)
+	}
+	if _, err := os.Stat(part); !os.IsNotExist(err) {
+		t.Error(".part left behind after completion")
+	}
+	if _, err := os.Stat(part + ".meta"); !os.IsNotExist(err) {
+		t.Error(".meta left behind after completion")
+	}
+}
+
+func TestFileCancelRemovesPart(t *testing.T) {
+	payload := strings.Repeat("x", 8192)
+	ts := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", strconv.Itoa(len(payload)))
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte(payload[:2048]))
+		if f, ok := w.(http.Flusher); ok {
+			f.Flush()
+		}
+		<-r.Context().Done()
+	}))
+	defer ts.Close()
+	dir := t.TempDir()
+	part := filepath.Join(dir, "App.dmg.part")
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		_, err := File(ctx, testClient(ts), ts.URL+"/App.dmg", dir, Options{Retries: -1})
+		done <- err
+	}()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if fi, err := os.Stat(part); err == nil && fi.Size() > 0 {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("cancelled download error = %v, want context.Canceled", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("cancelled download did not return")
+	}
+	if _, err := os.Stat(part); !os.IsNotExist(err) {
+		t.Error(".part kept after cancel")
+	}
+	if _, err := os.Stat(part + ".meta"); !os.IsNotExist(err) {
+		t.Error(".meta kept after cancel")
+	}
 }

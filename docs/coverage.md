@@ -8,19 +8,22 @@
 | 指标 | 数值 |
 |---|---:|
 | 扫描到的 App | 93 |
-| 命中更新源 | 21（22.6%） |
+| 命中更新源 | 28（30.1%） |
 | ├ Sparkle（Info.plist 带 `SUFeedURL`） | 17 |
-| └ 内置配方（GitHub Releases） | 4 |
-| 有更新 | 11 |
-| 已是最新 | 9 |
+| ├ 内置配方（GitHub Releases） | 8 |
+| └ 内置配方（Electron `latest-mac.yml`） | 3 |
+| 有更新 | 15 |
+| 已是最新 | 12 |
 | 检查失败 | 1 |
-| 没有更新源 | 72 |
+| 没有更新源 | 65 |
+
+> 2026-12-26 增补：新增 7 个内置配方——ChatLab、Cicada、Filee、Pulse（GitHub Releases）与 Qoder CN、TeleAgent、uTools（Electron `latest-mac.yml`）。上游最新版本与 macOS 资源名已按当日 Release / feed 核对；解析、选包、Electron feed 均有单测覆盖，尚未在本轮逐包跑完下载 + `farrier verify`。其中 Pulse 本机 0.1.31 与源一致；uTools（本机 8.0.0 > 公开源 7.8.0）与 TeleAgent（本机 3.2.0 > 公开源 2.3.1）按本机版本判定为已是最新。ChatLab、Cicada、Filee、Qoder CN 各新增一个可用更新。
 
 **检查失败（1）**：Telegram 13.2.0 —— `https://osx.telegram.org/updates/versions.xml` 连接超时（`context deadline exceeded`）。属网络 / 源站问题（同一轮里其他 17 个 Sparkle 源都正常），重试即可，不是解析错误。
 
 **边界说明**：PlayCover 的 feed 里最新条目是 `sparkle:version` 1633 / 4.0.0，本机装的 3.1.0 build 也是 1633。按 Sparkle 的比较规则（`CFBundleVersion` 优先）判定为已是最新 —— 与 Sparkle 行为一致；属于「本机装的是同 build、不同营销版本号」的数据边界，不是 bug。
 
-## 命中更新源的 App（21）
+## 命中更新源的 App（28）
 
 | App | 来源 | 状态 | 版本 → 最新 |
 |---|---|---|---|
@@ -42,29 +45,34 @@
 | Silica | Sparkle | 有更新 | 0.9.1 → 0.12.0 |
 | TablePro | Sparkle | 有更新 | 0.88.0 → 0.92.1 |
 | Telegram | Sparkle | 失败 | 13.2.0 |
+| ChatLab | 配方 · GitHub | 有更新 | 0.37.5 → 0.38.0 |
+| Cicada | 配方 · GitHub | 有更新 | 1.10.1 → 1.11.0 |
+| Filee | 配方 · GitHub | 有更新 | 2.5.0 → 2.8.0 |
+| Pulse | 配方 · GitHub | 已最新 | 0.1.31 → 0.1.31 |
+| Qoder CN | 配方 · Electron | 有更新 | 0.5.17 → 0.6.12 |
+| TeleAgent | 配方 · Electron | 已最新 | 3.2.0 → 2.3.1（本机版本更新） |
 | Tingo | 配方 | 已最新 | 0.8.1 → 0.8.1 |
+| uTools | 配方 · Electron | 已最新 | 8.0.0 → 7.8.0（本机版本更新） |
 | Triwarden | Sparkle | 有更新 | 0.13.0 → 0.16.0 |
 | 乔木 Kindle 助手 | Sparkle | 已最新 | 1.17.3 → 1.17.3 |
 
-## 没有更新源的 App（72）—— 漏检原因
+## 没有更新源的 App（65）—— 漏检原因
 
 粗略按名字 / 常见分发方式归类（未逐个验证，完整清单见文末）：
 
-1. **闭源商业客户端 / 大厂 App**（没有公开更新源，或只在应用内自更新；P0 不追）：微信、QQ、wechatminitool、腾讯会议、WorkBuddy、钉钉、Lark、网易云音乐、网易爆米花、优酷、WPS、Xmind、Navicat Premium、Parallels Desktop、VMware Fusion、天翼云会议HD、千问、极空间、FastZip、XApp、UPDF、iMenuX、IT之家、Microsoft Edge、OneDrive、Microsoft To Do、Windows App、Gemini、uTools 等
-2. **Electron / 自带 `latest.yml` 的 App**（P1 加 Electron 源后可覆盖）：Lark、WorkBuddy、DoubaoWork、Qoder CN、ClashMac、uTools、ChatLab、Evergarden 等
-3. **独立开发者 / GitHub 发行的小工具**（可以逐个加 GitHub Releases 配方）：HexHub、OmniGet、Pixea、Filee、Kiri、Godwit、WhatCable、Quiet、Pulse、SenPlayer、SpektraLab、PouchDesk、HealthTick、TaskTick、PasteMemo、Vorssaint、Mac小助手、macOS Assistant、QiuChenly AppStore、Parallels Desktop Activation Tool、Rosetta 等
+1. **闭源商业客户端 / 大厂 App**（没有公开更新源，或只在应用内自更新；P0 不追）：微信、QQ、wechatminitool、腾讯会议、WorkBuddy、钉钉、Lark、网易云音乐、网易爆米花、优酷、WPS、Xmind、Navicat Premium、Parallels Desktop、VMware Fusion、天翼云会议HD、千问、极空间、FastZip、XApp、UPDF、iMenuX、IT之家、Microsoft Edge、OneDrive、Microsoft To Do、Windows App、Gemini 等
+2. **Electron / 自带 `latest.yml` 但未配置公开 feed 的 App**：Lark、WorkBuddy、DoubaoWork、ClashMac、Evergarden 等（本轮已通过 Electron 配方接入 Qoder CN、TeleAgent、uTools；ChatLab 走 GitHub Releases）
+3. **独立开发者 / GitHub 发行的小工具**（可以逐个加 GitHub Releases 配方）：HexHub、OmniGet、Pixea、Kiri、Godwit、WhatCable、Quiet、SenPlayer、SpektraLab、PouchDesk、HealthTick、TaskTick、PasteMemo、Vorssaint、Mac小助手、macOS Assistant、QiuChenly AppStore、Parallels Desktop Activation Tool、Rosetta 等（本轮已接入 ChatLab、Cicada、Filee、Pulse）
 4. **自家 App**：Farrier（自更新在 P1）、朝夕（`io.github.gexiaosen.zhaoxi`）、Crazy（`com.crazy.app`）；MiscKit / Triwarden / Selected 已通过 Sparkle 命中
 
-**后续提升覆盖率的手段**：P1 的 Homebrew cask 元数据（只读 API）+ Electron `latest.yml` 源；给 GitHub 发行的独立 App 逐个加配方（`recipes/*.yaml`，要 `farrier verify <app>` 实测校验链能过才算数）。
+**后续提升覆盖率的手段**：Homebrew cask 元数据（只读 API）；更多 Electron `latest.yml` 配方；给 GitHub 发行的独立 App 逐个加配方（`recipes/*.yaml`，要 `farrier verify <app>` 实测校验链能过才算数）。
 
-## 没有更新源的完整清单（72）
+## 没有更新源的完整清单（65）
 
 | App | 版本 | Bundle ID |
 |---|---|---|
 | APTV | 1.5.15 | `com.kimen.aptvpro` |
 | AutoMounter | 1.11.0 | `nz.co.pixeleyes.AutoMounter` |
-| ChatLab | 0.37.5 | `com.chatlab.fun` |
-| Cicada | 1.10.1 | `com.wquguru.cicada` |
 | ClashMac | 27.1.8 | `app.clashmac` |
 | Crazy | 0.4.76q | `com.crazy.app` |
 | Dataset Viewer | 1.6.4 | `ai.stardust.dataset-viewer` |
@@ -73,7 +81,6 @@
 | Evergarden | 1.3.51 | `app.evergarden.desktop` |
 | Farrier | 0.1.0 | `app.farrier.desktop` |
 | FastZip | 3.0.8 | `cn.better365.FastZip` |
-| Filee | 2.5.0 | `com.filee.app` |
 | Fullfold | 0.1.4 | `com.lzjin.fullfold` |
 | Gemini | 1.147.5.1526 | `com.google.GeminiMacOS` |
 | Godwit | 1.46.0 | `email.godwit.app` |
@@ -97,10 +104,8 @@
 | PasteMemo | 1.20.0 | `com.lifedever.pastememo` |
 | Pixea | 8.1 | `imagetasks.Pixea` |
 | PouchDesk | 0.3.1 | `com.lifedever.PouchDesk` |
-| Pulse | 0.1.31 | `com.egoist.pulse` |
 | Qianwen | 5.5.0.351 | `com.alibaba.tongyi` |
 | QiuChenly AppStore | 1.4.4 | `com.qiuchenly.hayaku.gui` |
-| Qoder CN | 0.5.17 | `com.qodercn.app` |
 | QQ | 7.0.6 | `com.tencent.qq` |
 | Quiet | 0.2.17 | `com.s1dashu.quietmd` |
 | Rosetta | 1.0 | `com.drakejordan.Rosetta` |
@@ -108,10 +113,8 @@
 | SpektraLab | 2.4.2 | `com.spektralab.mac` |
 | Steam | — | `com.valvesoftware.steam` |
 | TaskTick | 1.18.0 | `com.lifedever.TaskTick` |
-| TeleAgent | 3.2.0 | `com.teleai.superagent` |
 | TencentMeeting | 3.50.0 | `com.tencent.meeting` |
 | UPDF | 2.5.3 | `com.superace.updf.mac` |
-| uTools | 8.0.0 | `org.yuanli.utools` |
 | UURemote | 4.48.4 | `com.netease.uuremote` |
 | VMware Fusion | 13.6.2 | `com.vmware.fusion` |
 | Vorssaint | 3.4.7 | `com.vorssaint.utils` |

@@ -132,3 +132,106 @@ func TestRunGitHub(t *testing.T) {
 		t.Errorf("badasset = %+v", r)
 	}
 }
+
+const githubNotesFeed = `<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle"><channel>
+<item><sparkle:version>20</sparkle:version><sparkle:shortVersionString>2.0</sparkle:shortVersionString>
+<sparkle:releaseNotesLink>https://github.com/owner/demo/releases/tag/v2.0</sparkle:releaseNotesLink>
+<enclosure url="https://example.com/2.0.dmg" length="100" sparkle:edSignature="c2ln"/></item>
+</channel></rss>`
+
+func TestRunFetchesGitHubReleaseNotesForSparkleLink(t *testing.T) {
+	failNotes := false
+	ts := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/feed.xml":
+			io.WriteString(w, githubNotesFeed)
+		case "/repos/owner/demo/releases/tags/v2.0":
+			if failNotes {
+				http.Error(w, "boom", http.StatusBadGateway)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			io.WriteString(w, `{"tag_name":"v2.0","body":"### 修复\n- 解决启动卡顿\n- 支持新格式"}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+	client := source.NewHTTPClient()
+	client.Transport = ts.Client().Transport
+	apps := []model.InstalledApp{{BundleID: "com.example.s2", Name: "S2Arm", BuildVersion: "1", SparkleFeed: ts.URL + "/feed.xml"}}
+	opts := Options{OSVersion: "27.0", Client: client, GitHub: source.GitHubOptions{APIBase: ts.URL}}
+
+	results := Run(context.Background(), apps, opts)
+	if len(results) != 1 || results[0].Candidate == nil {
+		t.Fatalf("results = %+v", results)
+	}
+	notes := results[0].Candidate.ReleaseNotes
+	if !strings.Contains(notes, "解决启动卡顿") || !strings.Contains(notes, "支持新格式") {
+		t.Errorf("release notes = %q, want GitHub release body", notes)
+	}
+
+	// If the release API fails, the original GitHub link is kept as fallback.
+	failNotes = true
+	results = Run(context.Background(), apps, opts)
+	if len(results) != 1 || results[0].Candidate == nil {
+		t.Fatalf("fallback results = %+v", results)
+	}
+	if got := results[0].Candidate.ReleaseNotes; got != "https://github.com/owner/demo/releases/tag/v2.0" {
+		t.Errorf("fallback notes = %q, want the release link", got)
+	}
+}
+
+func TestRunElectronRecipe(t *testing.T) {
+	ts := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/feed/latest-mac.yml":
+			io.WriteString(w, `version: 2.4.0
+files:
+  - url: Demo-2.4.0-arm64.dmg
+    sha256: deadbeef
+    size: 200
+  - url: Demo-2.4.0-x64.dmg
+    size: 300
+path: Demo-2.4.0-arm64.dmg
+releaseNotes: |
+  ## 更新
+  - 修复问题
+`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+	client := source.NewHTTPClient()
+	client.Transport = ts.Client().Transport
+	list := []recipes.Recipe{{
+		ID: "demo-electron", BundleID: "com.example.electron", Source: "electron",
+		Feed: ts.URL + "/feed/latest-mac.yml", Asset: `-arm64\.dmg$`, AssetAMD64: `-x64\.dmg$`,
+	}}
+	apps := []model.InstalledApp{
+		{BundleID: "com.example.electron", Name: "Demo", ShortVersion: "2.0.0"},
+		{BundleID: "com.example.electron.current", Name: "Current", ShortVersion: "2.4.0"},
+	}
+	// Second app needs its own recipe to be checked.
+	list = append(list, recipes.Recipe{
+		ID: "demo-electron-current", BundleID: "com.example.electron.current", Source: "electron",
+		Feed: ts.URL + "/feed/latest-mac.yml", Asset: `-arm64\.dmg$`,
+	})
+	results := Run(context.Background(), apps, Options{Client: client, Recipes: list})
+	if len(results) != 2 {
+		t.Fatalf("results = %+v", results)
+	}
+	r := results[0]
+	if r.Status != StatusUpdateAvailable || r.Latest != "2.4.0" || r.Candidate == nil {
+		t.Fatalf("electron result = %+v", r)
+	}
+	if r.Candidate.Source != model.SourceRecipe || r.Candidate.SHA256 != "sha256:deadbeef" ||
+		r.Candidate.Size != 200 || !strings.HasSuffix(r.Candidate.DownloadURL, "/feed/Demo-2.4.0-arm64.dmg") ||
+		!strings.Contains(r.Candidate.ReleaseNotes, "修复问题") {
+		t.Errorf("candidate = %+v", r.Candidate)
+	}
+	if results[1].Status != StatusUpToDate || results[1].Candidate != nil {
+		t.Errorf("up-to-date electron result = %+v", results[1])
+	}
+}

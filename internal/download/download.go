@@ -8,6 +8,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -16,6 +17,8 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -26,6 +29,22 @@ var UserAgent = "Farrier/0.1.0-dev (+https://github.com/gexiaosen/Farrier)"
 
 // ErrInsecureURL is returned for anything but https, redirects included.
 var ErrInsecureURL = errors.New("only https URLs are allowed")
+
+// ErrPaused is returned when the caller cancels the context with this cause:
+// the partial .part file and its resume metadata are kept so the next call
+// can continue with an HTTP Range request.
+var ErrPaused = errors.New("download paused")
+
+var errRestartDownload = errors.New("server cannot resume, restart download")
+
+var contentRangeRE = regexp.MustCompile(`^bytes\s+(\d+)-(\d+)/(\d+|\*)$`)
+
+type partMeta struct {
+	URL          string `json:"url,omitempty"`
+	ETag         string `json:"etag,omitempty"`
+	LastModified string `json:"last_modified,omitempty"`
+	Total        int64  `json:"total,omitempty"`
+}
 
 var errTooLarge = errors.New("download larger than the size limit")
 
@@ -85,8 +104,10 @@ func NewHTTPClientWithTransport(rt http.RoundTripper) *http.Client {
 }
 
 // File downloads rawURL into destDir and returns the saved file, its size
-// and sha256. The file is written under a temporary name and renamed into
-// place only once complete, so a partial download never looks finished.
+// and sha256. Bytes stream into "<name>.part" and are renamed into place
+// only once complete. When the context is cancelled with ErrPaused the
+// partial file and its metadata are kept; the next call sends a Range
+// request to resume from where it stopped.
 func File(ctx context.Context, client *http.Client, rawURL, destDir string, opts Options) (Result, error) {
 	if client == nil {
 		client = NewHTTPClient()
@@ -112,27 +133,57 @@ func File(ctx context.Context, client *http.Client, rawURL, destDir string, opts
 	}
 	final := filepath.Join(destDir, fileName(rawURL))
 	part := final + ".part"
+	metaPath := part + ".meta"
 
 	var lastErr error
+	restarts := 0
 	for attempt := 0; attempt <= retries; attempt++ {
 		if attempt > 0 {
 			select {
 			case <-ctx.Done():
-				return Result{}, ctx.Err()
+				return contextResult(ctx, part, metaPath)
 			case <-time.After(delay << (attempt - 1)):
 			}
 		}
 		res, err := fetchOnce(ctx, client, rawURL, part, final, maxSize, opts.Progress)
 		if err == nil {
+			_ = os.Remove(metaPath)
 			return res, nil
 		}
 		lastErr = err
+		if errors.Is(err, errRestartDownload) && restarts < 2 {
+			restarts++
+			attempt--
+			continue
+		}
+		if ctx.Err() != nil {
+			return contextResult(ctx, part, metaPath)
+		}
 		if !retryable(err) {
 			break
 		}
 	}
 	os.Remove(part)
+	os.Remove(metaPath)
 	return Result{}, lastErr
+}
+
+// contextResult maps a cancelled context to both the returned error and the
+// partial-file policy: paused keeps the .part for resume; cancelled removes it.
+func contextResult(ctx context.Context, part, metaPath string) (Result, error) {
+	cause := context.Cause(ctx)
+	if cause == nil {
+		cause = ctx.Err()
+	}
+	if errors.Is(cause, ErrPaused) {
+		return Result{}, ErrPaused
+	}
+	os.Remove(part)
+	os.Remove(metaPath)
+	if cause == nil {
+		cause = context.Canceled
+	}
+	return Result{}, cause
 }
 
 func fetchOnce(ctx context.Context, client *http.Client, rawURL, part, final string, maxSize int64, progress func(done, total int64)) (Result, error) {
@@ -143,56 +194,184 @@ func fetchOnce(ctx context.Context, client *http.Client, rawURL, part, final str
 	if u.Scheme != "https" {
 		return Result{}, ErrInsecureURL
 	}
+
+	metaPath := part + ".meta"
+	offset := int64(0)
+	var meta partMeta
+	if fi, serr := os.Stat(part); serr == nil && fi.Mode().IsRegular() && fi.Size() > 0 && fi.Size() <= maxSize {
+		offset = fi.Size()
+		if data, rerr := os.ReadFile(metaPath); rerr == nil {
+			_ = json.Unmarshal(data, &meta)
+		}
+		if meta.URL != "" && meta.URL != rawURL {
+			// A different file at the same name: never resume across URLs.
+			offset = 0
+			meta = partMeta{}
+			_ = os.Remove(part)
+			_ = os.Remove(metaPath)
+		}
+	}
+
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
 		return Result{}, err
 	}
 	req.Header.Set("User-Agent", UserAgent)
+	if offset > 0 {
+		req.Header.Set("Range", fmt.Sprintf("bytes=%d-", offset))
+		if meta.ETag != "" {
+			req.Header.Set("If-Range", meta.ETag)
+		} else if meta.LastModified != "" {
+			req.Header.Set("If-Range", meta.LastModified)
+		}
+	}
 
 	resp, err := client.Do(req)
 	if err != nil {
+		if ctx.Err() != nil {
+			return Result{}, context.Cause(ctx)
+		}
 		return Result{}, err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
+
+	appendMode := false
+	total := resp.ContentLength
+	if offset > 0 {
+		switch resp.StatusCode {
+		case http.StatusPartialContent:
+			start, sizeTotal, ok := parseContentRange(resp.Header.Get("Content-Range"))
+			if !ok || start != offset {
+				_ = os.Remove(part)
+				_ = os.Remove(metaPath)
+				return Result{}, errRestartDownload
+			}
+			appendMode = true
+			switch {
+			case sizeTotal >= 0:
+				total = sizeTotal
+			case resp.ContentLength >= 0:
+				total = offset + resp.ContentLength
+			default:
+				total = 0
+			}
+		case http.StatusRequestedRangeNotSatisfiable:
+			_ = os.Remove(part)
+			_ = os.Remove(metaPath)
+			return Result{}, errRestartDownload
+		case http.StatusOK:
+			// Server ignored Range (or If-Range did not match): start over.
+			offset = 0
+			total = resp.ContentLength
+		default:
+			io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+			return Result{}, &httpError{status: resp.StatusCode}
+		}
+	} else if resp.StatusCode != http.StatusOK {
 		io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 		return Result{}, &httpError{status: resp.StatusCode}
 	}
 
-	f, err := os.OpenFile(part, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o644)
+	if total > maxSize {
+		_ = os.Remove(part)
+		_ = os.Remove(metaPath)
+		return Result{}, fmt.Errorf("%w (%d bytes)", errTooLarge, maxSize)
+	}
+
+	h := sha256.New()
+	var f *os.File
+	if appendMode {
+		rf, oerr := os.Open(part)
+		if oerr != nil {
+			return Result{}, oerr
+		}
+		if _, cerr := io.Copy(h, rf); cerr != nil {
+			rf.Close()
+			return Result{}, cerr
+		}
+		rf.Close()
+		f, err = os.OpenFile(part, os.O_WRONLY|os.O_APPEND, 0o644)
+	} else {
+		h.Reset()
+		f, err = os.OpenFile(part, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o644)
+	}
 	if err != nil {
 		return Result{}, err
 	}
-	h := sha256.New()
+
+	// Remember the validators so a later resume can use If-Range and detect
+	// a changed file instead of appending mismatched bytes.
+	newMeta := partMeta{
+		URL:          rawURL,
+		ETag:         resp.Header.Get("ETag"),
+		LastModified: resp.Header.Get("Last-Modified"),
+		Total:        total,
+	}
+	if data, merr := json.Marshal(newMeta); merr == nil {
+		_ = os.WriteFile(metaPath, data, 0o644)
+	}
+
 	var dst io.Writer = io.MultiWriter(f, h)
 	if progress != nil {
-		progress(0, resp.ContentLength)
-		dst = io.MultiWriter(f, h, &progressWriter{fn: progress, total: resp.ContentLength, last: time.Now()})
+		progress(offset, total)
+		dst = io.MultiWriter(f, h, &progressWriter{fn: progress, total: total, done: offset, last: time.Now()})
 	}
-	n, err := io.Copy(dst, io.LimitReader(resp.Body, maxSize+1))
+	n, err := io.Copy(dst, io.LimitReader(resp.Body, maxSize-offset+1))
 	cerr := f.Close()
 	if err == nil && cerr != nil {
 		err = cerr
 	}
 	if err != nil {
-		os.Remove(part)
+		if ctx.Err() != nil {
+			if errors.Is(context.Cause(ctx), ErrPaused) {
+				return Result{}, ErrPaused
+			}
+			_ = os.Remove(part)
+			_ = os.Remove(metaPath)
+			return Result{}, context.Cause(ctx)
+		}
+		// Keep the .part file: the retry loop resumes with a Range request.
 		return Result{}, err
 	}
+	finalSize := offset + n
 	if progress != nil {
-		progress(n, resp.ContentLength)
+		progress(finalSize, total)
 	}
-	if n > maxSize {
-		os.Remove(part)
+	if finalSize > maxSize {
+		_ = os.Remove(part)
+		_ = os.Remove(metaPath)
 		return Result{}, fmt.Errorf("%w (%d bytes)", errTooLarge, maxSize)
 	}
-	if resp.ContentLength >= 0 && n != resp.ContentLength {
-		os.Remove(part)
-		return Result{}, fmt.Errorf("download cut short: got %d of %d bytes", n, resp.ContentLength)
+	if total > 0 && finalSize != total {
+		return Result{}, fmt.Errorf("download cut short: got %d of %d bytes", finalSize, total)
 	}
+	if resp.ContentLength >= 0 && n != resp.ContentLength {
+		return Result{}, fmt.Errorf("download cut short: got %d of %d bytes", finalSize, total)
+	}
+	_ = os.Remove(final)
 	if err := os.Rename(part, final); err != nil {
 		return Result{}, err
 	}
-	return Result{Path: final, Size: n, SHA256: hex.EncodeToString(h.Sum(nil))}, nil
+	return Result{Path: final, Size: finalSize, SHA256: hex.EncodeToString(h.Sum(nil))}, nil
+}
+
+func parseContentRange(v string) (start, total int64, ok bool) {
+	m := contentRangeRE.FindStringSubmatch(strings.TrimSpace(v))
+	if len(m) != 4 {
+		return 0, 0, false
+	}
+	start, err := strconv.ParseInt(m[1], 10, 64)
+	if err != nil {
+		return 0, 0, false
+	}
+	if m[3] == "*" {
+		return start, -1, true
+	}
+	total, err = strconv.ParseInt(m[3], 10, 64)
+	if err != nil {
+		return 0, 0, false
+	}
+	return start, total, true
 }
 
 // progressWriter reports how many bytes have gone through it, at most once
@@ -224,7 +403,7 @@ func (e *httpError) Error() string {
 // anything else (bad URL, non-https, 4xx, size limit, a cancelled context)
 // is not.
 func retryable(err error) bool {
-	if errors.Is(err, ErrInsecureURL) || errors.Is(err, errTooLarge) ||
+	if errors.Is(err, ErrInsecureURL) || errors.Is(err, errTooLarge) || errors.Is(err, ErrPaused) || errors.Is(err, errRestartDownload) ||
 		errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return false
 	}

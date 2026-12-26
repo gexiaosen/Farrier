@@ -78,11 +78,28 @@ func Prepare(ctx context.Context, app model.InstalledApp, cand model.UpdateCandi
 	}
 
 	dlDir := filepath.Join(root, "downloads", safeName(app.BundleID), safeName(cand.Version))
-	if err := os.RemoveAll(dlDir); err != nil {
-		return nil, fmt.Errorf("clear download dir: %w", err)
+	if err := os.MkdirAll(dlDir, 0o755); err != nil {
+		return nil, fmt.Errorf("create download dir: %w", err)
+	}
+	// Keep a paused .part file (and its .meta) so this attempt resumes with
+	// a Range request; clear anything else that a previous attempt left.
+	if entries, rerr := os.ReadDir(dlDir); rerr == nil {
+		for _, e := range entries {
+			name := e.Name()
+			if strings.HasSuffix(name, ".part") || strings.HasSuffix(name, ".part.meta") {
+				continue
+			}
+			if rerr := os.RemoveAll(filepath.Join(dlDir, name)); rerr != nil {
+				return nil, fmt.Errorf("clear download dir: %w", rerr)
+			}
+		}
 	}
 	res, err := download.File(ctx, opts.Client, cand.DownloadURL, dlDir, opts.Download)
 	if err != nil {
+		if errors.Is(err, download.ErrPaused) {
+			// Paused: keep the partial download for the resume attempt.
+			return nil, fmt.Errorf("download: %w", err)
+		}
 		_ = os.RemoveAll(dlDir)
 		_ = os.Remove(filepath.Dir(dlDir))
 		return nil, fmt.Errorf("download: %w", err)
@@ -124,6 +141,20 @@ func Prepare(ctx context.Context, app model.InstalledApp, cand model.UpdateCandi
 		return p, ErrVerificationFailed
 	}
 	return p, nil
+}
+
+// AppCacheDirs returns the per-app download and staging directories under
+// root, used to clear one app's cached downloads when a paused update is
+// cancelled.
+func AppCacheDirs(root, bundleID string) (downloads, staging string) {
+	key := safeName(bundleID)
+	return filepath.Join(root, "downloads", key), filepath.Join(root, "staging", key)
+}
+
+// AppCacheVersionDirs returns the per-version download and staging folders.
+func AppCacheVersionDirs(root, bundleID, version string) (downloads, staging string) {
+	d, s := AppCacheDirs(root, bundleID)
+	return filepath.Join(d, safeName(version)), filepath.Join(s, safeName(version))
 }
 
 // safeName turns a bundle id or version into one safe path component.

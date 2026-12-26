@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/gexiaosen/farrier/internal/config"
+	"github.com/gexiaosen/farrier/internal/update"
 )
 
 // backupsRoot is where the install helper keeps previous app versions.
@@ -84,6 +85,25 @@ func (e *Engine) CleanCache() (int64, error) {
 	var freed int64
 	for _, sub := range tempDirs {
 		dir := filepath.Join(root, sub)
+		n, err := treeSize(dir)
+		if err != nil {
+			return freed, err
+		}
+		if err := os.RemoveAll(dir); err != nil {
+			return freed, err
+		}
+		freed += n
+	}
+	return freed, nil
+}
+
+// CleanAppCache removes the downloads and staging cache for one app and
+// returns the bytes freed. It is used when a paused update is cancelled.
+func (e *Engine) CleanAppCache(bundleID string) (int64, error) {
+	root := e.cacheRoot()
+	downloads, staging := update.AppCacheDirs(root, bundleID)
+	var freed int64
+	for _, dir := range []string{downloads, staging} {
 		n, err := treeSize(dir)
 		if err != nil {
 			return freed, err

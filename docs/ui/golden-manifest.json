@@ -145,6 +145,22 @@
       "appearance": "dark",
       "state": "dark settings: appearance segmented picker (system/light/dark), system proxy switch, iris brand hero",
       "status": "unverified"
+    },
+    {
+      "id": "GAL-18",
+      "file": "gallery/18-upgrade-paused.jpg",
+      "screen": "detail",
+      "appearance": "light",
+      "state": "single upgrade paused at 50%: resume download / cancel update controls, hero primary disabled",
+      "status": "unverified"
+    },
+    {
+      "id": "GAL-19",
+      "file": "gallery/19-batch-paused.jpg",
+      "screen": "detail",
+      "appearance": "light",
+      "state": "batch upgrade paused: pause-all replaced by resume-all / cancel-all in header, queue stopped",
+      "status": "unverified"
     }
   ],
   "stateAssertions": {
@@ -181,7 +197,11 @@
       "TestNotesFormats",
       "TestSettingsAppearanceMode",
       "TestSettingsDarkPreferenceAppliesOnOpen",
-      "TestSettingsUseSystemProxy"
+      "TestSettingsUseSystemProxy",
+      "TestSingleUpgradePauseResumeAndCancel",
+      "TestSingleUpgradeCancelWhileDownloading",
+      "TestBatchPauseResumeAndCancelAll",
+      "TestContinueAlertDuringRunningBatchIsQueued"
     ]
   }
 }

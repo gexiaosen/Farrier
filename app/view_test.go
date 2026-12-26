@@ -42,6 +42,7 @@ type fakeBackend struct {
 	saveErr          error
 	cacheBytes       int64
 	cleanCalls       int
+	cleanAppCalls    []string
 	backupCount      int
 	backupBytes      int64
 	cleanBackupCalls int
@@ -114,6 +115,11 @@ func (f *fakeBackend) CleanCache() (int64, error) {
 	n := f.cacheBytes
 	f.cacheBytes = 0
 	return n, nil
+}
+
+func (f *fakeBackend) CleanAppCache(bundleID string) (int64, error) {
+	f.cleanAppCalls = append(f.cleanAppCalls, bundleID)
+	return 0, nil
 }
 
 func (f *fakeBackend) BackupUsage() (int, int64) { return f.backupCount, f.backupBytes }
@@ -310,7 +316,7 @@ func TestSelectSkipAndClear(t *testing.T) {
 	if a.selected.Peek() != "com.follow.clash" {
 		t.Fatalf("selected = %q", a.selected.Peek())
 	}
-	for _, want := range []string{"这个版本没有附带更新说明。", "0.9.5 → 0.9.6", "signature mismatch", "失败"} {
+	for _, want := range []string{"这个版本没有附带更新说明。", "0.9.5 → 0.9.6", "App 的签名与已安装版本不一致", "失败"} {
 		if !tt.HasText(want) {
 			t.Errorf("details of FlClash missing %q: %q", want, tt.Texts())
 		}
@@ -414,7 +420,7 @@ func TestUpgradeAllOneFails(t *testing.T) {
 	if a.selected.Peek() != "com.follow.clash" {
 		t.Errorf("selected = %q", a.selected.Peek())
 	}
-	if !tt.HasText("更新失败") || !tt.HasText("helper exited with status 1") {
+	if !tt.HasText("更新失败") || !tt.HasText("安装助手异常退出") {
 		t.Errorf("failure not shown: %q", tt.Texts())
 	}
 	if tt.HasText("继续安装…") {
@@ -456,7 +462,7 @@ func TestCheckUpdates(t *testing.T) {
 	}
 	mustClick(t, tt, "全部")
 	mustClick(t, tt, "FlClash")
-	if !tt.HasText("GitHub API rate limit exceeded") {
+	if !tt.HasText("更新源请求过于频繁") {
 		t.Errorf("check error not shown: %q", tt.Texts())
 	}
 	if !tt.HasText("已是最新") || !tt.HasText("没有更新源") {
@@ -1255,5 +1261,249 @@ func TestSettingsUseSystemProxy(t *testing.T) {
 	waitFor(t, tt, "proxy save failure", func() bool { return tt.HasText("保存设置失败：disk full") })
 	if !a.useSystemProxy.Peek() {
 		t.Error("proxy switch should revert after a failed save")
+	}
+}
+
+func TestSingleUpgradePauseResumeAndCancel(t *testing.T) {
+	fb := fixture()
+	const id = "com.follow.clash"
+	var calls int
+	var done, total int64
+	fb.upgradeFn = func(ctx context.Context, app model.InstalledApp, opts engine.UpgradeOptions) (engine.UpgradeResult, error) {
+		calls++
+		if calls == 1 {
+			done, total = 20_000_000, 46_000_000
+			opts.Progress(engine.Progress{Stage: engine.StageDownload, From: "0.9.6", To: "0.9.7", Done: done, Total: total})
+			<-ctx.Done()
+			return engine.UpgradeResult{BundleID: app.BundleID, Name: app.Name, From: "0.9.6", To: "0.9.7"}, context.Cause(ctx)
+		}
+		opts.Progress(engine.Progress{Stage: engine.StageDone, From: "0.9.6", To: "0.9.7", Job: &model.JobResult{Status: model.JobOK}})
+		return engine.UpgradeResult{BundleID: app.BundleID, Name: app.Name, From: "0.9.6", To: "0.9.7"}, nil
+	}
+	a := newApp(fb)
+	tt := newTestTester(a)
+
+	mustClick(t, tt, "FlClash")
+	mustClick(t, tt, "更新到 0.9.7")
+	waitFor(t, tt, "download progress and controls", func() bool {
+		return calls == 1 && tt.HasText("正在下载…") && tt.HasText("暂停") && tt.HasText("取消更新")
+	})
+	mustClick(t, tt, "暂停")
+	waitFor(t, tt, "paused state", func() bool {
+		act := a.actFor(id)
+		return act.Stage == "paused" && act.Done == done && act.Total == total &&
+			!a.busy.Peek() && tt.HasText("已暂停") && tt.HasText("继续下载") && tt.HasText("取消更新")
+	})
+
+	mustClick(t, tt, "继续下载")
+	waitFor(t, tt, "resumed upgrade to finish", func() bool {
+		return calls == 2 && !a.busy.Peek() && !tt.HasText("已暂停")
+	})
+	if len(fb.upgradeOpts) != 2 || fb.upgradeOpts[1].AllowUnverifiedIdentity {
+		t.Errorf("resume options = %+v", fb.upgradeOpts)
+	}
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("untracked signal reads: %v", u)
+	}
+
+	// A paused download that is cancelled calls CleanAppCache and clears
+	// the activity without starting another backend upgrade.
+	fb2 := fixture()
+	started := make(chan struct{}, 1)
+	fb2.upgradeFn = func(ctx context.Context, app model.InstalledApp, opts engine.UpgradeOptions) (engine.UpgradeResult, error) {
+		opts.Progress(engine.Progress{Stage: engine.StageDownload, Done: 10, Total: 100})
+		started <- struct{}{}
+		<-ctx.Done()
+		return engine.UpgradeResult{BundleID: app.BundleID, Name: app.Name}, context.Cause(ctx)
+	}
+	a2 := newApp(fb2)
+	tt2 := newTestTester(a2)
+	mustClick(t, tt2, "FlClash")
+	mustClick(t, tt2, "更新到 0.9.7")
+	waitFor(t, tt2, "downloading before pause", func() bool {
+		select {
+		case <-started:
+			return true
+		default:
+			return false
+		}
+	})
+	waitFor(t, tt2, "pause button", func() bool { return tt2.HasText("暂停") && a2.actFor(id).Stage == "downloading" })
+	mustClick(t, tt2, "暂停")
+	waitFor(t, tt2, "paused before cancel", func() bool { return a2.actFor(id).Stage == "paused" && !a2.busy.Peek() })
+	mustClick(t, tt2, "取消更新")
+	waitFor(t, tt2, "paused cancel clears state", func() bool {
+		return len(fb2.cleanAppCalls) == 1 && fb2.cleanAppCalls[0] == id && a2.actFor(id).Stage == ""
+	})
+	if len(fb2.upgradeOpts) != 1 {
+		t.Errorf("cancel paused started another upgrade: %+v", fb2.upgradeOpts)
+	}
+}
+
+func TestSingleUpgradeCancelWhileDownloading(t *testing.T) {
+	fb := fixture()
+	started := make(chan struct{}, 1)
+	fb.upgradeFn = func(ctx context.Context, app model.InstalledApp, opts engine.UpgradeOptions) (engine.UpgradeResult, error) {
+		opts.Progress(engine.Progress{Stage: engine.StageDownload, Done: 25, Total: 100})
+		started <- struct{}{}
+		<-ctx.Done()
+		return engine.UpgradeResult{BundleID: app.BundleID, Name: app.Name}, context.Cause(ctx)
+	}
+	a := newApp(fb)
+	tt := newTestTester(a)
+	mustClick(t, tt, "FlClash")
+	mustClick(t, tt, "更新到 0.9.7")
+	waitFor(t, tt, "started download", func() bool {
+		select {
+		case <-started:
+			return true
+		default:
+			return false
+		}
+	})
+	waitFor(t, tt, "cancel button", func() bool { return tt.HasText("取消更新") && a.actFor("com.follow.clash").Stage == "downloading" })
+	mustClick(t, tt, "取消更新")
+	waitFor(t, tt, "cancelled", func() bool {
+		return !a.busy.Peek() && a.actFor("com.follow.clash").Stage == ""
+	})
+}
+
+func TestBatchPauseResumeAndCancelAll(t *testing.T) {
+	fb := fixture()
+	var calls []string
+	fb.upgradeFn = func(ctx context.Context, app model.InstalledApp, opts engine.UpgradeOptions) (engine.UpgradeResult, error) {
+		calls = append(calls, app.BundleID)
+		if app.BundleID == "io.github.tancheng33.tingo" && len(calls) == 1 {
+			opts.Progress(engine.Progress{Stage: engine.StageDownload, From: "0.6.1", To: "0.8.1", Done: 7_000_000, Total: 14_600_000})
+			<-ctx.Done()
+			return engine.UpgradeResult{BundleID: app.BundleID, Name: app.Name, From: "0.6.1", To: "0.8.1"}, context.Cause(ctx)
+		}
+		opts.Progress(engine.Progress{Stage: engine.StageDone, From: app.ShortVersion, To: "new", Job: &model.JobResult{Status: model.JobOK}})
+		return engine.UpgradeResult{BundleID: app.BundleID, Name: app.Name, To: "new"}, nil
+	}
+	a := newApp(fb)
+	tt := newTestTester(a)
+
+	mustClick(t, tt, "全部更新 (2)")
+	waitFor(t, tt, "batch running", func() bool {
+		return a.busy.Peek() && a.batchState.Peek() == "running" && tt.HasText("暂停全部") && tt.HasText("取消全部")
+	})
+	waitFor(t, tt, "first item downloading", func() bool { return a.actFor("io.github.tancheng33.tingo").Stage == "downloading" })
+	mustClick(t, tt, "暂停全部")
+	waitFor(t, tt, "batch paused", func() bool {
+		act := a.actFor("io.github.tancheng33.tingo")
+		return a.batchState.Peek() == "paused" && act.Stage == "paused" && act.Done == 7_000_000 &&
+			tt.HasText("继续全部") && tt.HasText("取消全部")
+	})
+	mustClick(t, tt, "继续全部")
+	waitFor(t, tt, "batch resumed and finished", func() bool {
+		return len(calls) == 3 && calls[0] == "io.github.tancheng33.tingo" && calls[1] == "io.github.tancheng33.tingo" &&
+			!a.busy.Peek() && a.batchState.Peek() == ""
+	})
+
+	// Pausing and then cancelling all clears the paused partial via
+	// CleanAppCache and never starts the queued second app.
+	fb2 := fixture()
+	var calls2 []string
+	fb2.upgradeFn = func(ctx context.Context, app model.InstalledApp, opts engine.UpgradeOptions) (engine.UpgradeResult, error) {
+		calls2 = append(calls2, app.BundleID)
+		opts.Progress(engine.Progress{Stage: engine.StageDownload, Done: 1, Total: 2})
+		<-ctx.Done()
+		return engine.UpgradeResult{BundleID: app.BundleID, Name: app.Name}, context.Cause(ctx)
+	}
+	a2 := newApp(fb2)
+	tt2 := newTestTester(a2)
+	mustClick(t, tt2, "全部更新 (2)")
+	waitFor(t, tt2, "batch2 running", func() bool { return a2.busy.Peek() && a2.actFor("io.github.tancheng33.tingo").Stage == "downloading" })
+	mustClick(t, tt2, "暂停全部")
+	waitFor(t, tt2, "batch2 paused", func() bool { return a2.batchState.Peek() == "paused" && tt2.HasText("取消全部") })
+	mustClick(t, tt2, "取消全部")
+	waitFor(t, tt2, "batch2 cancelled", func() bool {
+		return !a2.busy.Peek() && a2.batchState.Peek() == "" && a2.actFor("io.github.tancheng33.tingo").Stage == ""
+	})
+	if len(calls2) != 1 {
+		t.Errorf("cancelled batch calls = %v, want only the first app", calls2)
+	}
+	if len(fb2.cleanAppCalls) != 1 || fb2.cleanAppCalls[0] != "io.github.tancheng33.tingo" {
+		t.Errorf("clean app cache calls = %v", fb2.cleanAppCalls)
+	}
+	if a2.pendingCount() != 2 {
+		t.Errorf("pending after cancel = %d, want 2", a2.pendingCount())
+	}
+
+	// Cancelling while the first app downloads also stops the queue.
+	fb3 := fixture()
+	var calls3 []string
+	fb3.upgradeFn = func(ctx context.Context, app model.InstalledApp, opts engine.UpgradeOptions) (engine.UpgradeResult, error) {
+		calls3 = append(calls3, app.BundleID)
+		opts.Progress(engine.Progress{Stage: engine.StageDownload, Done: 1, Total: 2})
+		<-ctx.Done()
+		return engine.UpgradeResult{BundleID: app.BundleID, Name: app.Name}, context.Cause(ctx)
+	}
+	a3 := newApp(fb3)
+	tt3 := newTestTester(a3)
+	mustClick(t, tt3, "全部更新 (2)")
+	waitFor(t, tt3, "batch3 running", func() bool { return a3.busy.Peek() && a3.actFor("io.github.tancheng33.tingo").Stage == "downloading" })
+	mustClick(t, tt3, "取消全部")
+	waitFor(t, tt3, "batch3 cancelled", func() bool { return !a3.busy.Peek() && a3.batchState.Peek() == "" && len(calls3) == 1 })
+}
+
+func TestContinueAlertDuringRunningBatchIsQueued(t *testing.T) {
+	fb := fixture()
+	var calls int
+	var allowThird bool
+	releaseSecond := make(chan struct{})
+	secondStarted := make(chan struct{}, 1)
+	fb.upgradeFn = func(ctx context.Context, app model.InstalledApp, opts engine.UpgradeOptions) (engine.UpgradeResult, error) {
+		calls++
+		switch calls {
+		case 1: // Tingo fails on the ad-hoc identity gate.
+			rep := adhocReport()
+			msg := "verification failed: identity: " + adhocRefusal
+			opts.Progress(engine.Progress{Stage: engine.StagePrepareFailed, Prepared: &update.Prepared{Report: rep}, Error: msg})
+			return engine.UpgradeResult{BundleID: app.BundleID, Name: app.Name, To: "0.8.1", Checks: rep, Error: msg}, errors.New(msg)
+		case 2: // FlClash is still downloading while the user clicks continue.
+			opts.Progress(engine.Progress{Stage: engine.StageDownload, Done: 20_000_000, Total: 46_000_000})
+			secondStarted <- struct{}{}
+			<-releaseSecond
+			opts.Progress(engine.Progress{Stage: engine.StageDone, Job: &model.JobResult{Status: model.JobOK}})
+			return engine.UpgradeResult{BundleID: app.BundleID, Name: app.Name, To: "0.9.7"}, nil
+		default: // queued continue retries Tingo with the override.
+			allowThird = opts.AllowUnverifiedIdentity
+			opts.Progress(engine.Progress{Stage: engine.StageDone, Job: &model.JobResult{Status: model.JobOK}})
+			return engine.UpgradeResult{BundleID: app.BundleID, Name: app.Name, To: "0.8.1"}, nil
+		}
+	}
+	a := newApp(fb)
+	tt := newTestTester(a)
+
+	mustClick(t, tt, "全部更新 (2)")
+	waitFor(t, tt, "batch downloading second app", func() bool {
+		select {
+		case <-secondStarted:
+			return true
+		default:
+			return false
+		}
+	})
+	mustClick(t, tt, "Tingo")
+	waitFor(t, tt, "failed app detail", func() bool { return tt.HasText("继续安装…") && a.busy.Peek() })
+	mustClick(t, tt, "继续安装…")
+	if !tt.HasText("仍然继续安装这个更新？") {
+		t.Fatalf("clicking continue during batch did not open the alert: %q", tt.Texts())
+	}
+	mustClick(t, tt, "仍然继续安装")
+	waitFor(t, tt, "queued continue", func() bool {
+		return a.actFor("io.github.tancheng33.tingo").Stage == "queued"
+	})
+	close(releaseSecond)
+	waitFor(t, tt, "queued continue runs after batch", func() bool {
+		return calls == 3 && allowThird && !a.busy.Peek()
+	})
+	if len(fb.upgradeOpts) != 3 || fb.upgradeOpts[2].AllowUnverifiedIdentity != true {
+		t.Errorf("upgrade opts = %+v", fb.upgradeOpts)
+	}
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("untracked signal reads: %v", u)
 	}
 }

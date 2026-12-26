@@ -9,7 +9,7 @@
 | Level | 含义 | 本项目状态 | 依据 |
 |---|---|---|---|
 | L0 Token-ready | 令牌与项目差异可解析、可审计、生成物无漂移 | **pass** | resolver `--check` PASS；`audit.py --self-check` PASS（733 项静态检查，最低组合对比度 4.54:1）；`gen_lucent_go.py --check` PASS；CI 已加漂移检查 |
-| L1 Component-complete | 共享组件契约已实现且有状态矩阵/键盘/读屏/编译证据 | **部分 pass** | 状态矩阵与键盘/菜单/设置/外观/代理/继续安装交互有无窗口测试（31 个）；MyGo 原生读屏（VoiceOver）实机朗读未测 → unverified |
+| L1 Component-complete | 共享组件契约已实现且有状态矩阵/键盘/读屏/编译证据 | **部分 pass** | 状态矩阵与键盘/菜单/设置/外观/代理/继续安装/暂停取消交互有无窗口测试（35 个）；MyGo 原生读屏（VoiceOver）实机朗读未测 → unverified |
 | L2 Cross-project | 同一 core 在两种产品形态上验证 | **unverified** | 仅 Farrier 单项目接入；未做第二产品或跨项目 golden 对照 |
 | L3 Production | 真机无障碍 + Release 设备动效 + 生产 golden | **unverified** | 未采集 VoiceOver、真机 Reduce Motion/Transparency 人工确认、Release 帧轨迹 |
 
@@ -34,7 +34,8 @@ cd app && FARRIER_GALLERY_DIR=../docs/ui/gallery go test -count=1 -run TestGalle
 | 核心渲染不变量 | 每个测试末尾断言 `tt.Untracked() == 0`：不存在「视图外读一次信号」的失效绑定 | pass |
 | 初始 / 选中 / 详情 | `TestViewShowsUpdates`（更新数、版本行、来源、体积、更新说明、更新记录卡）、`TestNotesFormats`（HTML 片段/HTML 文档/纯文本/URL 链接/混合 Markdown+HTML 五种更新日志）；另 `internal/changelog` 单测覆盖 HTML 结构转换（列表/嵌套列表/表格/代码块/details/安全链接）与类型识别；`TestAppIconFromBundleWithFallback`（bundle `.icns` → 128px 位图缓存，缺图标/空路径回退首字母）、`TestBuildRowsCarriesBundlePath`（行携带安装路径）；真实图标渲染见 GAL-01..16；侧栏品牌头已移除，顶部 48 DIP 留白避让红绿灯；红绿灯 16/16 DIP 由 `mygo.WindowOptions.TrafficLightPosition` 交给 MyGo（无窗口测试不可见，实机目检 unverified）；详情版本列固定 168 DIP ×2 + 16 DIP 箭头，切换 App 不跳动（视觉见 GAL-01..04） | pass（图标/结构）；红绿灯与 hover 指针态实机 unverified |
 | 跳过 / 取消跳过 / 空 tab | `TestSelectSkipAndClear`（列表、摘要、空态文案） | pass |
-| 升级进度 / 失败 / 全部更新 | `TestUpgradeOneWithProgress`（50% 数值、阶段文案、四步 chip）、`TestUpgradeAllOneFails`（顺序、失败保留、错误文本；辅助失败不出现「继续安装…」）、`TestContinueAfterAdhocIdentityRefusal`（ad-hoc 失败 → 继续安装… → 取消不重试 → 确认弹窗 → 第二次带放行重试）、`TestOtherFailuresDoNotOfferContinue`、`TestKeyboardShortcuts`（`Cmd+Shift+U`） | pass |
+| 升级进度 / 失败 / 全部更新 | `TestUpgradeOneWithProgress`（50% 数值、阶段文案、四步 chip）、`TestUpgradeAllOneFails`（顺序、失败保留；辅助失败不出现「继续安装…」）、`TestContinueAfterAdhocIdentityRefusal`（ad-hoc 失败 → 继续安装… → 取消不重试 → 确认弹窗 → 第二次带放行重试）、`TestOtherFailuresDoNotOfferContinue`、`TestKeyboardShortcuts`（`Cmd+Shift+U`）；失败原因经 `friendlyError` 映射为简短中文（详情卡/活动区/历史） | pass |
+| 暂停 / 继续 / 取消 | `TestSingleUpgradePauseResumeAndCancel`（单 App 下载中暂停 → 保留进度 → 继续 → 取消清理缓存）、`TestSingleUpgradeCancelWhileDownloading`、`TestBatchPauseResumeAndCancelAll`（批量暂停停住队列、继续全部、取消全部）、`TestContinueAlertDuringRunningBatchIsQueued`（批量进行中「继续安装…」排队并在任务结束后自动放行重试）；`internal/download` 覆盖 `.part`/`.meta`、`Range`+`If-Range`、206 `Content-Range` 与取消清理；图库 GAL-18/19 | pass（无窗口）；`-race` 并发用例通过 |
 | 检查更新 / 错误 / 无源 | `TestCheckUpdates`（未检查空态 → 1 个更新 + 1 个失败 → 全部 tab 状态解释） | pass |
 | 搜索 / 排序 | `TestSearchFiltersList`（输入过滤、无匹配空态、清空恢复）、`TestSortMenu`（popover 菜单按体积/按名称） | pass |
 | 更新记录页 | `TestHistoryPage`（摘要计数、成功/失败行、返回与侧栏 toggle）、`TestHistoryPageEmpty` | pass |
@@ -44,7 +45,7 @@ cd app && FARRIER_GALLERY_DIR=../docs/ui/gallery go test -count=1 -run TestGalle
 | Reduce Motion / Dark / Reduce Transparency | `TestReduceMotionAndDarkStillWork`：三种 `ui.TesterOptions` 下关键信息与操作可达、`Untracked()==0`；状态图 `10-reduce-motion.jpg` | pass（无窗口）；真机系统开关人工确认 unverified |
 | 无数据库降级 | `TestNoDatabase`：错误横幅、空列表、检查更新不 panic、历史空态、设置页自检未运行空态 | pass |
 | 200% 文本缩放 / 长英文 / RTL | 未执行 | unverified |
-| 视觉 golden 像素对照 | 图库 17 张（`golden-manifest.json`）由 `ui.Tester.Image()` 固定时钟渲染并人工目检；未建立跨机器阈值对照 | unverified |
+| 视觉 golden 像素对照 | 图库 19 张（`golden-manifest.json`）由 `ui.Tester.Image()` 固定时钟渲染并人工目检；未建立跨机器阈值对照 | unverified |
 | 真机读屏（VoiceOver） | 未执行 | unverified |
 | 丰富动效 / 120fps | 未采集 Release 设备 trace | unverified（见 [`motion-benchmark.md`](motion-benchmark.md)） |
 
@@ -71,6 +72,8 @@ cd app && FARRIER_GALLERY_DIR=../docs/ui/gallery go test -count=1 -run TestGalle
 | GAL-15 | `gallery/15-notes-url-link.jpg` | 更新说明 · 仅 URL（Sparkle releaseNotesLink）显示链接卡与「查看更新说明」按钮 |
 | GAL-16 | `gallery/16-notes-plain-text.jpg` | 更新说明 · 纯文本保留两行换行 |
 | GAL-17 | `gallery/17-settings-dark-appearance.jpg` | 设置页 · 深色外观选择器（跟随系统/白天/黑夜）+ 使用系统代理开关 + 新品牌暗色侧栏英雄卡 |
+| GAL-18 | `gallery/18-upgrade-paused.jpg` | 升级中 · 单 App 下载已暂停（50% 保留，继续下载 / 取消更新；详情主按钮禁用） |
+| GAL-19 | `gallery/19-batch-paused.jpg` | 批量更新已暂停（头部继续全部 / 取消全部；当前项已暂停、队列停住） |
 
 ## 4. 已知偏差与未完成项
 

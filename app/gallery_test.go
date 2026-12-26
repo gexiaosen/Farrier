@@ -200,4 +200,23 @@ func TestGallery(t *testing.T) {
 		mustClick(t, tt, "设置")
 		snap(tt, "17-settings-dark-appearance")
 	}
+	// 18. A single paused download: continue/cancel controls and the kept
+	// progress percentage.
+	{
+		a := newApp(fixture())
+		a.setAct("io.github.tancheng33.tingo", activity{Stage: "paused", Done: 7_300_000, Total: 14_600_000})
+		tt := ui.NewTester(a.view, 1060, 700)
+		snap(tt, "18-upgrade-paused")
+	}
+	// 19. A paused batch queue: header shows continue-all and cancel-all,
+	// the selected paused app keeps its progress and explains how to resume.
+	{
+		a := newApp(fixture())
+		a.busy.Set(true)
+		a.batchState.Set("paused")
+		a.setAct("io.github.tancheng33.tingo", activity{Stage: "paused", Done: 7_300_000, Total: 14_600_000})
+		a.setAct("com.follow.clash", activity{Stage: "queued"})
+		tt := ui.NewTester(a.view, 1060, 700)
+		snap(tt, "19-batch-paused")
+	}
 }
