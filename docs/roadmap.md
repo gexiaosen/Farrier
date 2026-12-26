@@ -25,7 +25,7 @@
 - [x] 签名证书已复用 MiscKit 的 Apple Development 身份：Secrets `FARRIER_SIGNING_CERT_P12` / `FARRIER_SIGNING_CERT_PASSWORD` 已写入；`scripts/upload-signing-cert.sh`、`scripts/export-identity-p12.py` 就位
 - [x] `go mod init github.com/gexiaosen/farrier`；建 `cmd/farrier`、`cmd/farrier-helper`、`internal/{model,version,scan,store,config}`、`app/`
 - [x] `README.md`、`.gitignore`、`.github/workflows/ci.yml`（gofmt / go vet / `mygo vet` / `go test ./...` / `go build ./...` / darwin·windows·linux 交叉编译）
-- [ ] CI 首跑绿（workflow 已就位，待 push 到 GitHub 后确认；golangci-lint 暂未加）
+- [x] CI 首跑绿（run 51911004041：macOS vet / mygo vet / test / build + darwin·windows·linux 交叉编译全部通过；golangci-lint 暂未加）
 - [x] MyGo 探路：`app/` 托盘图标 + 主窗口 + `ui.List` 200 行；`go tool mygo build` 9s 出 `Farrier.app`（8.7 MB，ad-hoc）+ arm64 DMG；`ui.NewTester` 无窗口单测通过。未打开 GUI（遵循不操控电脑约定），内存待首次打开确认
 - [x] docs + scripts 已提交（`e8f1386`，待 push）
 
