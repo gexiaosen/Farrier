@@ -73,6 +73,13 @@ func readBundle(path string) (model.InstalledApp, bool) {
 		name = strings.TrimSuffix(filepath.Base(path), ".app")
 	}
 	id, team := signingInfo(path)
+	appStore := hasAppStoreMarker(path)
+	managed := ""
+	if !appStore {
+		// A Mac App Store receipt means the store owns the update even for
+		// vendors that also ship Microsoft AutoUpdate / Creative Cloud.
+		managed = managedBy(path, info.BundleID)
+	}
 	return model.InstalledApp{
 		BundleID:      info.BundleID,
 		Name:          name,
@@ -84,7 +91,41 @@ func readBundle(path string) (model.InstalledApp, bool) {
 		SparkleFeed:   strings.TrimSpace(info.SparkleFeed),
 		SparklePubKey: strings.TrimSpace(info.SparklePubKey),
 		MinOS:         strings.TrimSpace(info.MinOS),
+		AppStore:      appStore,
+		ManagedBy:     managed,
 	}, true
+}
+
+// hasAppStoreMarker reports whether the bundle came from the Mac App Store.
+// Mac apps carry Contents/_MASReceipt; iOS/iPad apps running on Apple
+// silicon wrap the receipt in Wrapper/iTunesMetadata.plist instead.
+func hasAppStoreMarker(path string) bool {
+	if st, err := os.Stat(filepath.Join(path, "Contents", "_MASReceipt")); err == nil && (st.IsDir() || st.Size() > 0) {
+		return true
+	}
+	if st, err := os.Stat(filepath.Join(path, "Wrapper", "iTunesMetadata.plist")); err == nil && st.Size() > 0 {
+		return true
+	}
+	return false
+}
+
+// managedBy names an external updater that owns the app, if any. Those apps
+// are checked by their own manager and must not be replaced directly.
+func managedBy(path, bundleID string) string {
+	slashPath := filepath.ToSlash(path)
+	if strings.Contains(slashPath, "/Setapp/") {
+		return "Setapp"
+	}
+	if strings.HasPrefix(bundleID, "com.adobe.") || strings.Contains(slashPath, "/Adobe ") {
+		return "Adobe Creative Cloud"
+	}
+	switch bundleID {
+	case "com.microsoft.Word", "com.microsoft.Excel", "com.microsoft.Powerpoint",
+		"com.microsoft.Outlook", "com.microsoft.onenote.mac", "com.microsoft.teams2",
+		"com.microsoft.autoupdate2":
+		return "Microsoft AutoUpdate"
+	}
+	return ""
 }
 
 // signingInfo reads the bundle's code signature with codesign(1). A bundle

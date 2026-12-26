@@ -165,12 +165,42 @@ func (a *app) currentBatch() *batchControl {
 // thread.
 func (a *app) startUpgrade(id string) { a.startUpgradeWith(id, false) }
 
+// peekRow reads one row without subscribing to the rows signal; handlers call
+// it on the main thread.
+func (a *app) peekRow(id string) (row, bool) {
+	for _, r := range a.rows.Peek() {
+		if r.BundleID == id {
+			return r, true
+		}
+	}
+	return row{}, false
+}
+
 // startUpgradeWith runs one upgrade; allowUnverifiedIdentity is set only
 // after the user confirmed installing an ad-hoc app with no verifiable
 // source signature.
 func (a *app) startUpgradeWith(id string, allowUnverifiedIdentity bool) {
 	if a.b == nil || a.busy.Peek() || a.checking.Peek() {
 		return
+	}
+	if r, ok := a.peekRow(id); ok {
+		if r.ManagedBy != "" {
+			if a.ctx != nil {
+				a.ctx.Toast("由 " + r.ManagedBy + " 管理，请在 " + r.ManagedBy + " 中更新")
+			}
+			return
+		}
+		if r.Kind == model.SourceAppStore {
+			url := strings.TrimSpace(r.LatestURL)
+			if url == "" {
+				url = "https://apps.apple.com/"
+			}
+			if a.ctx != nil {
+				a.ctx.OpenURL(url)
+				a.ctx.Toast("已在 App Store 打开更新")
+			}
+			return
+		}
 	}
 	target, ok := a.findInstalled(id)
 	if !ok {
@@ -302,12 +332,21 @@ func (a *app) startUpgradeAll() {
 		return
 	}
 	targets := map[string]bool{}
+	appStoreUpdates := 0
 	for _, r := range a.rows.Peek() {
-		if r.Status == statusUpdate {
-			targets[r.BundleID] = true
+		if r.Status != statusUpdate || r.ManagedBy != "" {
+			continue
 		}
+		if r.Kind == model.SourceAppStore {
+			appStoreUpdates++
+			continue
+		}
+		targets[r.BundleID] = true
 	}
 	if len(targets) == 0 {
+		if appStoreUpdates > 0 {
+			a.notice.Set("App Store 应用请在详情中打开 App Store 更新")
+		}
 		return
 	}
 	var apps []model.InstalledApp

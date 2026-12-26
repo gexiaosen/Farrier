@@ -41,8 +41,11 @@ type row struct {
 	Path      string // installed .app bundle, for its icon
 	Installed string
 	Latest    string
+	LatestURL string // release / store handoff URL of the pending update
 	Size      int64
-	Source    string // "Sparkle", "GitHub" or ""
+	Kind      model.SourceKind // effective source kind, "" when none
+	Source    string           // display name: "Sparkle", "GitHub", "App Store", ...
+	ManagedBy string           // "Setapp", "Adobe Creative Cloud", ... when externally updated
 	Notes     string
 	Status    status
 	Err       string
@@ -93,6 +96,7 @@ type backend interface {
 	Apps() ([]model.InstalledApp, error)
 	States() (map[string]store.AppState, error)
 	Scan() (int, error)
+	Overrides() ([]model.SourceOverride, error)
 	Check(ctx context.Context) ([]check.Result, error)
 	Upgrade(ctx context.Context, app model.InstalledApp, opts engine.UpgradeOptions) (engine.UpgradeResult, error)
 	Skip(bundleID string) (string, error)
@@ -242,7 +246,7 @@ func newApp(b backend) *app {
 
 // buildRows joins the scanned apps, their stored state, the recipes and
 // the errors of the last check into the rows the window shows.
-func buildRows(apps []model.InstalledApp, states map[string]store.AppState, list []recipes.Recipe, errs map[string]string) []row {
+func buildRows(apps []model.InstalledApp, states map[string]store.AppState, list []recipes.Recipe, errs map[string]string, overrides []model.SourceOverride) []row {
 	rows := make([]row, 0, len(apps))
 	for _, a := range apps {
 		r := row{
@@ -250,36 +254,40 @@ func buildRows(apps []model.InstalledApp, states map[string]store.AppState, list
 			Name:      a.Name,
 			Path:      a.Path,
 			Installed: installedLabel(a),
+			ManagedBy: a.ManagedBy,
 		}
-		switch {
-		case a.SparkleFeed != "":
-			r.Source = "Sparkle"
-		default:
-			if rec, ok := recipes.Find(list, a.BundleID); ok {
-				if rec.Source == "electron" {
-					r.Source = "Electron"
-				} else {
-					r.Source = "GitHub"
-				}
-			}
+		var desc []check.SourceInfo
+		if a.ManagedBy == "" {
+			desc = check.Describe(a, list, overrides)
+		}
+		var kind model.SourceKind
+		if len(desc) > 0 {
+			kind = desc[0].Kind
 		}
 		st := states[a.BundleID]
+		// The static description cannot know whether the Homebrew Cask
+		// catalog matched the app, so keep the source the last check saved.
+		if kind == "" && a.ManagedBy == "" && st.Source != "" {
+			k := model.SourceKind(st.Source)
+			if k == model.SourceRecipe {
+				k = model.SourceElectron
+			}
+			kind = k
+		}
+		r.Kind = kind
+		r.Source = sourceName(kind)
 		r.Latest = st.LatestVersion
+		r.LatestURL = st.LatestURL
 		r.Notes = st.LatestNotes
 		r.Size = st.LatestSize
 		r.CheckedAt = st.LastCheckedAt
 		switch {
-		case st.Source == string(model.SourceGitHub):
-			r.Source = "GitHub"
-		case st.Source == string(model.SourceSparkle):
-			r.Source = "Sparkle"
-		case st.Source == string(model.SourceRecipe):
-			r.Source = "Electron"
-		}
-		switch {
 		case errs[a.BundleID] != "":
 			r.Status = statusError
 			r.Err = errs[a.BundleID]
+		case st.LastError != "":
+			r.Status = statusError
+			r.Err = st.LastError
 		case st.LatestVersion != "" && st.SkippedVersion != "" && st.SkippedVersion == st.LatestVersion:
 			r.Status = statusSkipped
 		case st.LatestVersion != "" && version.IsNewer(st.LatestVersion, installedCompare(a)):
@@ -288,6 +296,10 @@ func buildRows(apps []model.InstalledApp, states map[string]store.AppState, list
 			r.Status = statusUpToDate
 		case r.Source != "":
 			r.Status = statusUnchecked
+		}
+		if a.ManagedBy != "" {
+			r.Status = statusUnchecked
+			r.Err = ""
 		}
 		rows = append(rows, r)
 	}
@@ -334,8 +346,12 @@ func (a *app) reload() {
 			last = s.LastCheckedAt
 		}
 	}
+	var overrides []model.SourceOverride
+	if ov, oerr := a.b.Overrides(); oerr == nil {
+		overrides = ov
+	}
 	a.installed.Set(apps)
-	a.rows.Set(buildRows(apps, states, a.b.RecipeList(), a.checkErrs.Peek()))
+	a.rows.Set(buildRows(apps, states, a.b.RecipeList(), a.checkErrs.Peek(), overrides))
 	a.checkedAt.Set(last)
 	a.ensureSelection()
 	a.loadSelectedHistory()
@@ -382,6 +398,7 @@ func (a *app) visibleRows() []row {
 			!strings.Contains(strings.ToLower(r.Name), q) &&
 			!strings.Contains(strings.ToLower(r.BundleID), q) &&
 			!strings.Contains(strings.ToLower(r.Source), q) &&
+			!strings.Contains(strings.ToLower(r.ManagedBy), q) &&
 			!strings.Contains(strings.ToLower(sourceText(r.Source)), q) {
 			continue
 		}
@@ -494,6 +511,18 @@ func (a *app) pendingCount() int {
 	n := 0
 	for _, r := range a.rows.Get() {
 		if r.Status == statusUpdate {
+			n++
+		}
+	}
+	return n
+}
+
+// upgradableCount counts pending updates Farrier can install itself; App
+// Store apps are updated in the store and are excluded from batch updates.
+func (a *app) upgradableCount() int {
+	n := 0
+	for _, r := range a.rows.Get() {
+		if r.Status == statusUpdate && r.ManagedBy == "" && r.Kind != model.SourceAppStore {
 			n++
 		}
 	}
@@ -744,6 +773,9 @@ func (a *app) listCaption() string {
 // rowTone is the semantic tone of a row's current status, including a
 // running upgrade. Use it inside bindings only.
 func (a *app) rowTone(r row) tone {
+	if r.ManagedBy != "" {
+		return toneNeutral
+	}
 	if act, ok := a.lookupAct(r.BundleID); ok {
 		switch act.Stage {
 		case "failed":
@@ -776,6 +808,9 @@ func (a *app) rowTone(r row) tone {
 
 // badgeGlyph is the non-colour cue shown beside the status text.
 func (a *app) badgeGlyph(r row) string {
+	if r.ManagedBy != "" {
+		return "↗"
+	}
 	if act, ok := a.lookupAct(r.BundleID); ok {
 		switch act.Stage {
 		case "failed":
@@ -882,17 +917,47 @@ func sizeLabel(n int64) string {
 	}
 }
 
+func sourceName(k model.SourceKind) string {
+	switch k {
+	case model.SourceSparkle:
+		return "Sparkle"
+	case model.SourceGitHub:
+		return "GitHub"
+	case model.SourceElectron, model.SourceRecipe:
+		return "Electron"
+	case model.SourceAppStore:
+		return "App Store"
+	case model.SourceHomebrew:
+		return "Homebrew"
+	default:
+		return ""
+	}
+}
+
 func sourceText(s string) string {
-	switch s {
-	case "Sparkle":
+	switch strings.ToLower(s) {
+	case "sparkle":
 		return "Sparkle 更新源"
-	case "GitHub":
+	case "github":
 		return "GitHub Releases"
-	case "Electron", "recipe":
+	case "electron", "recipe":
 		return "Electron 更新源"
+	case "app store", "appstore":
+		return "App Store"
+	case "homebrew":
+		return "Homebrew Cask"
 	default:
 		return "没有更新源"
 	}
+}
+
+// updateButtonLabel names the update action: App Store apps open the store,
+// everything else installs through Farrier.
+func updateButtonLabel(r row) string {
+	if r.Kind == model.SourceAppStore {
+		return "在 App Store 更新"
+	}
+	return "更新到 " + r.Latest
 }
 
 func versionLine(r row) string {
@@ -905,6 +970,9 @@ func versionLine(r row) string {
 // rowTrail is the short status at the right of a list row: what its
 // upgrade is doing, or its check status.
 func (a *app) rowTrail(r row) (string, bool) {
+	if r.ManagedBy != "" {
+		return "外部管理", false
+	}
 	if act, ok := a.lookupAct(r.BundleID); ok {
 		switch act.Stage {
 		case "queued":
@@ -950,6 +1018,9 @@ func (a *app) rowTrail(r row) (string, bool) {
 
 // badgeText is the status badge in the details pane.
 func (a *app) badgeText(r row) string {
+	if r.ManagedBy != "" {
+		return "外部管理"
+	}
 	if act, ok := a.lookupAct(r.BundleID); ok {
 		switch act.Stage {
 		case "failed":

@@ -13,7 +13,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/gexiaosen/farrier/internal/check"
 	"github.com/gexiaosen/farrier/internal/engine"
 	"github.com/gexiaosen/farrier/internal/model"
 	"github.com/gexiaosen/farrier/internal/verify"
@@ -21,14 +20,15 @@ import (
 
 // upgradeOutput is the shape of `farrier upgrade --json` for one app.
 type upgradeOutput struct {
-	BundleID string           `json:"bundle_id"`
-	Name     string           `json:"name,omitempty"`
-	UpToDate bool             `json:"up_to_date,omitempty"`
-	From     string           `json:"from,omitempty"`
-	To       string           `json:"to,omitempty"`
-	Checks   *verify.Report   `json:"checks,omitempty"`
-	Job      *model.JobResult `json:"job,omitempty"`
-	Error    string           `json:"error,omitempty"`
+	BundleID   string           `json:"bundle_id"`
+	Name       string           `json:"name,omitempty"`
+	UpToDate   bool             `json:"up_to_date,omitempty"`
+	From       string           `json:"from,omitempty"`
+	To         string           `json:"to,omitempty"`
+	Checks     *verify.Report   `json:"checks,omitempty"`
+	Job        *model.JobResult `json:"job,omitempty"`
+	HandoffURL string           `json:"handoff_url,omitempty"`
+	Error      string           `json:"error,omitempty"`
 }
 
 // upgradeAllOutput is the shape of `farrier upgrade --all --json`.
@@ -37,6 +37,7 @@ type upgradeAllOutput struct {
 	Upgraded int             `json:"upgraded"`
 	UpToDate int             `json:"up_to_date"`
 	Skipped  int             `json:"skipped"`
+	Handoff  int             `json:"handoff,omitempty"`
 	Failed   int             `json:"failed"`
 }
 
@@ -105,18 +106,23 @@ another; a failure on one app does not stop the others.`,
 						return werr
 					}
 				}
+				if errors.Is(uerr, engine.ErrHandoff) {
+					return nil
+				}
 				return uerr
 			}
 
 			// --all: every app with a source, one after another.
 			summary := upgradeAllOutput{Results: []upgradeOutput{}}
 			for _, app := range apps {
-				if !check.HasSource(app, nil) {
+				if app.ManagedBy != "" {
 					continue
 				}
 				out, uerr := upgradeApp(ctx, eng, app, opts, w, *jsonOut)
 				summary.Results = append(summary.Results, out)
 				switch {
+				case errors.Is(uerr, engine.ErrHandoff):
+					summary.Handoff++
 				case uerr == nil && out.UpToDate:
 					summary.UpToDate++
 				case uerr == nil:
@@ -130,8 +136,8 @@ another; a failure on one app does not stop the others.`,
 			if *jsonOut {
 				return writeJSON(w, summary)
 			}
-			fmt.Fprintf(w, "\nupgrade all: %d upgraded, %d up to date, %d skipped, %d failed\n",
-				summary.Upgraded, summary.UpToDate, summary.Skipped, summary.Failed)
+			fmt.Fprintf(w, "\nupgrade all: %d upgraded, %d up to date, %d skipped, %d handoff, %d failed\n",
+				summary.Upgraded, summary.UpToDate, summary.Skipped, summary.Handoff, summary.Failed)
 			if summary.Failed > 0 {
 				return fmt.Errorf("%d upgrade(s) failed", summary.Failed)
 			}
@@ -165,6 +171,7 @@ func upgradeApp(ctx context.Context, eng *engine.Engine, app model.InstalledApp,
 	out.To = res.To
 	out.Checks = res.Checks
 	out.Job = res.Job
+	out.HandoffURL = res.HandoffURL
 	out.Error = res.Error
 	return out, err
 }
@@ -179,6 +186,8 @@ func upgradePrinter(w io.Writer, app model.InstalledApp, waitSec int) func(engin
 			fmt.Fprintf(w, "%s %s is up to date\n", app.Name, displayVersion(app))
 		case engine.StageSkipped:
 			fmt.Fprintf(w, "%s %s is skipped (run `farrier skip %s --clear` to allow upgrading)\n", app.Name, p.To, app.Name)
+		case engine.StageHandoff:
+			fmt.Fprintf(w, "%s\n", p.Error)
 		case engine.StageDownload:
 			if !announced {
 				announced = true

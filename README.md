@@ -2,19 +2,19 @@
 
 **Keep every app well-shod.**
 
-Farrier（蹄铁匠）是一个开源的、跨平台的本机软件更新器：扫描本机已安装的 App，向软件自带的更新源（Sparkle appcast / GitHub Releases / Electron `latest-mac.yml`）询问有没有新版，严格校验签名后替你完成下载与替换。
+Farrier（蹄铁匠）是一个开源的、跨平台的本机软件更新器：扫描本机已安装的 App，从多个渠道（Mac App Store / Sparkle / GitHub Releases / Electron `latest-mac.yml` / Homebrew Cask）询问有没有新版，严格校验签名后替你完成下载与替换；App Store 应用交回 App Store 更新。
 
 > 状态：macOS **0.1.0 已发布** → [Releases](https://github.com/gexiaosen/Farrier/releases/tag/v0.1.0)（Windows / Linux 在后续计划里）
 > `main` 分支的桌面 UI 已按 Lucent UI 重做（见 [app/DESIGN.md](app/DESIGN.md) 与 [状态图库](docs/ui/gallery/)），尚未发新版本。
 
 ## 设计要点
 
-- **用软件自己的更新源**：有 `SUFeedURL` 的 App 直接读它的 Sparkle appcast；没有的用配方（`recipes/*.yaml`）映射到 GitHub Releases 或 Electron `latest-mac.yml`
+- **多渠道检查更新**：优先级为「手动覆盖 > App Store > Sparkle > 内置配方 > Electron 自动发现 > Homebrew Cask」。有 `SUFeedURL` 的读 Sparkle appcast；带 Mac App Store 收据的走 iTunes Lookup 并交回 App Store（不覆盖商店副本）；没有的按配方（`recipes/*.yaml`）映射到 GitHub Releases / Electron `latest-mac.yml`，再读 bundle 内 `app-update.yml`，最后用 Homebrew Cask 目录（`url + sha256`）兜底；Setapp / Adobe / Microsoft AutoUpdate 标记为「外部管理」不直接替换；都没有的保持「未覆盖」不瞎猜。手动覆盖用 `farrier source <app> --cask/--github/--sparkle/--electron/--appstore`，写入 SQLite `source_overrides`
 - **分级校验**：bundle id 相同、版本更新、minOS 兼容、`codesign --verify --deep --strict` 全架构有效；源侧签名（Sparkle EdDSA / GitHub digest）有则必验；身份连续性按已装 App 的签名形态决定（team id / 公证 / ad-hoc 需 EdDSA 或 digest）。ad-hoc 且无源侧签名时默认拒绝自动安装，只提供下载链接；用户确认信任来源后可在界面弹窗里「仍然继续安装」，或 CLI 显式传 `--allow-unverified-identity`，其余硬门槛仍不可绕过。失败提示只显示简短中文原因（如发布者身份无法确认、App 仍在运行、网络或权限问题），不暴露原始英文报错
 - **安全替换**：独立 `farrier-helper` 等目标 App 退出后原子替换，失败回滚，成功后重启
-- **CLI 一等公民**：`farrier list` / `check` / `verify` / `upgrade`（含 `--all`） / `skip` / `info` / `doctor`，全部支持 `--json`
+- **CLI 一等公民**：`farrier list` / `check` / `verify` / `upgrade`（含 `--all`） / `skip` / `source` / `info` / `doctor`，全部支持 `--json`
 - **三端 UI**：MyGo（`github.com/egoist/mygo`），纯 Go、无 cgo；界面按 [Lucent UI](app/DESIGN.md) 设计语言重做——轻盈空气层 Air/Content/Control 分层（靛蓝/淡紫品牌色）、明暗主题与跟随系统、语义令牌（`app/tokens.resolved.json` 由 resolver 审计，`app/lucent_tokens_gen.go` 确定性生成，CI 检查漂移）
-- **桌面窗口功能**：隐藏系统标题栏通铺窗口（自绘 Air 背景、红绿灯按 Lucent regular 16 DIP 边距定位并支持拖窗）、自有品牌应用图标（靛蓝渐变马蹄铁，随品牌色更新）、扫描到的 App 显示其真实应用图标（读取 bundle 的 `.icns`，读不到才回退首字母）、搜索（名称 / Bundle ID / 来源）、4 种排序（排序按钮直接显示当前规则与升降序图标，再次选择同一规则切换升降序）、无滑块列表（选中/悬浮底色与上方搜索框、筛选三段等宽对齐）、筛选三段（全部 / 已跳过 / 可更新）、行右键菜单、`Cmd+R` 检查更新 / `Cmd+Shift+U` 全部更新、四步进度卡（下载→校验→安装→完成）、单 App 与批量更新的暂停 / 继续 / 取消（下载保留部分文件并断点续传，取消清理缓存）、ad-hoc 身份拒绝后的「继续安装…」确认流（保留已解包产物，确认后直接复用安装不再重新下载；批量进行中点击会排队，当前任务结束后自动继续）、更新说明支持 Markdown / HTML / 纯文本 / 网页链接并在 Sparkle 指向 GitHub Release 时抓取 Release 正文、App 更新记录卡、全局「更新记录」页、「设置」页（响应式双列卡片：通用外观跟随系统/白天/黑夜与四个开关；存储与清理的临时目录、占用与清理、旧版本备份份数/体积内联与清理；权限与助手健康条仅异常时展示详情并给出处理入口；关于与诊断去掉完整自检清单，只列出需要处理的问题，保留复制诊断信息与 GitHub 入口）、Reduce Motion / Reduce Transparency 适配
+- **桌面窗口功能**：隐藏系统标题栏通铺窗口（自绘 Air 背景、红绿灯按 Lucent regular 16 DIP 边距定位并支持拖窗）、自有品牌应用图标（靛蓝渐变马蹄铁，随品牌色更新）、扫描到的 App 显示其真实应用图标（读取 bundle 的 `.icns`，读不到才回退首字母）、搜索（名称 / Bundle ID / 来源）、4 种排序（排序按钮直接显示当前规则与升降序图标，再次选择同一规则切换升降序）、无滑块列表（选中/悬浮底色与上方搜索框、筛选三段等宽对齐）、筛选三段（全部 / 已跳过 / 可更新）、行右键菜单、`Cmd+R` 检查更新 / `Cmd+Shift+U` 全部更新、四步进度卡（下载→校验→安装→完成）、单 App 与批量更新的暂停 / 继续 / 取消（下载保留部分文件并断点续传，取消清理缓存）、ad-hoc 身份拒绝后的「继续安装…」确认流（保留已解包产物，确认后直接复用安装不再重新下载；批量进行中点击会排队，当前任务结束后自动继续）、App Store 更新行提供「在 App Store 更新」入口（一键打开商店，不进入批量自动更新），外部管理 App 显示「外部管理」徽章与原因；检查失败持久化（`last_error`），重开应用不会被误判成已是最新；更新说明支持 Markdown / HTML / 纯文本 / 网页链接并在 Sparkle 指向 GitHub Release 时抓取 Release 正文、App 更新记录卡、全局「更新记录」页、「设置」页（响应式双列卡片：通用外观跟随系统/白天/黑夜与四个开关；存储与清理的临时目录、占用与清理、旧版本备份份数/体积内联与清理；权限与助手健康条仅异常时展示详情并给出处理入口；关于与诊断去掉完整自检清单，只列出需要处理的问题，保留复制诊断信息与 GitHub 入口）、Reduce Motion / Reduce Transparency 适配
 
 ## 安装（macOS）
 
@@ -53,8 +53,8 @@ internal/scan/        本机 App 扫描（macOS：/Applications、~/Applications
 internal/store/       SQLite（modernc.org/sqlite）持久化
 internal/config/      数据 / 缓存 / 日志目录
 internal/host/        宿主信息（macOS 版本）
-internal/source/      Sparkle appcast 解析、选版与 EdDSA 签名、GitHub Releases、Electron latest-mac.yml
-internal/check/       并发检查调度（farrier check）
+internal/source/      Sparkle appcast 解析、选版与 EdDSA 签名、GitHub Releases、Electron latest-mac.yml 与 app-update.yml 自动发现、App Store iTunes Lookup、Homebrew Cask 目录
+internal/check/       并发检查调度与多源优先级（farrier check）
 internal/download/    下载器（仅 HTTPS、重试、暂停/续传 Range+If-Range、取消清理、流式 sha256）
 internal/unpack/      解包（dmg 挂载拷出 / zip / tar.xz·tar.gz）
 internal/verify/      EdDSA 验签 + 分级校验链（Bundle）
@@ -84,6 +84,7 @@ go run ./cmd/farrier --json list
 go run ./cmd/farrier check     # 检查有更新的 App
 go run ./cmd/farrier verify iina   # 下载 + 解包 + 校验，不安装
 go run ./cmd/farrier skip iina     # 跳过 iina 当前待装的版本（--clear 取消）
+go run ./cmd/farrier source WhatCable --cask whatcable   # 手动指定/覆盖一个 App 的更新源（--clear 取消）
 go run ./cmd/farrier info iina     # 查看一个 App 的全部已知信息与历史
 go run ./cmd/farrier doctor        # 自检：helper / 权限 / 目录 / 数据源
 

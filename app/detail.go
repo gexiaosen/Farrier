@@ -70,7 +70,11 @@ func (a *app) detailHero(r row) {
 		})
 
 		ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
-			a.metaChip(icoSource, sourceText(r.Source))
+			if r.ManagedBy != "" {
+				a.metaChip(icoSource, "由 "+r.ManagedBy+" 管理")
+			} else {
+				a.metaChip(icoSource, sourceText(r.Source))
+			}
 			if sz := sizeLabel(r.Size); sz != "" {
 				a.metaChip(icoArchive, "更新包 "+sz)
 			}
@@ -95,34 +99,46 @@ func (a *app) detailHero(r row) {
 		}
 
 		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
-			switch r.Status {
-			case statusUpdate:
-				label := "更新到 " + r.Latest
-				ui.PrimaryButton("").Label(label).Style(btnPrimaryStyle).
-					Disabled(func() bool {
-						st := a.actStage(r.BundleID)
-						return a.busy.Get() || a.checking.Get() || (st != "" && st != "failed")
-					}).
-					OnClick(func() { a.startUpgrade(r.BundleID) }).
-					Children(func() {
-						ui.Icon(icoTray).Style(s.Width(14), s.Height(14))
-						ui.Text(label).Style(s.NoWrap(true))
-					})
-				ui.Button("跳过此版本").Style(btnSecondary).
-					Disabled(func() bool {
-						st := a.actStage(r.BundleID)
-						return a.busy.Get() || a.checking.Get() || (st != "" && st != "failed")
-					}).
-					OnClick(func() { a.skipRow(r) })
-			case statusSkipped:
-				ui.Button("取消跳过").Style(btnSecondary).
-					Disabled(func() bool { return a.busy.Get() || a.checking.Get() }).
-					OnClick(func() { a.clearSkipRow(r) })
-				ui.Text("这个版本已被跳过，检查更新时不再提示。").Style(styleCaption)
-			case statusUpToDate:
-				ui.Text("已经是最新版本。").Style(styleCaption)
-			case statusUnchecked:
-				ui.Text("还没有检查过这个 App 的更新源。").Style(styleCaption)
+			if r.ManagedBy != "" {
+				ui.Text("由 " + r.ManagedBy + " 管理，请在 " + r.ManagedBy + " 中更新。").Style(styleCaption)
+			} else {
+				switch r.Status {
+				case statusUpdate:
+					label := updateButtonLabel(r)
+					ui.PrimaryButton("").Label(label).Style(btnPrimaryStyle).
+						Disabled(func() bool {
+							st := a.actStage(r.BundleID)
+							return a.busy.Get() || a.checking.Get() || (st != "" && st != "failed")
+						}).
+						OnClick(func() { a.startUpgrade(r.BundleID) }).
+						Children(func() {
+							if r.Kind == model.SourceAppStore {
+								ui.Icon(icoArrow).Style(s.Width(14), s.Height(14))
+							} else {
+								ui.Icon(icoTray).Style(s.Width(14), s.Height(14))
+							}
+							ui.Text(label).Style(s.NoWrap(true))
+						})
+					ui.Button("跳过此版本").Style(btnSecondary).
+						Disabled(func() bool {
+							st := a.actStage(r.BundleID)
+							return a.busy.Get() || a.checking.Get() || (st != "" && st != "failed")
+						}).
+						OnClick(func() { a.skipRow(r) })
+				case statusSkipped:
+					ui.Button("取消跳过").Style(btnSecondary).
+						Disabled(func() bool { return a.busy.Get() || a.checking.Get() }).
+						OnClick(func() { a.clearSkipRow(r) })
+					ui.Text("这个版本已被跳过，检查更新时不再提示。").Style(styleCaption)
+				case statusUpToDate:
+					ui.Text("已经是最新版本。").Style(styleCaption)
+				case statusUnchecked:
+					if r.Source == "" {
+						ui.Text("没有可用的更新源。").Style(styleCaption)
+					} else {
+						ui.Text("还没有检查过这个 App 的更新源。").Style(styleCaption)
+					}
+				}
 			}
 			ui.Spacer()
 			ui.Show(func() bool { return a.busy.Get() && a.actForOther(r.BundleID) }, func() {

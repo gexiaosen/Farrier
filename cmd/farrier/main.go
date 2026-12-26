@@ -15,6 +15,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/gexiaosen/farrier/internal/check"
 	"github.com/gexiaosen/farrier/internal/config"
 	"github.com/gexiaosen/farrier/internal/download"
 	"github.com/gexiaosen/farrier/internal/model"
@@ -50,9 +51,11 @@ download's signature and swaps it in.`,
 	}
 	root.PersistentFlags().BoolVar(&jsonOut, "json", false, "print JSON instead of a table")
 	root.AddCommand(newList(&jsonOut), newCheck(&jsonOut), newVerify(&jsonOut), newUpgrade(&jsonOut),
-		newSkip(&jsonOut), newInfo(&jsonOut), newDoctor(&jsonOut))
+		newSkip(&jsonOut), newInfo(&jsonOut), newDoctor(&jsonOut), newSource(&jsonOut))
 	return root
 }
+
+func nowFunc() time.Time { return time.Now() }
 
 // listOutput is the shape of `farrier list --json`.
 type listOutput struct {
@@ -84,7 +87,13 @@ func newList(jsonOut *bool) *cobra.Command {
 			if *jsonOut {
 				return writeJSON(cmd.OutOrStdout(), listOutput{Apps: apps})
 			}
-			printList(cmd.OutOrStdout(), apps)
+			states := make(map[string]store.AppState, len(apps))
+			for _, a := range apps {
+				if stt, serr := st.State(a.BundleID); serr == nil {
+					states[a.BundleID] = stt
+				}
+			}
+			printList(cmd.OutOrStdout(), apps, states)
 			return nil
 		},
 	}
@@ -97,12 +106,12 @@ func writeJSON(w io.Writer, v any) error {
 	return enc.Encode(v)
 }
 
-func printList(w io.Writer, apps []model.InstalledApp) {
+func printList(w io.Writer, apps []model.InstalledApp, states map[string]store.AppState) {
 	list, _ := recipes.All()
 	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(tw, "NAME\tVERSION\tSOURCE\tBUNDLE ID")
 	for _, a := range apps {
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", a.Name, displayVersion(a), sourceLabel(a, list), a.BundleID)
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", a.Name, displayVersion(a), sourceLabel(a, list, states[a.BundleID]), a.BundleID)
 	}
 	tw.Flush()
 	fmt.Fprintf(w, "\n%d apps\n", len(apps))
@@ -118,12 +127,19 @@ func displayVersion(a model.InstalledApp) string {
 	return "—"
 }
 
-func sourceLabel(a model.InstalledApp, list []recipes.Recipe) string {
-	if a.SparkleFeed != "" {
-		return string(model.SourceSparkle)
+func sourceLabel(a model.InstalledApp, list []recipes.Recipe, state store.AppState) string {
+	if a.ManagedBy != "" {
+		return "managed: " + a.ManagedBy
 	}
-	if _, ok := recipes.Find(list, a.BundleID); ok {
-		return string(model.SourceGitHub)
+	if state.Source != "" {
+		kind := model.SourceKind(state.Source)
+		if kind == model.SourceRecipe {
+			kind = model.SourceElectron
+		}
+		return kind.Label()
+	}
+	if desc := check.Describe(a, list, nil); len(desc) > 0 {
+		return desc[0].Kind.Label()
 	}
 	return "—"
 }

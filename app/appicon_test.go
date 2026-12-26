@@ -61,7 +61,7 @@ func TestAppIconFromBundleWithFallback(t *testing.T) {
 
 func TestBuildRowsCarriesBundlePath(t *testing.T) {
 	apps := fixture().apps
-	rows := buildRows(apps, nil, nil, nil)
+	rows := buildRows(apps, nil, nil, nil, nil)
 	if len(rows) != len(apps) {
 		t.Fatalf("got %d rows, want %d", len(rows), len(apps))
 	}

@@ -40,10 +40,11 @@ func newTestEngine(t *testing.T, ts *httptest.Server) *Engine {
 			Repo:     "acme/tool",
 			Asset:    `_universal\.dmg$`,
 		}},
-		GitHub:   source.GitHubOptions{Client: ts.Client(), APIBase: ts.URL, CacheDir: t.TempDir()},
-		Client:   ts.Client(),
-		CacheDir: t.TempDir(),
-		Now:      func() time.Time { return time.Unix(1_800_000_000, 0) },
+		GitHub:      source.GitHubOptions{Client: ts.Client(), APIBase: ts.URL, CacheDir: t.TempDir()},
+		Client:      ts.Client(),
+		CacheDir:    t.TempDir(),
+		Now:         func() time.Time { return time.Unix(1_800_000_000, 0) },
+		HomebrewURL: ts.URL + "/cask.json",
 	}
 }
 

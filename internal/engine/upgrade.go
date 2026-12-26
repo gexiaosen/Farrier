@@ -115,6 +115,9 @@ const (
 	// StageCanceled: the user cancelled the upgrade before installation
 	// started; nothing was changed and cached files were removed.
 	StageCanceled Stage = "canceled"
+	// StageHandoff: the app is updated by an external manager (Mac App Store)
+	// and Farrier only reports where to continue.
+	StageHandoff Stage = "handoff"
 )
 
 // Progress is one report of an upgrade in flight.
@@ -156,15 +159,16 @@ type UpgradeOptions struct {
 
 // UpgradeResult is what Upgrade did (or refused to do) for one app.
 type UpgradeResult struct {
-	BundleID string           `json:"bundle_id"`
-	Name     string           `json:"name,omitempty"`
-	UpToDate bool             `json:"up_to_date,omitempty"`
-	Skipped  bool             `json:"skipped,omitempty"`
-	From     string           `json:"from,omitempty"`
-	To       string           `json:"to,omitempty"`
-	Checks   *verify.Report   `json:"checks,omitempty"`
-	Job      *model.JobResult `json:"job,omitempty"`
-	Error    string           `json:"error,omitempty"`
+	BundleID   string           `json:"bundle_id"`
+	Name       string           `json:"name,omitempty"`
+	UpToDate   bool             `json:"up_to_date,omitempty"`
+	Skipped    bool             `json:"skipped,omitempty"`
+	From       string           `json:"from,omitempty"`
+	To         string           `json:"to,omitempty"`
+	Checks     *verify.Report   `json:"checks,omitempty"`
+	Job        *model.JobResult `json:"job,omitempty"`
+	HandoffURL string           `json:"handoff_url,omitempty"`
+	Error      string           `json:"error,omitempty"`
 }
 
 // Upgrade checks the app for updates, downloads and verifies the newest
@@ -228,27 +232,29 @@ func (e *Engine) Upgrade(ctx context.Context, app model.InstalledApp, opts Upgra
 		}
 		pend.prepared.Cleanup()
 	}
-	if !check.HasSource(app, e.Recipes) {
-		err := fmt.Errorf("%s has no update source: no Sparkle feed and no built-in recipe", app.Name)
-		out.Error = err.Error()
-		emit(Progress{Stage: StageFailed, Error: err.Error()})
-		return out, err
-	}
 	if stage, cause, ok := upgradeInterrupted(ctx); ok {
 		emit(Progress{Stage: stage})
 		return out, cause
 	}
 	gh, sourceClient, downloadClient := e.sourceSnapshot()
-	res := check.Run(ctx, []model.InstalledApp{app}, check.Options{
-		OSVersion: e.OSVersion,
-		Recipes:   e.Recipes,
-		GitHub:    gh,
-		Client:    sourceClient,
-	})[0]
+	checkOpts, err := e.checkOptions(gh, sourceClient)
+	if err != nil {
+		out.Error = err.Error()
+		emit(Progress{Stage: StageFailed, Error: err.Error()})
+		return out, err
+	}
+	results := check.Run(ctx, []model.InstalledApp{app}, checkOpts)
 	if stage, cause, ok := upgradeInterrupted(ctx); ok {
 		emit(Progress{Stage: stage})
 		return out, cause
 	}
+	if len(results) == 0 {
+		err := fmt.Errorf("%s has no update source", app.Name)
+		out.Error = err.Error()
+		emit(Progress{Stage: StageFailed, Error: err.Error()})
+		return out, err
+	}
+	res := results[0]
 
 	switch res.Status {
 	case check.StatusError:
@@ -271,6 +277,15 @@ func (e *Engine) Upgrade(ctx context.Context, app model.InstalledApp, opts Upgra
 	cand := *res.Candidate
 	from, to := displayVersion(app), candidateVersion(cand)
 	out.From, out.To = from, to
+
+	// The Mac App Store owns both the download and the installation. Farrier
+	// only reports the available version and hands the user to the store.
+	if cand.Source == model.SourceAppStore {
+		out.HandoffURL = cand.DownloadURL
+		out.Error = fmt.Sprintf("%s 由 App Store 更新，请在 App Store 中完成", app.Name)
+		emit(Progress{Stage: StageHandoff, From: from, To: to, Message: cand.DownloadURL, Error: out.Error})
+		return out, fmt.Errorf("%s: %w", out.Error, ErrHandoff)
+	}
 
 	// Fail before downloading anything when there is no helper to run.
 	helper, err := upgradeFindHelper()

@@ -17,7 +17,7 @@ import (
 	"github.com/gexiaosen/farrier/internal/model"
 )
 
-const schemaVersion = 2
+const schemaVersion = 4
 
 const schemaV1 = `
 CREATE TABLE apps (
@@ -98,6 +98,24 @@ func (s *Store) Close() error { return s.db.Close() }
 // it before a fresh check.
 const schemaV2 = `ALTER TABLE apps ADD COLUMN latest_size INTEGER NOT NULL DEFAULT 0`
 
+// schemaV3 adds scanned App Store/manager markers and per-app source
+// overrides.
+const schemaV3 = `
+ALTER TABLE apps ADD COLUMN app_store INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE apps ADD COLUMN managed_by TEXT NOT NULL DEFAULT '';
+CREATE TABLE source_overrides (
+	bundle_id  TEXT PRIMARY KEY,
+	kind       TEXT NOT NULL,
+	value      TEXT NOT NULL DEFAULT '',
+	asset      TEXT NOT NULL DEFAULT '',
+	updated_at INTEGER NOT NULL DEFAULT 0
+);
+`
+
+// schemaV4 keeps the last check error so a failed check is not mistaken for
+// an up-to-date app after the window is reopened.
+const schemaV4 = `ALTER TABLE apps ADD COLUMN last_error TEXT NOT NULL DEFAULT ''`
+
 func (s *Store) migrate() error {
 	var v int
 	if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
@@ -121,6 +139,18 @@ func (s *Store) migrate() error {
 		}
 		v = 2
 	}
+	if v == 2 {
+		if _, err := s.db.Exec(schemaV3); err != nil {
+			return fmt.Errorf("store: migrate to v3: %w", err)
+		}
+		v = 3
+	}
+	if v == 3 {
+		if _, err := s.db.Exec(schemaV4); err != nil {
+			return fmt.Errorf("store: migrate to v4: %w", err)
+		}
+		v = 4
+	}
 	if v > schemaVersion {
 		return fmt.Errorf("store: database version %d is newer than this Farrier knows (%d)", v, schemaVersion)
 	}
@@ -136,8 +166,8 @@ func (s *Store) migrate() error {
 // state (skipped_version, ignored, latest_*).
 const upsertAppSQL = `
 INSERT INTO apps (bundle_id, path, name, short_version, build_version, team_id,
-	signing_id, feed_url, public_key, min_os, last_scanned_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	signing_id, feed_url, public_key, min_os, app_store, managed_by, last_scanned_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(bundle_id) DO UPDATE SET
 	path            = excluded.path,
 	name            = excluded.name,
@@ -148,13 +178,15 @@ ON CONFLICT(bundle_id) DO UPDATE SET
 	feed_url        = excluded.feed_url,
 	public_key      = excluded.public_key,
 	min_os          = excluded.min_os,
+	app_store       = excluded.app_store,
+	managed_by      = excluded.managed_by,
 	last_scanned_at = excluded.last_scanned_at`
 
 func upsertArgs(a model.InstalledApp, at time.Time) []any {
 	return []any{
 		a.BundleID, a.Path, a.Name, a.ShortVersion, a.BuildVersion,
 		a.TeamID, a.SigningID, a.SparkleFeed, a.SparklePubKey, a.MinOS,
-		at.Unix(),
+		a.AppStore, a.ManagedBy, at.Unix(),
 	}
 }
 
@@ -225,7 +257,7 @@ VALUES (?, ?, ?, ?, ?, ?)`,
 // has been installed, and drops a skip that pointed at that version.
 func (s *Store) ClearLatest(bundleID string) error {
 	_, err := s.db.Exec(`
-UPDATE apps SET latest_version = '', latest_url = '', latest_notes = '', latest_size = 0, skipped_version = '' WHERE bundle_id = ?`, bundleID)
+UPDATE apps SET latest_version = '', latest_url = '', latest_notes = '', latest_size = 0, skipped_version = '', last_error = '' WHERE bundle_id = ?`, bundleID)
 	if err != nil {
 		return fmt.Errorf("store: clear latest %s: %w", bundleID, err)
 	}
@@ -241,6 +273,7 @@ type AppState struct {
 	Source         string `json:"source,omitempty"`
 	SkippedVersion string `json:"skipped_version,omitempty"`
 	Ignored        bool   `json:"ignored"`
+	LastError      string `json:"last_error,omitempty"`
 	LastCheckedAt  int64  `json:"last_checked_at,omitempty"`
 	LastScannedAt  int64  `json:"last_scanned_at,omitempty"`
 }
@@ -250,10 +283,10 @@ func (s *Store) State(bundleID string) (AppState, error) {
 	var st AppState
 	err := s.db.QueryRow(`
 SELECT latest_version, latest_url, latest_notes, latest_size, source, skipped_version,
-       ignored, last_checked_at, last_scanned_at
+       ignored, last_error, last_checked_at, last_scanned_at
 FROM apps WHERE bundle_id = ?`, bundleID).Scan(
 		&st.LatestVersion, &st.LatestURL, &st.LatestNotes, &st.LatestSize, &st.Source,
-		&st.SkippedVersion, &st.Ignored, &st.LastCheckedAt, &st.LastScannedAt)
+		&st.SkippedVersion, &st.Ignored, &st.LastError, &st.LastCheckedAt, &st.LastScannedAt)
 	if err != nil {
 		return AppState{}, fmt.Errorf("store: state %s: %w", bundleID, err)
 	}
@@ -370,7 +403,8 @@ FROM apps`).Scan(&st.Apps, &st.SparkleApps, &st.PendingUpdates, &st.LastCheckedA
 func (s *Store) SaveCheck(bundleID, latestVersion, latestURL, latestNotes string, latestSize int64, src model.SourceKind, at time.Time) error {
 	_, err := s.db.Exec(`
 UPDATE apps
-SET latest_version = ?, latest_url = ?, latest_notes = ?, latest_size = ?, source = ?, last_checked_at = ?
+SET latest_version = ?, latest_url = ?, latest_notes = ?, latest_size = ?, source = ?,
+    last_error = '', last_checked_at = ?
 WHERE bundle_id = ?`,
 		latestVersion, latestURL, latestNotes, latestSize, string(src), at.Unix(), bundleID)
 	if err != nil {
@@ -379,11 +413,85 @@ WHERE bundle_id = ?`,
 	return nil
 }
 
+// SaveCheckError records a failed check for bundleID: any pending update is
+// cleared and the source/error/time are kept so the failure stays visible
+// after the app restarts.
+func (s *Store) SaveCheckError(bundleID string, src model.SourceKind, errMsg string, at time.Time) error {
+	_, err := s.db.Exec(`
+UPDATE apps
+SET latest_version = '', latest_url = '', latest_notes = '', latest_size = 0, source = ?,
+    last_error = ?, last_checked_at = ?
+WHERE bundle_id = ?`,
+		string(src), errMsg, at.Unix(), bundleID)
+	if err != nil {
+		return fmt.Errorf("store: save check error %s: %w", bundleID, err)
+	}
+	return nil
+}
+
+// Overrides returns every user-supplied source override, sorted by bundle id.
+func (s *Store) Overrides() ([]model.SourceOverride, error) {
+	rows, err := s.db.Query(`SELECT bundle_id, kind, value, asset FROM source_overrides ORDER BY bundle_id`)
+	if err != nil {
+		return nil, fmt.Errorf("store: overrides: %w", err)
+	}
+	defer rows.Close()
+	var out []model.SourceOverride
+	for rows.Next() {
+		var o model.SourceOverride
+		if err := rows.Scan(&o.BundleID, &o.Kind, &o.Value, &o.Asset); err != nil {
+			return nil, fmt.Errorf("store: scan override: %w", err)
+		}
+		out = append(out, o)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: overrides: %w", err)
+	}
+	return out, nil
+}
+
+// Override returns the user-supplied source override for bundleID, if any.
+func (s *Store) Override(bundleID string) (model.SourceOverride, bool, error) {
+	var o model.SourceOverride
+	err := s.db.QueryRow(`SELECT bundle_id, kind, value, asset FROM source_overrides WHERE bundle_id = ?`, bundleID).
+		Scan(&o.BundleID, &o.Kind, &o.Value, &o.Asset)
+	if err == sql.ErrNoRows {
+		return model.SourceOverride{}, false, nil
+	}
+	if err != nil {
+		return model.SourceOverride{}, false, fmt.Errorf("store: override %s: %w", bundleID, err)
+	}
+	return o, true, nil
+}
+
+// SetOverride records or replaces the source override for its bundle id.
+func (s *Store) SetOverride(o model.SourceOverride, at time.Time) error {
+	_, err := s.db.Exec(`
+INSERT INTO source_overrides (bundle_id, kind, value, asset, updated_at)
+VALUES (?, ?, ?, ?, ?)
+ON CONFLICT(bundle_id) DO UPDATE SET
+	kind = excluded.kind, value = excluded.value, asset = excluded.asset, updated_at = excluded.updated_at`,
+		o.BundleID, string(o.Kind), o.Value, o.Asset, at.Unix())
+	if err != nil {
+		return fmt.Errorf("store: set override %s: %w", o.BundleID, err)
+	}
+	return nil
+}
+
+// DeleteOverride removes the source override for bundleID.
+func (s *Store) DeleteOverride(bundleID string) error {
+	_, err := s.db.Exec(`DELETE FROM source_overrides WHERE bundle_id = ?`, bundleID)
+	if err != nil {
+		return fmt.Errorf("store: delete override %s: %w", bundleID, err)
+	}
+	return nil
+}
+
 // Apps returns every app in the database, sorted by name.
 func (s *Store) Apps() ([]model.InstalledApp, error) {
 	rows, err := s.db.Query(`
 SELECT bundle_id, path, name, short_version, build_version, team_id,
-       signing_id, feed_url, public_key, min_os, skipped_version
+       signing_id, feed_url, public_key, min_os, app_store, managed_by, skipped_version
 FROM apps
 ORDER BY name COLLATE NOCASE, bundle_id`)
 	if err != nil {
@@ -397,7 +505,7 @@ ORDER BY name COLLATE NOCASE, bundle_id`)
 		if err := rows.Scan(
 			&a.BundleID, &a.Path, &a.Name, &a.ShortVersion, &a.BuildVersion,
 			&a.TeamID, &a.SigningID, &a.SparkleFeed, &a.SparklePubKey, &a.MinOS,
-			&a.SkippedVersion,
+			&a.AppStore, &a.ManagedBy, &a.SkippedVersion,
 		); err != nil {
 			return nil, fmt.Errorf("store: scan row: %w", err)
 		}

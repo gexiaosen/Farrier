@@ -188,6 +188,17 @@
 - [ ] 校验、构建并安装新版（待本轮收口）
 - [ ] 未 push / tag / 发 Release（版本号保持 0.1.0）
 
+## M14 多渠道检查更新（2026-12-26）
+
+- [x] App Store 渠道：识别 `_MASReceipt` / `iTunesMetadata.plist`，iTunes Lookup（`cn` 优先，回退 `us`，按 bundle id 精确匹配）；更新行提供「在 App Store 更新」入口，不下载/不覆盖 MAS 副本；检查失败写入 `apps.last_error`，重开不被误判成已是最新
+- [x] 多源优先级与手动覆盖：`source_overrides`（schema v4）与 `farrier source <app> --sparkle/--github/--electron/--cask/--appstore/--clear`；优先级 手动覆盖 > App Store > Sparkle > 内置配方 > Electron 自动发现 > Homebrew Cask
+- [x] Homebrew Cask：读取 `formulae.brew.sh/api/cask.json`（12h 缓存 + ETag + 304 刷新），按 `.app` artifact 名唯一匹配，`url + sha256` 作为候选；`auto_updates` 解析保留（未做跳过逻辑）
+- [x] Electron 自动发现：读取 `Contents/Resources/app-update.yml`（generic / s3 / github）；非法/空配置视为未覆盖不报错
+- [x] 托管分类：Setapp、Adobe Creative Cloud、Microsoft AutoUpdate 标为外部管理，不批量更新、不混入已是最新；MAS 收据优先于托管判断
+- [x] 真机实测：`farrier check` 命中 60/93（64.5%，原 28/93），14 个更新（6 个 App Store 交回商店 + 8 个可自动更新），3 个 App Store not-found 失败持久化；详见 [docs/coverage.md](coverage.md)
+- [x] 单测：App Store / Homebrew / Electron 发现 / 多源优先级 / override / engine handoff / store schema v4 + 迁移 / UI 行状态与动作
+- [ ] 待后续：App Store not-found 回退到下一候选源；Homebrew `auto_updates` 语义；Tauri/SOFA 等 P2 通道；`docs/ui` 图库新增 App Store / 外部管理态
+
 ## 排期
 
 | 周 | 日期 | 里程碑 |
@@ -199,7 +210,7 @@
 
 ## P1（0.2–0.3，2–4 周）
 
-- 更多源：Homebrew cask 元数据（只读 API，不执行 brew）、更多 Electron `latest.yml` 配方（首批 Qoder CN / TeleAgent / uTools 已接入）
+- 更多源：App Store / Homebrew Cask / Electron `app-update.yml` 自动发现已在 2026-12-26 接入（见 M14），后续补 Tauri / SOFA / 更多 Electron 配方让未覆盖 App 继续减少
 - 远程配方仓 `farrier-recipes` + 客户端 ETag 拉取
 - 定时检查 + 系统通知（MyGo 自带通知）
 - 回滚入口、更新历史

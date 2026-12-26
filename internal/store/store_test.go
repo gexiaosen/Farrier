@@ -265,3 +265,114 @@ func TestMigrateV1ToV2(t *testing.T) {
 		t.Errorf("latest_size after SaveCheck = %d, want 777", st.LatestSize)
 	}
 }
+
+func TestCheckErrorPersistsUntilNextSuccess(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "farrier.db")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Unix(1_800_000_000, 0)
+	app := model.InstalledApp{BundleID: "com.example.a", Name: "Alpha", Path: "/Applications/A.app", ShortVersion: "1.0"}
+	if err := s.SyncApps([]model.InstalledApp{app}, at); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveCheck("com.example.a", "2.0", "https://example.com/2.dmg", "notes", 10, model.SourceSparkle, at); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveCheckError("com.example.a", model.SourceAppStore, "App Store 没有找到 com.example.a", at.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	st, err := s.State("com.example.a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.LastError != "App Store 没有找到 com.example.a" || st.Source != "appstore" || st.LatestVersion != "" || st.LatestSize != 0 {
+		t.Errorf("state after error = %+v", st)
+	}
+	// Reopening keeps the failure visible.
+	s.Close()
+	s, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if st, _ = s.State("com.example.a"); st.LastError == "" {
+		t.Errorf("last_error lost on reopen: %+v", st)
+	}
+	if err := s.SaveCheck("com.example.a", "", "", "", 0, model.SourceSparkle, at.Add(2*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ = s.State("com.example.a"); st.LastError != "" {
+		t.Errorf("last_error not cleared by a successful check: %+v", st)
+	}
+}
+
+func TestOverridesRoundTrip(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "farrier.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	at := time.Unix(1_800_000_000, 0)
+	o := model.SourceOverride{BundleID: "com.example.a", Kind: model.SourceGitHub, Value: "acme/app", Asset: `\.dmg$`}
+	if err := s.SetOverride(o, at); err != nil {
+		t.Fatal(err)
+	}
+	got, ok, err := s.Override("com.example.a")
+	if err != nil || !ok || got != o {
+		t.Fatalf("Override = %+v, %v, %v", got, ok, err)
+	}
+	o2 := model.SourceOverride{BundleID: "com.example.b", Kind: model.SourceHomebrew, Value: "demo"}
+	if err := s.SetOverride(o2, at); err != nil {
+		t.Fatal(err)
+	}
+	list, err := s.Overrides()
+	if err != nil || len(list) != 2 || list[0].BundleID != "com.example.a" || list[1].BundleID != "com.example.b" {
+		t.Fatalf("Overrides = %+v, %v", list, err)
+	}
+	o.Value = "acme/app2"
+	if err := s.SetOverride(o, at.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if got, _, _ := s.Override("com.example.a"); got.Value != "acme/app2" {
+		t.Errorf("updated override = %+v", got)
+	}
+	if err := s.DeleteOverride("com.example.a"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := s.Override("com.example.a"); err != nil || ok {
+		t.Errorf("Override after delete = ok %v, err %v", ok, err)
+	}
+}
+
+func TestMigrateV3ToV4(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "farrier.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, stmt := range []string{schemaV1, schemaV2, schemaV3} {
+		if _, err := db.Exec(stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.Exec(`PRAGMA user_version = 3`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO apps (bundle_id, path, name, short_version) VALUES ('com.example.a', '/Applications/A.app', 'Alpha', '1.0')`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if err := s.SaveCheckError("com.example.a", model.SourceAppStore, "lookup failed", time.Unix(1_800_000_000, 0)); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := s.State("com.example.a"); err != nil || st.LastError != "lookup failed" {
+		t.Errorf("state after v3→v4 migration = %+v, %v", st, err)
+	}
+}

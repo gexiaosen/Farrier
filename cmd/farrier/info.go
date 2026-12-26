@@ -12,6 +12,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/gexiaosen/farrier/internal/changelog"
+	"github.com/gexiaosen/farrier/internal/check"
 	"github.com/gexiaosen/farrier/internal/config"
 	"github.com/gexiaosen/farrier/internal/model"
 	"github.com/gexiaosen/farrier/internal/store"
@@ -20,10 +21,12 @@ import (
 
 // infoOutput is the shape of `farrier info --json`.
 type infoOutput struct {
-	App     model.InstalledApp   `json:"app"`
-	Recipe  *recipes.Recipe      `json:"recipe,omitempty"`
-	State   store.AppState       `json:"state"`
-	History []store.HistoryEntry `json:"history"`
+	App      model.InstalledApp    `json:"app"`
+	Sources  []check.SourceInfo    `json:"sources,omitempty"`
+	Override *model.SourceOverride `json:"override,omitempty"`
+	Recipe   *recipes.Recipe       `json:"recipe,omitempty"`
+	State    store.AppState        `json:"state"`
+	History  []store.HistoryEntry  `json:"history"`
 }
 
 func newInfo(jsonOut *bool) *cobra.Command {
@@ -59,24 +62,33 @@ source), the last recorded check result and skip, and the install history.`,
 			if err != nil {
 				return err
 			}
+			list, _ := recipes.All()
+			overrides, err := st.Overrides()
+			if err != nil {
+				return err
+			}
 			var rc *recipes.Recipe
-			if app.SparkleFeed == "" {
-				if list, err := recipes.All(); err == nil {
-					if r, ok := recipes.Find(list, app.BundleID); ok {
-						rc = &r
-					}
+			if r, ok := recipes.Find(list, app.BundleID); ok {
+				rc = &r
+			}
+			sources := check.Describe(app, list, overrides)
+			var ov *model.SourceOverride
+			for i := range overrides {
+				if overrides[i].BundleID == app.BundleID {
+					ov = &overrides[i]
+					break
 				}
 			}
 			if *jsonOut {
-				return writeJSON(w, infoOutput{App: app, Recipe: rc, State: state, History: history})
+				return writeJSON(w, infoOutput{App: app, Sources: sources, Override: ov, Recipe: rc, State: state, History: history})
 			}
-			printInfo(w, app, rc, state, history)
+			printInfo(w, app, rc, sources, state, history)
 			return nil
 		},
 	}
 }
 
-func printInfo(w io.Writer, a model.InstalledApp, r *recipes.Recipe, s store.AppState, history []store.HistoryEntry) {
+func printInfo(w io.Writer, a model.InstalledApp, r *recipes.Recipe, sources []check.SourceInfo, s store.AppState, history []store.HistoryEntry) {
 	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
 	fmt.Fprintf(tw, "name\t%s\n", a.Name)
 	fmt.Fprintf(tw, "bundle id\t%s\n", a.BundleID)
@@ -94,21 +106,36 @@ func printInfo(w io.Writer, a model.InstalledApp, r *recipes.Recipe, s store.App
 	if a.MinOS != "" {
 		fmt.Fprintf(tw, "min os\t%s\n", a.MinOS)
 	}
-	switch {
-	case a.SparkleFeed != "":
-		fmt.Fprintln(tw, "source\tsparkle")
-		fmt.Fprintf(tw, "feed\t%s\n", a.SparkleFeed)
-		if a.SparklePubKey != "" {
-			fmt.Fprintln(tw, "ed25519 key\tyes")
-		} else {
-			fmt.Fprintln(tw, "ed25519 key\tno")
+	if a.ManagedBy != "" {
+		fmt.Fprintf(tw, "managed by\t%s\n", a.ManagedBy)
+	}
+	if len(sources) == 0 {
+		if a.ManagedBy == "" {
+			fmt.Fprintln(tw, "source\tnone (or Homebrew Cask only, checked during `farrier check`)")
 		}
-	case r != nil:
-		fmt.Fprintf(tw, "source\tgithub (recipe %s)\n", r.ID)
-		fmt.Fprintf(tw, "repo\t%s\n", r.Repo)
-		fmt.Fprintf(tw, "asset pattern\t%s\n", r.AssetPattern())
-	default:
-		fmt.Fprintln(tw, "source\tnone (no Sparkle feed, no recipe)")
+	} else {
+		for i, src := range sources {
+			label := "source"
+			if i > 0 {
+				label = "fallback"
+			}
+			fmt.Fprintf(tw, "%s\t%s\n", label, src.Kind.Label())
+			if src.Detail != "" {
+				if src.Kind == model.SourceSparkle {
+					fmt.Fprintf(tw, "feed\t%s\n", src.Detail)
+				} else if i == 0 {
+					fmt.Fprintln(tw, "detail\t"+src.Detail)
+				}
+			}
+		}
+	}
+	if a.SparkleFeed != "" && a.SparklePubKey != "" {
+		fmt.Fprintln(tw, "ed25519 key\tyes")
+	} else if a.SparkleFeed != "" {
+		fmt.Fprintln(tw, "ed25519 key\tno")
+	}
+	if r != nil {
+		fmt.Fprintf(tw, "recipe\t%s\n", r.ID)
 	}
 	if s.LatestVersion != "" {
 		fmt.Fprintf(tw, "pending update\t%s\n", s.LatestVersion)

@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // Package check asks each app's update source whether a newer version is
-// available: the app's own Sparkle appcast when it has a feed, otherwise a
-// built-in recipe that maps it to a GitHub Releases repository.
+// available. Sources are tried by authority: an explicit override first, then
+// the Mac App Store, the app's Sparkle feed, a built-in recipe, metadata
+// embedded in an Electron bundle, and finally the Homebrew Cask catalog.
 package check
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -32,6 +35,7 @@ const (
 type Result struct {
 	App       model.InstalledApp     `json:"app"`
 	Status    Status                 `json:"status"`
+	Source    model.SourceKind       `json:"source,omitempty"`         // effective source kind, set even when up to date
 	Latest    string                 `json:"latest_version,omitempty"` // version of the chosen release
 	Candidate *model.UpdateCandidate `json:"candidate,omitempty"`
 	Error     string                 `json:"error,omitempty"`
@@ -39,29 +43,144 @@ type Result struct {
 
 // Options controls Run.
 type Options struct {
-	OSVersion string               // "" skips the minimum system version check
-	Workers   int                  // concurrent fetches; <= 0 means 6
-	Client    *http.Client         // nil uses source.NewHTTPClient()
-	Recipes   []recipes.Recipe     // nil uses the built-in recipes
-	GitHub    source.GitHubOptions // token, ETag cache, API base for GitHub recipes
+	OSVersion        string               // "" skips the minimum system version check
+	Workers          int                  // concurrent fetches; <= 0 means 6
+	Client           *http.Client         // nil uses source.NewHTTPClient()
+	Recipes          []recipes.Recipe     // nil uses the built-in recipes
+	GitHub           source.GitHubOptions // token, ETag cache, API base for GitHub recipes
+	Overrides        []model.SourceOverride
+	AppStoreBase     string // "" uses source.DefaultAppStoreBase
+	HomebrewURL      string // non-empty enables the Homebrew Cask catalog fallback
+	HomebrewCacheDir string
 }
 
-// HasSource reports whether app can be checked: it has a Sparkle feed or a
-// recipe matches its bundle id. list may be nil to use the built-in recipes.
-func HasSource(app model.InstalledApp, list []recipes.Recipe) bool {
+// SourceInfo is one statically known update source for an app. Cask matches
+// need the catalog download and are only added while checking.
+type SourceInfo struct {
+	Kind   model.SourceKind `json:"kind"`
+	Detail string           `json:"detail,omitempty"`
+}
+
+// Describe returns the statically known update sources for app in priority
+// order. It never makes network requests. list may be nil to use built-in
+// recipes.
+func Describe(app model.InstalledApp, list []recipes.Recipe, overrides []model.SourceOverride) []SourceInfo {
+	if app.ManagedBy != "" {
+		return nil
+	}
+	if o, ok := findOverride(overrides, app.BundleID); ok {
+		return []SourceInfo{{Kind: o.Kind, Detail: overrideDetail(o)}}
+	}
+	var out []SourceInfo
+	if app.AppStore {
+		out = append(out, SourceInfo{Kind: model.SourceAppStore})
+	}
 	if app.SparkleFeed != "" {
+		out = append(out, SourceInfo{Kind: model.SourceSparkle, Detail: app.SparkleFeed})
+	}
+	if list == nil {
+		list, _ = recipes.All()
+	}
+	if r, ok := recipes.Find(list, app.BundleID); ok {
+		if r.Source == "electron" {
+			out = append(out, SourceInfo{Kind: model.SourceElectron, Detail: r.FeedURL()})
+		} else {
+			out = append(out, SourceInfo{Kind: model.SourceGitHub, Detail: r.Repo})
+		}
+	}
+	if d, err := source.DiscoverElectron(app.Path); err == nil && d != nil {
+		out = append(out, SourceInfo{Kind: d.Kind, Detail: discoveryDetail(d)})
+	}
+	return out
+}
+
+// HasSource reports whether app has a statically known update source. Homebrew
+// Cask matches require the catalog and are handled by Run.
+func HasSource(app model.InstalledApp, list []recipes.Recipe) bool {
+	if app.ManagedBy != "" {
+		return false
+	}
+	if app.AppStore || app.SparkleFeed != "" {
 		return true
 	}
 	if list == nil {
 		list, _ = recipes.All()
 	}
-	_, ok := recipes.Find(list, app.BundleID)
-	return ok
+	if _, ok := recipes.Find(list, app.BundleID); ok {
+		return true
+	}
+	if d, err := source.DiscoverElectron(app.Path); err == nil && d != nil {
+		return true
+	}
+	return false
 }
 
-// Run checks every app that has a Sparkle feed or a matching GitHub recipe,
-// in parallel, and returns one result per checked app in input order. Apps
-// with no source are not checked and get no result.
+func findOverride(overrides []model.SourceOverride, bundleID string) (model.SourceOverride, bool) {
+	for _, o := range overrides {
+		if o.BundleID == bundleID {
+			return o, true
+		}
+	}
+	return model.SourceOverride{}, false
+}
+
+func overrideDetail(o model.SourceOverride) string {
+	if o.Kind == model.SourceHomebrew {
+		return o.Value
+	}
+	return o.Value
+}
+
+func discoveryDetail(d *source.ElectronDiscovery) string {
+	if d.FeedURL != "" {
+		return d.FeedURL
+	}
+	return d.Repo
+}
+
+type plan struct {
+	app      model.InstalledApp
+	source   SourceInfo
+	recipe   *recipes.Recipe
+	override *model.SourceOverride
+	electron *source.ElectronDiscovery
+	cask     *source.Cask
+	errMsg   string
+}
+
+// resolveStaticPlan picks the highest-priority static source without any
+// network access. A nil result means no static source (possibly a Cask
+// candidate or a covered/managed app).
+func resolveStaticPlan(app model.InstalledApp, recipeList []recipes.Recipe, overrides []model.SourceOverride) *plan {
+	if app.ManagedBy != "" {
+		return nil
+	}
+	if o, ok := findOverride(overrides, app.BundleID); ok {
+		oc := o
+		return &plan{app: app, source: SourceInfo{Kind: oc.Kind, Detail: overrideDetail(oc)}, override: &oc}
+	}
+	if app.AppStore {
+		return &plan{app: app, source: SourceInfo{Kind: model.SourceAppStore}}
+	}
+	if app.SparkleFeed != "" {
+		return &plan{app: app, source: SourceInfo{Kind: model.SourceSparkle, Detail: app.SparkleFeed}}
+	}
+	if r, ok := recipes.Find(recipeList, app.BundleID); ok {
+		rc := r
+		if rc.Source == "electron" {
+			return &plan{app: app, source: SourceInfo{Kind: model.SourceElectron, Detail: rc.FeedURL()}, recipe: &rc}
+		}
+		return &plan{app: app, source: SourceInfo{Kind: model.SourceGitHub, Detail: rc.Repo}, recipe: &rc}
+	}
+	if d, err := source.DiscoverElectron(app.Path); err == nil && d != nil {
+		return &plan{app: app, source: SourceInfo{Kind: d.Kind, Detail: discoveryDetail(d)}, electron: d}
+	}
+	return nil
+}
+
+// Run checks every app that has a usable source, in parallel, and returns one
+// result per checked app in input order. Apps covered by an external updater
+// or with no matching source get no result.
 func Run(ctx context.Context, apps []model.InstalledApp, opts Options) []Result {
 	client := opts.Client
 	if client == nil {
@@ -76,19 +195,72 @@ func Run(ctx context.Context, apps []model.InstalledApp, opts Options) []Result 
 		recipeList, _ = recipes.All()
 	}
 
-	type target struct {
-		app    model.InstalledApp
-		recipe *recipes.Recipe
-	}
-	var targets []target
-	for _, app := range apps {
-		if app.SparkleFeed != "" {
-			targets = append(targets, target{app: app})
+	plans := make([]*plan, len(apps))
+	var caskIdx []int
+	for i, app := range apps {
+		if app.ManagedBy != "" {
 			continue
 		}
-		if r, ok := recipes.Find(recipeList, app.BundleID); ok {
-			r := r
-			targets = append(targets, target{app: app, recipe: &r})
+		p := resolveStaticPlan(app, recipeList, opts.Overrides)
+		if p != nil {
+			if p.source.Kind == model.SourceHomebrew {
+				plans[i] = p
+				caskIdx = append(caskIdx, i)
+			} else {
+				plans[i] = p
+			}
+			continue
+		}
+		// No static source: the Homebrew Cask catalog is the fallback when it
+		// is enabled for this run.
+		if opts.HomebrewURL != "" {
+			plans[i] = &plan{app: app}
+			caskIdx = append(caskIdx, i)
+		}
+	}
+	if len(caskIdx) > 0 {
+		cat, cerr := source.LoadCaskCatalog(ctx, source.HomebrewOptions{
+			CatalogURL: opts.HomebrewURL,
+			CacheDir:   opts.HomebrewCacheDir,
+			Client:     client,
+		})
+		for _, idx := range caskIdx {
+			p := plans[idx]
+			if p == nil {
+				continue
+			}
+			if cerr != nil {
+				if p.override != nil {
+					p.errMsg = "Homebrew Cask 目录暂时不可用：" + cerr.Error()
+				} else {
+					plans[idx] = nil
+				}
+				continue
+			}
+			if p.override != nil {
+				token := strings.TrimSpace(p.override.Value)
+				cask := cat.ByToken[token]
+				if cask == nil || !cask.Usable() {
+					p.errMsg = fmt.Sprintf("Homebrew Cask %q 不存在或不可用", token)
+					continue
+				}
+				p.cask = cask
+				continue
+			}
+			cask, ok := cat.MatchCask(p.app.Path)
+			if !ok {
+				plans[idx] = nil
+				continue
+			}
+			p.cask = cask
+			p.source = SourceInfo{Kind: model.SourceHomebrew, Detail: cask.Token}
+		}
+	}
+
+	var targets []plan
+	for _, p := range plans {
+		if p != nil {
+			targets = append(targets, *p)
 		}
 	}
 	results := make([]Result, len(targets))
@@ -100,28 +272,69 @@ func Run(ctx context.Context, apps []model.InstalledApp, opts Options) []Result 
 		go func() {
 			defer wg.Done()
 			defer func() { <-sem }()
-			results[i] = checkOne(ctx, client, t.app, opts.OSVersion, t.recipe, opts.GitHub)
+			results[i] = checkOne(ctx, client, t, opts)
 		}()
 	}
 	wg.Wait()
 	return results
 }
 
-func checkOne(ctx context.Context, client *http.Client, app model.InstalledApp, osVersion string, recipe *recipes.Recipe, gh source.GitHubOptions) Result {
-	res := Result{App: app}
+func checkOne(ctx context.Context, client *http.Client, p plan, opts Options) Result {
+	app := p.app
+	res := Result{App: app, Source: p.source.Kind}
+	if p.errMsg != "" {
+		res.Status = StatusError
+		res.Error = p.errMsg
+		return res
+	}
 	var (
 		latest string
 		cand   *model.UpdateCandidate
 		errMsg string
 	)
-	if recipe != nil {
-		if recipe.Source == "electron" {
-			latest, cand, errMsg = checkElectron(ctx, client, app, *recipe)
-		} else {
-			latest, cand, errMsg = checkGitHub(ctx, client, app, *recipe, gh)
+	switch p.source.Kind {
+	case model.SourceAppStore:
+		latest, cand, errMsg = checkAppStore(ctx, client, app, opts.AppStoreBase)
+	case model.SourceSparkle:
+		feedURL := app.SparkleFeed
+		if p.override != nil {
+			feedURL = p.override.Value
 		}
-	} else {
-		latest, cand, errMsg = checkSparkle(ctx, client, app, osVersion, gh)
+		latest, cand, errMsg = checkSparkleURL(ctx, client, app, feedURL, opts.OSVersion, opts.GitHub)
+	case model.SourceGitHub:
+		var r recipes.Recipe
+		switch {
+		case p.recipe != nil:
+			r = *p.recipe
+		case p.electron != nil:
+			r = recipes.Recipe{ID: "electron-auto", BundleID: app.BundleID, Repo: p.electron.Repo, Asset: source.DefaultGitHubAssetPattern}
+		case p.override != nil:
+			asset := strings.TrimSpace(p.override.Asset)
+			if asset == "" {
+				asset = source.DefaultGitHubAssetPattern
+			}
+			r = recipes.Recipe{ID: "override", BundleID: app.BundleID, Repo: strings.TrimSpace(p.override.Value), Asset: asset}
+		}
+		latest, cand, errMsg = checkGitHub(ctx, client, app, r, opts.GitHub)
+	case model.SourceElectron:
+		var feedURL, asset string
+		switch {
+		case p.recipe != nil:
+			feedURL, asset = p.recipe.FeedURL(), p.recipe.AssetPattern()
+		case p.electron != nil:
+			feedURL, asset = p.electron.FeedURL, source.DefaultElectronAssetPattern
+		case p.override != nil:
+			feedURL = strings.TrimSpace(p.override.Value)
+			asset = strings.TrimSpace(p.override.Asset)
+			if asset == "" {
+				asset = source.DefaultElectronAssetPattern
+			}
+		}
+		latest, cand, errMsg = checkElectron(ctx, client, app, feedURL, asset)
+	case model.SourceHomebrew:
+		latest, cand, errMsg = checkHomebrew(app, p.cask)
+	default:
+		errMsg = fmt.Sprintf("unsupported update source %q", p.source.Kind)
 	}
 	res.Latest = latest
 	if errMsg != "" {
@@ -142,8 +355,63 @@ func checkOne(ctx context.Context, client *http.Client, app model.InstalledApp, 
 	return res
 }
 
-func checkSparkle(ctx context.Context, client *http.Client, app model.InstalledApp, osVersion string, gh source.GitHubOptions) (latest string, cand *model.UpdateCandidate, errMsg string) {
-	feed, err := source.FetchAppcast(ctx, client, app.SparkleFeed)
+func installedCompareVersion(app model.InstalledApp) string {
+	if app.ShortVersion != "" {
+		return app.ShortVersion
+	}
+	return app.BuildVersion
+}
+
+func checkAppStore(ctx context.Context, client *http.Client, app model.InstalledApp, base string) (latest string, cand *model.UpdateCandidate, errMsg string) {
+	rel, err := source.LookupAppStore(ctx, client, base, app.BundleID)
+	if err != nil {
+		return "", nil, err.Error()
+	}
+	latest = strings.TrimSpace(rel.Version)
+	installed := installedCompareVersion(app)
+	if latest == "" || installed == "" || !version.IsNewer(latest, installed) {
+		return latest, nil, ""
+	}
+	c := model.UpdateCandidate{
+		App:          app,
+		Version:      latest,
+		ShortVersion: latest,
+		DownloadURL:  rel.TrackViewURL,
+		ReleaseNotes: rel.ReleaseNotes,
+		Source:       model.SourceAppStore,
+	}
+	if n, err := strconv.ParseInt(strings.TrimSpace(rel.FileSizeBytes), 10, 64); err == nil && n > 0 {
+		c.Size = n
+	}
+	return latest, &c, ""
+}
+
+func checkHomebrew(app model.InstalledApp, cask *source.Cask) (latest string, cand *model.UpdateCandidate, errMsg string) {
+	if cask == nil || !cask.Usable() {
+		return "", nil, "Homebrew Cask 信息不可用"
+	}
+	latest = cask.CompareVersion()
+	installed := installedCompareVersion(app)
+	if latest == "" || installed == "" || !version.IsNewer(latest, installed) {
+		return latest, nil, ""
+	}
+	digest := cask.DownloadSHA256()
+	if digest != "" {
+		digest = "sha256:" + digest
+	}
+	c := model.UpdateCandidate{
+		App:          app,
+		Version:      latest,
+		ShortVersion: latest,
+		DownloadURL:  strings.TrimSpace(cask.URL),
+		SHA256:       digest,
+		Source:       model.SourceHomebrew,
+	}
+	return latest, &c, ""
+}
+
+func checkSparkleURL(ctx context.Context, client *http.Client, app model.InstalledApp, feedURL, osVersion string, gh source.GitHubOptions) (latest string, cand *model.UpdateCandidate, errMsg string) {
+	feed, err := source.FetchAppcast(ctx, client, feedURL)
 	if err != nil {
 		return "", nil, err.Error()
 	}
@@ -188,10 +456,7 @@ func checkGitHub(ctx context.Context, client *http.Client, app model.InstalledAp
 		return "", nil, err.Error()
 	}
 	latest = source.NormalizeTag(rel.TagName)
-	installed := app.ShortVersion
-	if installed == "" {
-		installed = app.BuildVersion
-	}
+	installed := installedCompareVersion(app)
 	if installed == "" || !version.IsNewer(latest, installed) {
 		return latest, nil, ""
 	}
@@ -208,24 +473,21 @@ func checkGitHub(ctx context.Context, client *http.Client, app model.InstalledAp
 	return latest, &c, ""
 }
 
-func checkElectron(ctx context.Context, client *http.Client, app model.InstalledApp, r recipes.Recipe) (latest string, cand *model.UpdateCandidate, errMsg string) {
-	feed, err := source.FetchElectronFeed(ctx, client, r.FeedURL())
+func checkElectron(ctx context.Context, client *http.Client, app model.InstalledApp, feedURL, assetPattern string) (latest string, cand *model.UpdateCandidate, errMsg string) {
+	feed, err := source.FetchElectronFeed(ctx, client, feedURL)
 	if err != nil {
 		return "", nil, err.Error()
 	}
-	re, err := regexp.Compile(r.AssetPattern())
+	re, err := regexp.Compile(assetPattern)
 	if err != nil {
-		return "", nil, "recipe asset: " + err.Error()
+		return "", nil, "update asset: " + err.Error()
 	}
 	file, err := feed.PickFile(re)
 	if err != nil {
 		return "", nil, err.Error()
 	}
 	latest = source.NormalizeTag(feed.Version)
-	installed := app.ShortVersion
-	if installed == "" {
-		installed = app.BuildVersion
-	}
+	installed := installedCompareVersion(app)
 	if installed == "" || !version.IsNewer(latest, installed) {
 		return latest, nil, ""
 	}
@@ -241,7 +503,7 @@ func checkElectron(ctx context.Context, client *http.Client, app model.Installed
 		Size:         file.Size,
 		SHA256:       digest,
 		ReleaseNotes: feed.ReleaseNotes,
-		Source:       model.SourceRecipe,
+		Source:       model.SourceElectron,
 	}
 	return latest, &c, ""
 }

@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui/markdown"
 
 	"github.com/gexiaosen/farrier/internal/engine"
+	"github.com/gexiaosen/farrier/internal/model"
 )
 
 type markdownOptions = markdown.Options
@@ -312,7 +313,7 @@ func (a *app) appRow(r row, lr ui.ListRow) {
 		}
 	}).ContextMenu(func(m *ui.Menu) {
 		if r.Status == statusUpdate {
-			item := m.Item("更新到 " + r.Latest).Disabled(a.busy.Peek() || a.checking.Peek())
+			item := m.Item(updateButtonLabel(r)).Disabled(a.busy.Peek() || a.checking.Peek())
 			item.OnClick(func() { a.startUpgrade(r.BundleID) })
 			m.Item("跳过此版本").Disabled(a.busy.Peek()).OnClick(func() { a.skipRow(r) })
 			m.Separator()
@@ -441,8 +442,13 @@ func (a *app) rowTrailLabel(r row) string {
 // shows its size in the details pane and the source chip, so the narrow list
 // keeps only the download size there and lets version + size fit on one line.
 func rowMeta(r row) string {
+	if r.ManagedBy != "" {
+		return "由 " + r.ManagedBy + " 管理"
+	}
 	var parts []string
-	if r.Status != statusUpdate && r.Status != statusSkipped {
+	if r.Status == statusUpdate && r.Kind == model.SourceAppStore {
+		parts = append(parts, "App Store")
+	} else if r.Status != statusUpdate && r.Status != statusSkipped {
 		parts = append(parts, sourceText(r.Source))
 	}
 	if sz := sizeLabel(r.Size); sz != "" {
@@ -593,13 +599,13 @@ func (a *app) mainHeader() {
 			})
 		}, func() {
 			ui.PrimaryButton("").Label("全部更新").
-				Tooltip("更新全部可更新 App（"+ui.ShortcutText(ui.Cmd|ui.Shift, ui.KeyU)+"）").
+				Tooltip("更新全部可由 Farrier 安装的 App，App Store 应用请在详情中更新（"+ui.ShortcutText(ui.Cmd|ui.Shift, ui.KeyU)+"）").
 				Style(btnPrimaryStyle, s.Width(134)).
-				Disabled(func() bool { return a.pendingCount() == 0 || a.busy.Get() || a.checking.Get() }).
+				Disabled(func() bool { return a.upgradableCount() == 0 || a.busy.Get() || a.checking.Get() }).
 				OnClick(a.startUpgradeAll).
 				Children(func() {
 					ui.Icon(icoBolt).Style(s.Width(14), s.Height(14))
-					ui.Text(func() string { return fmt.Sprintf("全部更新 (%d)", a.pendingCount()) }).Style(s.Of(s.NoWrap(true), s.FontFeatures("tnum")))
+					ui.Text(func() string { return fmt.Sprintf("全部更新 (%d)", a.upgradableCount()) }).Style(s.Of(s.NoWrap(true), s.FontFeatures("tnum")))
 				})
 		})
 	})

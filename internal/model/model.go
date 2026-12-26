@@ -10,12 +10,49 @@ type SourceKind string
 const (
 	// SourceSparkle is an app's own Sparkle appcast feed (SUFeedURL).
 	SourceSparkle SourceKind = "sparkle"
-	// SourceGitHub is a GitHub Releases repository mapped by a recipe.
+	// SourceGitHub is a GitHub Releases repository mapped by a recipe or an
+	// override.
 	SourceGitHub SourceKind = "github"
-	// SourceRecipe is any other recipe-driven source (direct URL, Homebrew
-	// cask API, ...).
+	// SourceElectron is an electron-updater latest-mac.yml feed, either
+	// configured by a recipe, discovered from app-update.yml or overridden.
+	SourceElectron SourceKind = "electron"
+	// SourceAppStore is an app installed from the Mac App Store. Updates are
+	// checked through iTunes lookup and handed off to the App Store.
+	SourceAppStore SourceKind = "appstore"
+	// SourceHomebrew is a Homebrew Cask matched through the cask catalog.
+	SourceHomebrew SourceKind = "homebrew"
+	// SourceRecipe is a generic recipe-driven source.
 	SourceRecipe SourceKind = "recipe"
 )
+
+// Label is the short human-readable name of a source kind.
+func (k SourceKind) Label() string {
+	switch k {
+	case SourceSparkle:
+		return "Sparkle"
+	case SourceGitHub:
+		return "GitHub"
+	case SourceElectron:
+		return "Electron"
+	case SourceAppStore:
+		return "App Store"
+	case SourceHomebrew:
+		return "Homebrew"
+	case SourceRecipe:
+		return "Recipe"
+	default:
+		return string(k)
+	}
+}
+
+// SourceOverride is a user-supplied update source for one app. It takes
+// precedence over every automatic source and is kept in the store.
+type SourceOverride struct {
+	BundleID string     `json:"bundle_id"`
+	Kind     SourceKind `json:"kind"`            // sparkle, github, electron, appstore
+	Value    string     `json:"value,omitempty"` // feed URL, owner/repo, or empty for appstore
+	Asset    string     `json:"asset,omitempty"` // optional regexp for github/electron asset picking
+}
 
 // InstalledApp is an application bundle found on disk, with the signature
 // facts verification needs later.
@@ -30,6 +67,12 @@ type InstalledApp struct {
 	SparkleFeed   string `json:"sparkle_feed,omitempty"`
 	SparklePubKey string `json:"sparkle_pubkey,omitempty"`
 	MinOS         string `json:"min_os,omitempty"`
+	// AppStore is true when the bundle carries a Mac App Store receipt or
+	// iPad-on-Mac iTunesMetadata.plist.
+	AppStore bool `json:"app_store,omitempty"`
+	// ManagedBy names an external updater that owns the app (Setapp,
+	// Microsoft AutoUpdate, Adobe Creative Cloud, ...).
+	ManagedBy string `json:"managed_by,omitempty"`
 	// SkippedVersion is the update version the user chose to skip (user
 	// state kept in the store, not read from the bundle).
 	SkippedVersion string `json:"skipped_version,omitempty"`

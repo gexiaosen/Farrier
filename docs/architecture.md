@@ -110,6 +110,15 @@ type InstalledApp struct {
 	SparkleFeed   string // SUFeedURL
 	SparklePubKey string // SUPublicEDKey
 	MinOS         string
+	AppStore      bool   // Contents/_MASReceipt 或 Wrapper/iTunesMetadata.plist
+	ManagedBy     string // Setapp / Adobe Creative Cloud / Microsoft AutoUpdate
+}
+
+type SourceOverride struct {
+	BundleID string
+	Kind     SourceKind // sparkle | github | electron | appstore | homebrew
+	Value    string     // feed URL、owner/repo，或 cask token / appstore 可为空
+	Asset    string     // github / electron 可选 asset 正则
 }
 
 type UpdateCandidate struct {
@@ -120,11 +129,11 @@ type UpdateCandidate struct {
 	SHA256       string
 	EdSignature  string
 	ReleaseNotes string
-	Source       SourceKind // Sparkle | GitHub | Recipe
+	Source       SourceKind // Sparkle | GitHub | Electron | AppStore | Homebrew | Recipe
 }
 ```
 
-SQLite `schema v2`（v2 新增 `apps.latest_size`；`store.migrate` 支持 v0/v1→v2 并拒绝更新版本）：
+SQLite `schema v4`（v2 加 `apps.latest_size`；v3 加 `app_store` / `managed_by` 与 `source_overrides`；v4 加 `apps.last_error`；`store.migrate` 支持 v0–v3 → v4 并拒绝更新版本）：
 
 ```sql
 CREATE TABLE apps (
@@ -134,7 +143,14 @@ CREATE TABLE apps (
   latest_version TEXT, latest_url TEXT, latest_notes TEXT,
   latest_size INTEGER NOT NULL DEFAULT 0,
   skipped_version TEXT, ignored INTEGER DEFAULT 0,
-  last_scanned_at INTEGER, last_checked_at INTEGER
+  last_scanned_at INTEGER, last_checked_at INTEGER,
+  app_store INTEGER NOT NULL DEFAULT 0, managed_by TEXT NOT NULL DEFAULT '',
+  last_error TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE source_overrides (
+  bundle_id TEXT PRIMARY KEY, kind TEXT NOT NULL,
+  value TEXT NOT NULL DEFAULT '', asset TEXT NOT NULL DEFAULT '',
+  updated_at INTEGER NOT NULL
 );
 CREATE TABLE history (
   id INTEGER PRIMARY KEY, bundle_id TEXT, from_version TEXT, to_version TEXT,
@@ -175,12 +191,12 @@ Helper 结果（原子写入 `result_path`）：
 
 **检查（check）**
 1. `scan`：发现 App → 读 plist / 签名信息 → 入库
-2. 匹配源：有 `SUFeedURL` → Sparkle appcast（自家 App 即 GitHub Releases 托管的 appcast，走这条；若 releaseNotesLink 指向 GitHub Release 标签页，再抓取 Release 正文替换链接）；否则按 bundle id 查内置配方——`source: github` 走 GitHub Releases `/releases/latest`（asset 正则选包，digest 进校验链，ETag 缓存），`source: electron` 读 `latest-mac.yml`（选匹配 asset，取其中 sha256/size/releaseNotes）；都没有 → 无源（标记"无法检测"）
-3. 各源并发（≤8）拉取 → 选最高兼容版本 → 与已装版本比较
-4. 写回 `apps.latest_*`，输出候选列表
+2. 匹配源（只取最高优先源）：`source_overrides` 手动覆盖 → 带 Mac App Store 收据 → `SUFeedURL` Sparkle appcast（自家 App 即 GitHub Releases 托管的 appcast，走这条；若 releaseNotesLink 指向 GitHub Release 标签页，再抓取 Release 正文替换链接）→ 内置配方（`github` 走 `/releases/latest`，`electron` 读 `latest-mac.yml`）→ bundle 内 `app-update.yml` 自动发现（generic/s3/github）→ Homebrew Cask 目录（仅当还有未覆盖、未托管 App 时拉取 `formulae.brew.sh/api/cask.json`，按 `.app` artifact 名唯一匹配，`url + sha256` 进校验链）。Setapp / Adobe Creative Cloud / Microsoft AutoUpdate 标记为「外部管理」，不直接替换也不参与批量更新；都没有 → 无源/未覆盖（不报错、不猜）
+3. 各源并发（≤8）拉取 → 选最高兼容版本 → 与已装版本比较；App Store 只查询版本并给出 store URL，检查错误会持久化到 `apps.last_error`，下一次成功检查或清空最新版本时清除
+4. 写回 `apps.latest_*` / `last_error`，输出候选列表
 
 **升级（upgrade）**
-1. 发起 upgrade（CLI / UI）
+1. 发起 upgrade（CLI / UI）；App Store 应用不下载，返回 `ErrHandoff` 并打开/提示商店 URL；外部管理应用被拒绝并提示管理方
 2. 下载到 `~/Library/Caches/Farrier/downloads/<bundle_id>/<version>/`（重试 3 次，仅 HTTPS；下载中写 `.part` 与 `.meta` 记录 URL/ETag/Last-Modified/总长，暂停时保留，继续时带 `Range` + `If-Range` 续传并校验 206 `Content-Range`，源站不支持或文件变化则自动重下；取消时删除 `.part` 与缓存目录）
 3. 过校验链（第 8 节），任何一步失败 → 终止并报人话
 4. 写 job 文件 → 启动 `farrier-helper`（detached，独立会话，日志追加 `~/Library/Logs/Farrier/helper.log`）→ 轮询 result 文件
@@ -255,7 +271,7 @@ Idle → Checking → UpdateAvailable → Downloading → Verifying → Ready
 ## 12. 非目标（明确不做）
 
 - 不做应用商店 / 卸载器（P0）
-- 不管 App Store / MSIX 商店应用
+- App Store 应用只检查和交回商店更新，不下载、不覆盖 MAS 副本；不处理 MSIX 商店应用
 - P0 不支持 `.pkg` 安装包
 - 不做服务端、账号、遥测、云同步
 - 不做依赖解析，不替代 brew / winget

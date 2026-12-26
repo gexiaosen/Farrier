@@ -60,12 +60,16 @@ step (M4).`,
 			if err != nil {
 				return err
 			}
-			if !check.HasSource(app, nil) {
-				return fmt.Errorf("%s has no update source: no Sparkle feed and no built-in recipe", app.Name)
+			opts, err := cliCheckOptions(st)
+			if err != nil {
+				return err
 			}
-
-			res := check.Run(ctx, []model.InstalledApp{app}, check.Options{OSVersion: host.OSVersion()})[0]
+			results := check.Run(ctx, []model.InstalledApp{app}, opts)
 			w := cmd.OutOrStdout()
+			if len(results) == 0 {
+				return fmt.Errorf("%s has no update source", app.Name)
+			}
+			res := results[0]
 			switch res.Status {
 			case check.StatusError:
 				return fmt.Errorf("check %s: %s", app.Name, res.Error)
@@ -78,6 +82,9 @@ step (M4).`,
 			}
 
 			cand := *res.Candidate
+			if cand.Source == model.SourceAppStore {
+				return fmt.Errorf("%s 由 App Store 更新，请打开 App Store 更新：%s", app.Name, cand.DownloadURL)
+			}
 			if !*jsonOut {
 				fmt.Fprintf(w, "%s %s → %s\n", app.Name, displayVersion(app), candidateVersion(cand))
 				fmt.Fprintf(w, "  downloading %s\n", cand.DownloadURL)

@@ -135,6 +135,8 @@ func (f *fakeBackend) CleanBackups() (int64, error) {
 
 func (f *fakeBackend) Apps() ([]model.InstalledApp, error) { return f.apps, nil }
 
+func (f *fakeBackend) Overrides() ([]model.SourceOverride, error) { return nil, nil }
+
 func (f *fakeBackend) States() (map[string]store.AppState, error) {
 	out := make(map[string]store.AppState, len(f.states))
 	for k, v := range f.states {
@@ -1630,5 +1632,87 @@ func TestContinueAlertDuringRunningBatchIsQueued(t *testing.T) {
 	}
 	if u := tt.Untracked(); len(u) > 0 {
 		t.Errorf("untracked signal reads: %v", u)
+	}
+}
+
+func TestAppStoreAndManagedRows(t *testing.T) {
+	apps := []model.InstalledApp{
+		{BundleID: "com.example.mas", Name: "MAS App", Path: "/Applications/MAS App.app", ShortVersion: "1.0", AppStore: true},
+		{BundleID: "com.example.setapp", Name: "Setapp App", Path: "/Applications/Setapp App.app", ShortVersion: "1.0", ManagedBy: "Setapp", SparkleFeed: "https://example.com/feed.xml"},
+		{BundleID: "com.example.homebrew", Name: "Brew App", Path: "/Applications/Brew App.app", ShortVersion: "1.0"},
+		{BundleID: "com.example.override", Name: "Override App", Path: "/Applications/Override App.app", ShortVersion: "1.0"},
+	}
+	states := map[string]store.AppState{
+		"com.example.mas": {
+			LatestVersion: "2.0", LatestURL: "https://apps.apple.com/cn/app/id42",
+			Source: "appstore", LastCheckedAt: testCheckedAt,
+		},
+		"com.example.setapp": {LatestVersion: "9.0", Source: "sparkle", LastCheckedAt: testCheckedAt},
+		"com.example.homebrew": {
+			LatestVersion: "3.0", LatestURL: "https://example.com/Brew-3.dmg",
+			Source: "homebrew", LastCheckedAt: testCheckedAt,
+		},
+	}
+	overrides := []model.SourceOverride{{BundleID: "com.example.override", Kind: model.SourceGitHub, Value: "acme/app", Asset: `\.dmg$`}}
+	rows := buildRows(apps, states, nil, nil, overrides)
+	if len(rows) != 4 {
+		t.Fatalf("rows = %d", len(rows))
+	}
+	byID := map[string]row{}
+	for _, r := range rows {
+		byID[r.BundleID] = r
+	}
+	if r := byID["com.example.mas"]; r.Kind != model.SourceAppStore || r.Source != "App Store" || r.Status != statusUpdate ||
+		r.LatestURL != "https://apps.apple.com/cn/app/id42" || updateButtonLabel(r) != "在 App Store 更新" {
+		t.Errorf("mas row = %+v", r)
+	}
+	if r := byID["com.example.setapp"]; r.Status != statusUnchecked || r.ManagedBy != "Setapp" || r.Source != "" || r.Err != "" {
+		t.Errorf("managed row = %+v", r)
+	}
+	if r := byID["com.example.homebrew"]; r.Kind != model.SourceHomebrew || r.Source != "Homebrew" || r.Status != statusUpdate {
+		t.Errorf("homebrew fallback row = %+v", r)
+	}
+	if r := byID["com.example.override"]; r.Kind != model.SourceGitHub || r.Source != "GitHub" || r.Status != statusUnchecked {
+		t.Errorf("override row = %+v", r)
+	}
+	// A failed check saved in the store stays an error after a reload instead
+	// of being mistaken for up to date.
+	failedRows := buildRows(
+		[]model.InstalledApp{{BundleID: "com.example.failed", Name: "Failed", Path: "/Applications/Failed.app", ShortVersion: "1.0", AppStore: true}},
+		map[string]store.AppState{"com.example.failed": {Source: "appstore", LastError: "App Store 没有找到 com.example.failed", LastCheckedAt: testCheckedAt}},
+		nil, nil, nil,
+	)
+	if len(failedRows) != 1 || failedRows[0].Status != statusError || failedRows[0].Err == "" {
+		t.Errorf("persisted error row = %+v", failedRows)
+	}
+
+	// App Store updates are handed to the store and excluded from 全部更新;
+	// managed apps are refused before touching the backend.
+	fb := &fakeBackend{
+		prefs:  settings.Default(),
+		apps:   apps,
+		states: states,
+	}
+	a := newApp(fb)
+	if a.pendingCount() != 2 {
+		t.Errorf("pendingCount = %d, want 2", a.pendingCount())
+	}
+	if a.upgradableCount() != 1 {
+		t.Errorf("upgradableCount = %d, want 1 (only Homebrew)", a.upgradableCount())
+	}
+	a.startUpgrade("com.example.mas")
+	a.startUpgrade("com.example.setapp")
+	if len(fb.upgrades) != 0 {
+		t.Errorf("handoff/managed apps started upgrades: %v", fb.upgrades)
+	}
+
+	tt := newTestTester(a)
+	if !tt.HasText("在 App Store 更新") || !tt.HasText("App Store") {
+		t.Errorf("App Store action missing: %q", tt.Texts())
+	}
+	mustClick(t, tt, "全部")
+	mustClick(t, tt, "Setapp App")
+	if !tt.HasText("由 Setapp 管理") || !tt.HasText("外部管理") {
+		t.Errorf("managed status missing: %q", tt.Texts())
 	}
 }

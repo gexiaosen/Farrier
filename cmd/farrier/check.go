@@ -13,6 +13,7 @@ import (
 
 	"github.com/gexiaosen/farrier/internal/check"
 	"github.com/gexiaosen/farrier/internal/engine"
+	"github.com/gexiaosen/farrier/internal/model"
 )
 
 // checkOutput is the shape of `farrier check --json`.
@@ -29,8 +30,9 @@ func newCheck(jsonOut *bool) *cobra.Command {
 		Use:   "check",
 		Short: "Ask each app's update feed whether a newer version exists",
 		Long: `Check asks every app with an update source whether a newer version is
-available for this system: the app's own Sparkle feed when it has one,
-otherwise a built-in recipe that maps it to a GitHub Releases repository.
+available for this system. Sources are tried by authority: a manual override,
+the Mac App Store receipt, the app's Sparkle feed, a built-in recipe, update
+metadata inside an Electron bundle, and finally the Homebrew Cask catalog.
 Results are saved so list, info and upgrade know about them.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -71,12 +73,15 @@ Results are saved so list, info and upgrade know about them.`,
 
 func printCheck(w io.Writer, out checkOutput) {
 	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(tw, "NAME\tINSTALLED\tLATEST\tSTATUS")
+	fmt.Fprintln(tw, "NAME\tINSTALLED\tLATEST\tSOURCE\tSTATUS")
 	for _, r := range out.Results {
 		status := "up to date"
 		switch r.Status {
 		case check.StatusUpdateAvailable:
 			status = "update available"
+			if r.Source == model.SourceAppStore {
+				status = "update in App Store"
+			}
 		case check.StatusSkipped:
 			status = "skipped"
 		case check.StatusError:
@@ -89,7 +94,11 @@ func printCheck(w io.Writer, out checkOutput) {
 		if latest == "" {
 			latest = "—"
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", r.App.Name, displayVersion(r.App), latest, status)
+		src := r.Source.Label()
+		if src == "" {
+			src = "—"
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", r.App.Name, displayVersion(r.App), latest, src, status)
 	}
 	tw.Flush()
 	fmt.Fprintf(w, "\n%d checked: %d update(s) available, %d skipped, %d error(s)\n", out.Checked, out.Updates, out.Skipped, out.Errors)

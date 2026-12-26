@@ -30,6 +30,10 @@ import (
 // app is one the user chose to skip.
 var ErrSkipped = errors.New("skipped")
 
+// ErrHandoff is returned by Upgrade (wrapped) when the update belongs to an
+// external manager such as the Mac App Store and must be installed there.
+var ErrHandoff = errors.New("external updater handoff")
+
 // Engine ties the store to the update sources. The zero value is not
 // usable; start from Open or fill the fields of a literal.
 type Engine struct {
@@ -40,6 +44,10 @@ type Engine struct {
 	Client    *http.Client         // nil uses the default https-only clients
 	CacheDir  string               // download/staging root; "" means config.CacheDir()
 	Now       func() time.Time     // nil means time.Now
+	// AppStoreBase and HomebrewURL override the public endpoints; tests and
+	// self-hosted mirrors set them to a local server. "" means the default.
+	AppStoreBase string
+	HomebrewURL  string
 
 	mu    sync.RWMutex
 	prefs *settings.Settings // nil until loaded or saved; literal engines see defaults
@@ -116,27 +124,62 @@ func (e *Engine) Check(ctx context.Context) ([]check.Result, error) {
 		}
 	}
 	gh, client, _ := e.sourceSnapshot()
-	results := check.Run(ctx, apps, check.Options{
-		OSVersion: e.OSVersion,
-		Recipes:   e.Recipes,
-		GitHub:    gh,
-		Client:    client,
-	})
+	opts, err := e.checkOptions(gh, client)
+	if err != nil {
+		return nil, err
+	}
+	results := check.Run(ctx, apps, opts)
 	now := e.now()
 	for _, r := range results {
+		if r.Status == check.StatusError {
+			if err := e.Store.SaveCheckError(r.App.BundleID, r.Source, r.Error, now); err != nil {
+				return nil, err
+			}
+			continue
+		}
 		var ver, url, notes string
 		var size int64
-		var src model.SourceKind
-		switch r.Status {
-		case check.StatusUpdateAvailable, check.StatusSkipped:
-			ver, url, notes, src = r.Latest, r.Candidate.DownloadURL, r.Candidate.ReleaseNotes, r.Candidate.Source
+		src := r.Source
+		if r.Status == check.StatusUpdateAvailable || r.Status == check.StatusSkipped {
+			ver, url, notes = r.Latest, r.Candidate.DownloadURL, r.Candidate.ReleaseNotes
 			size = r.Candidate.Size
+			if r.Candidate.Source != "" {
+				src = r.Candidate.Source
+			}
 		}
 		if err := e.Store.SaveCheck(r.App.BundleID, ver, url, notes, size, src, now); err != nil {
 			return nil, err
 		}
 	}
 	return results, nil
+}
+
+// Overrides returns the user's manual source overrides.
+func (e *Engine) Overrides() ([]model.SourceOverride, error) {
+	return e.Store.Overrides()
+}
+
+// checkOptions builds the checker options shared by Check and Upgrade,
+// including source overrides and the Homebrew cask catalog cache.
+func (e *Engine) checkOptions(gh source.GitHubOptions, client *http.Client) (check.Options, error) {
+	overrides, err := e.Store.Overrides()
+	if err != nil {
+		return check.Options{}, err
+	}
+	homebrewURL := e.HomebrewURL
+	if homebrewURL == "" {
+		homebrewURL = source.DefaultCaskCatalogURL
+	}
+	return check.Options{
+		OSVersion:        e.OSVersion,
+		Recipes:          e.Recipes,
+		GitHub:           gh,
+		Client:           client,
+		Overrides:        overrides,
+		AppStoreBase:     e.AppStoreBase,
+		HomebrewURL:      homebrewURL,
+		HomebrewCacheDir: filepath.Join(e.cacheRoot(), "homebrew"),
+	}, nil
 }
 
 // States returns the stored check/skip state of every scanned app.
