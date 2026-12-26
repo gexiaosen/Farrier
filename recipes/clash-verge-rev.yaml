@@ -1,0 +1,8 @@
+# Clash Verge Rev — GitHub Releases (Tauri)
+id: clash-verge-rev
+name: Clash Verge Rev
+bundle_id: io.github.clash-verge-rev.clash-verge-rev
+source: github
+repo: clash-verge-rev/clash-verge-rev
+asset: '_aarch64\.dmg$'
+asset_amd64: '_x64\.dmg$'

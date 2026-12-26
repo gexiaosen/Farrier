@@ -21,6 +21,7 @@ import (
 	"github.com/gexiaosen/farrier/internal/scan"
 	"github.com/gexiaosen/farrier/internal/source"
 	"github.com/gexiaosen/farrier/internal/store"
+	"github.com/gexiaosen/farrier/recipes"
 )
 
 // version is stamped at build time: -ldflags "-X main.version=0.1.0".
@@ -48,7 +49,8 @@ download's signature and swaps it in.`,
 		SilenceErrors: true,
 	}
 	root.PersistentFlags().BoolVar(&jsonOut, "json", false, "print JSON instead of a table")
-	root.AddCommand(newList(&jsonOut), newCheck(&jsonOut), newVerify(&jsonOut), newUpgrade(&jsonOut))
+	root.AddCommand(newList(&jsonOut), newCheck(&jsonOut), newVerify(&jsonOut), newUpgrade(&jsonOut),
+		newSkip(&jsonOut), newInfo(&jsonOut), newDoctor(&jsonOut))
 	return root
 }
 
@@ -96,10 +98,11 @@ func writeJSON(w io.Writer, v any) error {
 }
 
 func printList(w io.Writer, apps []model.InstalledApp) {
+	list, _ := recipes.All()
 	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(tw, "NAME\tVERSION\tSOURCE\tBUNDLE ID")
 	for _, a := range apps {
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", a.Name, displayVersion(a), sourceLabel(a), a.BundleID)
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", a.Name, displayVersion(a), sourceLabel(a, list), a.BundleID)
 	}
 	tw.Flush()
 	fmt.Fprintf(w, "\n%d apps\n", len(apps))
@@ -115,9 +118,12 @@ func displayVersion(a model.InstalledApp) string {
 	return "—"
 }
 
-func sourceLabel(a model.InstalledApp) string {
+func sourceLabel(a model.InstalledApp, list []recipes.Recipe) string {
 	if a.SparkleFeed != "" {
 		return string(model.SourceSparkle)
+	}
+	if _, ok := recipes.Find(list, a.BundleID); ok {
+		return string(model.SourceGitHub)
 	}
 	return "—"
 }

@@ -61,10 +61,13 @@
 - [x] 真机实测（2026-12-26，`--relaunch=false` 不在本机打开 App）：IINA 1.5.1 → 1.5.2（112 MB dmg，7 项校验过，约 56s）；Ladybird 2026.47.7 → 2026.52.0（84 MB dmg，约 44s）。两次均：`/Applications` 已换成新版、备份留在 `~/Library/Application Support/Farrier/backups/`、DB short/build 版本刷新、`latest_*` 清空、`history` 记 `ok`、staging 清掉
 
 ### M5 GitHub 源 + 配方（W2 末–W3 初）
-- [ ] `recipes/*.yaml` + JSON Schema；`go:embed` 内置若干条（含自家 App）
-- [ ] `internal/source/github.go`：`/releases/latest`、asset 正则、`digest` 校验、ETag 缓存、`GITHUB_TOKEN` 可选
-- [ ] CLI：`skip` / `info` / `doctor`
-- [ ] `farrier upgrade --all` 串行版
+- [x] `recipes/`（Go 包）：`*.yaml` + `schema.json` 用 `go:embed` 内置；类型化校验（未知字段/重复 id/非法正则/非法 repo 都报错）；内置 4 条：clash-verge-rev、flclash（仓库已改名 concord-net/FlClash）、readest、tingo；支持 `asset_amd64` 给 Intel Mac 换资产名
+  - 自家 App（MiscKit / Selected / Triwarden）用 GitHub Releases 托管的 Sparkle appcast，已由 Sparkle 源覆盖（有 `SUFeedURL` 优先 Sparkle），不重复加配方
+- [x] `internal/source/github.go`：`GET /repos/{owner}/{repo}/releases/latest`、Accept `application/vnd.github+json`、asset 正则选资产（`PickAsset` 无匹配时列出资产名）、`digest`(sha256) 直传校验链、ETag 缓存（`<cache>/github/<owner>__<repo>.json`，304 回缓存不耗配额）、`GITHUB_TOKEN` / `GH_TOKEN` 可选、404/限流（带 reset 时间与设 token 提示）/5xx 人话错误、仅 HTTPS
+- [x] `internal/check`：无 Sparkle feed 的 App 按 bundle id 匹配配方；新增 `skipped` 状态（`skipped_version` 命中 candidate）；`HasSource()` 共用于 list / upgrade / doctor
+- [x] CLI：`farrier skip <app> [--clear]`、`farrier info <app> [--json]`（已装信息 / 来源与配方 / 待装更新 / skip / 更新说明 / 安装历史）、`farrier doctor [--json]`（OS、目录可写、数据库与统计、配方命中数、helper 路径、App Management 探测写 `/Applications`、GitHub token、staging 残留、备份大小）
+- [x] `farrier upgrade --all` 串行版（`--json` 汇总 upgraded/up_to_date/skipped/failed；失败不中断后续；`skip` 的 App 跳过）
+- [x] 真机实测（2026-12-26）：`farrier check` 21 个源（17 Sparkle + 4 配方）→ 4 个 GitHub App 全检到：Clash Verge 2.6.0 已最新、FlClash 0.9.6→0.9.7、Readest 0.12.20→0.12.26、Tingo 0.6.1→0.8.1；`farrier upgrade tingo --relaunch=false` → 14.6 MB dmg（sha256 digest ✓、team id ✓）约 17s 升级成功，备份保留、DB 刷新、history `ok`；`skip`→`check` 显示 skipped→`--clear` 正常；`doctor` 全 ✓（仅 staging 2 个 verify 残留 `!`）。`upgrade --all` 未在本机全量跑（避免一次批量改大量真实 App），逻辑复用已测的单 App 路径
 
 ### M6 MyGo UI（W3）
 - [ ] `app/`：MyGo 工程（Web 前端为主，托盘用 MyGo API）

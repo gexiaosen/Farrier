@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"text/tabwriter"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 	"github.com/gexiaosen/farrier/internal/host"
 	"github.com/gexiaosen/farrier/internal/model"
 	"github.com/gexiaosen/farrier/internal/scan"
+	"github.com/gexiaosen/farrier/internal/source"
 	"github.com/gexiaosen/farrier/internal/store"
 )
 
@@ -24,6 +26,7 @@ import (
 type checkOutput struct {
 	Checked int            `json:"checked"`
 	Updates int            `json:"updates"`
+	Skipped int            `json:"skipped"`
 	Errors  int            `json:"errors"`
 	Results []check.Result `json:"results"`
 }
@@ -32,9 +35,10 @@ func newCheck(jsonOut *bool) *cobra.Command {
 	return &cobra.Command{
 		Use:   "check",
 		Short: "Ask each app's update feed whether a newer version exists",
-		Long: `Check asks the Sparkle feed of every app that has one whether a newer
-version is available for this system. Results are saved so list and the
-app know about them.`,
+		Long: `Check asks every app with an update source whether a newer version is
+available for this system: the app's own Sparkle feed when it has one,
+otherwise a built-in recipe that maps it to a GitHub Releases repository.
+Results are saved so list, info and upgrade know about them.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt)
@@ -63,7 +67,10 @@ app know about them.`,
 				}
 			}
 
-			results := check.Run(ctx, apps, check.Options{OSVersion: host.OSVersion()})
+			results := check.Run(ctx, apps, check.Options{
+				OSVersion: host.OSVersion(),
+				GitHub:    source.GitHubOptions{CacheDir: filepath.Join(config.CacheDir(), "github")},
+			})
 			now := time.Now()
 			out := checkOutput{Checked: len(results), Results: results}
 			for i := range results {
@@ -73,6 +80,9 @@ app know about them.`,
 				switch r.Status {
 				case check.StatusUpdateAvailable:
 					out.Updates++
+					ver, url, notes, src = r.Latest, r.Candidate.DownloadURL, r.Candidate.ReleaseNotes, r.Candidate.Source
+				case check.StatusSkipped:
+					out.Skipped++
 					ver, url, notes, src = r.Latest, r.Candidate.DownloadURL, r.Candidate.ReleaseNotes, r.Candidate.Source
 				case check.StatusError:
 					out.Errors++
@@ -100,6 +110,8 @@ func printCheck(w io.Writer, out checkOutput) {
 		switch r.Status {
 		case check.StatusUpdateAvailable:
 			status = "update available"
+		case check.StatusSkipped:
+			status = "skipped"
 		case check.StatusError:
 			status = "error: " + r.Error
 			if runes := []rune(status); len(runes) > 72 {
@@ -113,5 +125,5 @@ func printCheck(w io.Writer, out checkOutput) {
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", r.App.Name, displayVersion(r.App), latest, status)
 	}
 	tw.Flush()
-	fmt.Fprintf(w, "\n%d checked: %d update(s) available, %d error(s)\n", out.Checked, out.Updates, out.Errors)
+	fmt.Fprintf(w, "\n%d checked: %d update(s) available, %d skipped, %d error(s)\n", out.Checked, out.Updates, out.Skipped, out.Errors)
 }

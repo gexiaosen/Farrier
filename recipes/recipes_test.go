@@ -1,0 +1,95 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package recipes
+
+import (
+	"strings"
+	"testing"
+	"testing/fstest"
+)
+
+func TestAll(t *testing.T) {
+	list, err := All()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) < 4 {
+		t.Fatalf("got %d built-in recipes, want at least 4", len(list))
+	}
+	ids := map[string]bool{}
+	for _, r := range list {
+		if ids[r.ID] {
+			t.Errorf("duplicate recipe id %q", r.ID)
+		}
+		ids[r.ID] = true
+		if r.Source != "" && r.Source != "github" {
+			t.Errorf("recipe %s: source = %q", r.ID, r.Source)
+		}
+	}
+	for _, want := range []string{"clash-verge-rev", "flclash", "readest", "tingo"} {
+		if !ids[want] {
+			t.Errorf("built-in recipe %q is missing", want)
+		}
+	}
+}
+
+func TestFind(t *testing.T) {
+	list, err := All()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, ok := Find(list, "io.github.tancheng33.tingo")
+	if !ok || r.ID != "tingo" {
+		t.Errorf("Find(tingo) = %+v, %v", r, ok)
+	}
+	if _, ok := Find(list, "com.example.nope"); ok {
+		t.Error("Find found a recipe for an unknown bundle id")
+	}
+}
+
+func TestValidate(t *testing.T) {
+	good := Recipe{ID: "demo", BundleID: "com.example.demo", Repo: "owner/name", Asset: `\.dmg$`}
+	if err := good.Validate(); err != nil {
+		t.Fatalf("good recipe: %v", err)
+	}
+	tests := []struct {
+		name string
+		edit func(*Recipe)
+		want string
+	}{
+		{"bad id", func(r *Recipe) { r.ID = "Demo_App" }, "id"},
+		{"no bundle id", func(r *Recipe) { r.BundleID = "" }, "bundle_id"},
+		{"bad source", func(r *Recipe) { r.Source = "sparkle" }, "source"},
+		{"bad repo", func(r *Recipe) { r.Repo = "just-a-name" }, "repo"},
+		{"no asset", func(r *Recipe) { r.Asset = "" }, "asset"},
+		{"bad regexp", func(r *Recipe) { r.Asset = "(" }, "asset"},
+		{"bad amd64 regexp", func(r *Recipe) { r.AssetAMD64 = "[" }, "asset_amd64"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := good
+			tt.edit(&r)
+			err := r.Validate()
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("Validate = %v, want an error mentioning %q", err, tt.want)
+			}
+		})
+	}
+}
+
+func TestLoadFSRejectsUnknownFieldsAndDuplicates(t *testing.T) {
+	fsys := fstest.MapFS{
+		"a.yaml": {Data: []byte("id: demo\nbundle_id: com.example.demo\nrepo: a/b\nasset: x\ntypo_field: 1\n")},
+	}
+	if _, err := LoadFS(fsys); err == nil || !strings.Contains(err.Error(), "typo_field") {
+		t.Errorf("unknown field: err = %v", err)
+	}
+
+	dup := fstest.MapFS{
+		"a.yaml": {Data: []byte("id: demo\nbundle_id: com.example.a\nrepo: a/b\nasset: x\n")},
+		"b.yaml": {Data: []byte("id: demo\nbundle_id: com.example.b\nrepo: c/d\nasset: y\n")},
+	}
+	if _, err := LoadFS(dup); err == nil || !strings.Contains(err.Error(), "duplicate id") {
+		t.Errorf("duplicate id: err = %v", err)
+	}
+}

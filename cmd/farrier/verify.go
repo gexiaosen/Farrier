@@ -59,8 +59,8 @@ step (M4).`,
 			if err != nil {
 				return err
 			}
-			if app.SparkleFeed == "" {
-				return fmt.Errorf("%s has no Sparkle update feed yet (GitHub sources arrive in M5)", app.Name)
+			if !check.HasSource(app, nil) {
+				return fmt.Errorf("%s has no update source: no Sparkle feed and no built-in recipe", app.Name)
 			}
 
 			res := check.Run(ctx, []model.InstalledApp{app}, check.Options{OSVersion: host.OSVersion()})[0]

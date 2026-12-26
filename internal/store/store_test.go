@@ -149,3 +149,59 @@ func TestSyncAppsEmpty(t *testing.T) {
 		t.Errorf("got %d apps after empty sync, want 0", len(got))
 	}
 }
+
+func TestStateSkipHistoryStats(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "farrier.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	at := time.Unix(1_800_000_000, 0)
+	if err := s.SyncApps([]model.InstalledApp{{BundleID: "com.example.a", Name: "Alpha", Path: "/Applications/Alpha.app", ShortVersion: "1.0"}}, at); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveCheck("com.example.a", "2.0", "https://example.com/a.dmg", "notes", model.SourceGitHub, at); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetSkipped("com.example.a", "2.0"); err != nil {
+		t.Fatal(err)
+	}
+	state, err := s.State("com.example.a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state.LatestVersion != "2.0" || state.LatestURL != "https://example.com/a.dmg" || state.LatestNotes != "notes" ||
+		state.Source != "github" || state.SkippedVersion != "2.0" || state.LastCheckedAt != at.Unix() {
+		t.Errorf("state = %+v", state)
+	}
+	if err := s.SetSkipped("com.example.missing", "1.0"); err == nil {
+		t.Error("SetSkipped on an unknown app succeeded")
+	}
+	if err := s.SaveHistory("com.example.a", "1.0", "2.0", "ok", "", at); err != nil {
+		t.Fatal(err)
+	}
+	hist, err := s.History("com.example.a", 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hist) != 1 || hist[0].From != "1.0" || hist[0].To != "2.0" || hist[0].Status != "ok" || hist[0].At != at.Unix() {
+		t.Errorf("history = %+v", hist)
+	}
+	stats, err := s.Stats()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.Apps != 1 || stats.SparkleApps != 0 || stats.PendingUpdates != 1 || stats.HistoryRows != 1 || stats.LastCheckedAt != at.Unix() {
+		t.Errorf("stats = %+v", stats)
+	}
+	if err := s.ClearLatest("com.example.a"); err != nil {
+		t.Fatal(err)
+	}
+	state, err = s.State("com.example.a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state.LatestVersion != "" || state.SkippedVersion != "" {
+		t.Errorf("state after ClearLatest = %+v", state)
+	}
+}

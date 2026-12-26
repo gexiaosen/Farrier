@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/gexiaosen/Farrier/recipes/schema.json",
+  "title": "Farrier update recipe",
+  "description": "Maps an installed macOS app to a GitHub Releases repository. One recipe per *.yaml file in this directory.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "bundle_id", "repo", "asset"],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]*$",
+      "description": "Unique recipe id (defaults to the file name)."
+    },
+    "name": {
+      "type": "string",
+      "description": "Human-readable project name (documentation only)."
+    },
+    "bundle_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "CFBundleIdentifier of the installed app to match."
+    },
+    "source": {
+      "const": "github",
+      "description": "Update source kind. Only github is supported today."
+    },
+    "repo": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$",
+      "description": "GitHub repository, owner/name, whose latest release is checked."
+    },
+    "asset": {
+      "type": "string",
+      "minLength": 1,
+      "description": "RE2 regular expression matched (unanchored unless you anchor it) against release asset names. Should select the arm64 or universal macOS disk image."
+    },
+    "asset_amd64": {
+      "type": "string",
+      "description": "Optional regexp used instead of asset on Intel Macs (GOARCH=amd64)."
+    },
+    "notes": {
+      "type": "string",
+      "description": "Free-form maintainer notes."
+    }
+  }
+}

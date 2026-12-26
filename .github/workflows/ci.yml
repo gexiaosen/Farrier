@@ -19,7 +19,7 @@ jobs:
           go-version-file: go.mod
       - name: Check formatting
         run: |
-          unformatted=$(gofmt -l cmd internal app)
+          unformatted=$(gofmt -l cmd internal app recipes)
           if [ -n "$unformatted" ]; then
             echo "gofmt needed:"
             echo "$unformatted"

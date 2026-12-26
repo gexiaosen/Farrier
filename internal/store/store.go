@@ -200,14 +200,117 @@ VALUES (?, ?, ?, ?, ?, ?)`,
 }
 
 // ClearLatest forgets the recorded update candidate for an app, after it
-// has been installed.
+// has been installed, and drops a skip that pointed at that version.
 func (s *Store) ClearLatest(bundleID string) error {
 	_, err := s.db.Exec(`
-UPDATE apps SET latest_version = '', latest_url = '', latest_notes = '' WHERE bundle_id = ?`, bundleID)
+UPDATE apps SET latest_version = '', latest_url = '', latest_notes = '', skipped_version = '' WHERE bundle_id = ?`, bundleID)
 	if err != nil {
 		return fmt.Errorf("store: clear latest %s: %w", bundleID, err)
 	}
 	return nil
+}
+
+// AppState is the per-app state Farrier keeps besides the scanned columns.
+type AppState struct {
+	LatestVersion  string `json:"latest_version,omitempty"`
+	LatestURL      string `json:"latest_url,omitempty"`
+	LatestNotes    string `json:"latest_notes,omitempty"`
+	Source         string `json:"source,omitempty"`
+	SkippedVersion string `json:"skipped_version,omitempty"`
+	Ignored        bool   `json:"ignored"`
+	LastCheckedAt  int64  `json:"last_checked_at,omitempty"`
+	LastScannedAt  int64  `json:"last_scanned_at,omitempty"`
+}
+
+// State returns the stored state of one app.
+func (s *Store) State(bundleID string) (AppState, error) {
+	var st AppState
+	err := s.db.QueryRow(`
+SELECT latest_version, latest_url, latest_notes, source, skipped_version,
+       ignored, last_checked_at, last_scanned_at
+FROM apps WHERE bundle_id = ?`, bundleID).Scan(
+		&st.LatestVersion, &st.LatestURL, &st.LatestNotes, &st.Source,
+		&st.SkippedVersion, &st.Ignored, &st.LastCheckedAt, &st.LastScannedAt)
+	if err != nil {
+		return AppState{}, fmt.Errorf("store: state %s: %w", bundleID, err)
+	}
+	return st, nil
+}
+
+// SetSkipped records the version the user chose to skip; "" clears it.
+func (s *Store) SetSkipped(bundleID, version string) error {
+	res, err := s.db.Exec(`UPDATE apps SET skipped_version = ? WHERE bundle_id = ?`, version, bundleID)
+	if err != nil {
+		return fmt.Errorf("store: set skipped %s: %w", bundleID, err)
+	}
+	if n, err := res.RowsAffected(); err == nil && n == 0 {
+		return fmt.Errorf("store: app %s not found", bundleID)
+	}
+	return nil
+}
+
+// HistoryEntry is one install attempt from the history table.
+type HistoryEntry struct {
+	ID       int64  `json:"id"`
+	BundleID string `json:"bundle_id"`
+	From     string `json:"from"`
+	To       string `json:"to"`
+	Status   string `json:"status"`
+	Error    string `json:"error,omitempty"`
+	At       int64  `json:"at"`
+}
+
+// History returns the most recent install attempts for bundleID, newest
+// first; limit <= 0 means 10.
+func (s *Store) History(bundleID string, limit int) ([]HistoryEntry, error) {
+	if limit <= 0 {
+		limit = 10
+	}
+	rows, err := s.db.Query(`
+SELECT id, bundle_id, from_version, to_version, status, error, at
+FROM history WHERE bundle_id = ? ORDER BY at DESC, id DESC LIMIT ?`, bundleID, limit)
+	if err != nil {
+		return nil, fmt.Errorf("store: history %s: %w", bundleID, err)
+	}
+	defer rows.Close()
+	out := []HistoryEntry{}
+	for rows.Next() {
+		var h HistoryEntry
+		if err := rows.Scan(&h.ID, &h.BundleID, &h.From, &h.To, &h.Status, &h.Error, &h.At); err != nil {
+			return nil, fmt.Errorf("store: scan history: %w", err)
+		}
+		out = append(out, h)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: history %s: %w", bundleID, err)
+	}
+	return out, nil
+}
+
+// Stats summarises the database for doctor.
+type Stats struct {
+	Apps           int   `json:"apps"`
+	SparkleApps    int   `json:"sparkle_apps"`
+	PendingUpdates int   `json:"pending_updates"`
+	HistoryRows    int   `json:"history_rows"`
+	LastCheckedAt  int64 `json:"last_checked_at"`
+}
+
+// Stats counts what is stored.
+func (s *Store) Stats() (Stats, error) {
+	var st Stats
+	if err := s.db.QueryRow(`
+SELECT COUNT(*),
+       COALESCE(SUM(CASE WHEN feed_url != '' THEN 1 ELSE 0 END), 0),
+       COALESCE(SUM(CASE WHEN latest_version != '' THEN 1 ELSE 0 END), 0),
+       COALESCE(MAX(last_checked_at), 0)
+FROM apps`).Scan(&st.Apps, &st.SparkleApps, &st.PendingUpdates, &st.LastCheckedAt); err != nil {
+		return Stats{}, fmt.Errorf("store: stats apps: %w", err)
+	}
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM history`).Scan(&st.HistoryRows); err != nil {
+		return Stats{}, fmt.Errorf("store: stats history: %w", err)
+	}
+	return st, nil
 }
 
 // SaveCheck records the outcome of a check for one app: latestVersion,
@@ -229,7 +332,7 @@ WHERE bundle_id = ?`,
 func (s *Store) Apps() ([]model.InstalledApp, error) {
 	rows, err := s.db.Query(`
 SELECT bundle_id, path, name, short_version, build_version, team_id,
-       signing_id, feed_url, public_key, min_os
+       signing_id, feed_url, public_key, min_os, skipped_version
 FROM apps
 ORDER BY name COLLATE NOCASE, bundle_id`)
 	if err != nil {
@@ -243,6 +346,7 @@ ORDER BY name COLLATE NOCASE, bundle_id`)
 		if err := rows.Scan(
 			&a.BundleID, &a.Path, &a.Name, &a.ShortVersion, &a.BuildVersion,
 			&a.TeamID, &a.SigningID, &a.SparkleFeed, &a.SparklePubKey, &a.MinOS,
+			&a.SkippedVersion,
 		); err != nil {
 			return nil, fmt.Errorf("store: scan row: %w", err)
 		}

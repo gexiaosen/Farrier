@@ -82,7 +82,7 @@ Farrier/
 │  ├─ config/                   # 目录约定、设置
 │  └─ recipes/                  # go:embed 内置配方
 ├─ app/                         # MyGo UI 工程
-├─ recipes/                     # YAML 配方（社区可 PR）
+├─ recipes/                     # 内置配方（Go 包：YAML + schema.json 一起 go:embed；社区可 PR）
 ├─ scripts/                     # upload-signing-cert.sh · export-identity-p12.py
 ├─ docs/
 ├─ .github/workflows/
@@ -168,7 +168,7 @@ Helper 结果（原子写入 `result_path`）：
 
 **检查（check）**
 1. `scan`：发现 App → 读 plist / 签名信息 → 入库
-2. 匹配源：内置配方 → `SUFeedURL`(Sparkle) → GitHub 配方 → 无源（标记"无法检测"）
+2. 匹配源：有 `SUFeedURL` → Sparkle appcast（自家 App 即 GitHub Releases 托管的 appcast，走这条）；否则按 bundle id 查内置配方 → GitHub Releases `/releases/latest`（asset 正则选包，digest 进校验链，ETag 缓存）；都没有 → 无源（标记"无法检测"）
 3. 各源并发（≤8）拉取 → 选最高兼容版本 → 与已装版本比较
 4. 写回 `apps.latest_*`，输出候选列表
 

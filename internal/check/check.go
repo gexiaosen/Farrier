@@ -1,16 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // Package check asks each app's update source whether a newer version is
-// available.
+// available: the app's own Sparkle appcast when it has a feed, otherwise a
+// built-in recipe that maps it to a GitHub Releases repository.
 package check
 
 import (
 	"context"
 	"net/http"
+	"regexp"
 	"sync"
 
 	"github.com/gexiaosen/farrier/internal/model"
 	"github.com/gexiaosen/farrier/internal/source"
+	"github.com/gexiaosen/farrier/internal/version"
+	"github.com/gexiaosen/farrier/recipes"
 )
 
 // Status is the outcome of checking one app.
@@ -19,6 +23,7 @@ type Status string
 const (
 	StatusUpdateAvailable Status = "update_available"
 	StatusUpToDate        Status = "up_to_date"
+	StatusSkipped         Status = "skipped" // an update exists but the user skipped this version
 	StatusError           Status = "error"
 )
 
@@ -26,21 +31,36 @@ const (
 type Result struct {
 	App       model.InstalledApp     `json:"app"`
 	Status    Status                 `json:"status"`
-	Latest    string                 `json:"latest_version,omitempty"` // marketing version of the chosen release
+	Latest    string                 `json:"latest_version,omitempty"` // version of the chosen release
 	Candidate *model.UpdateCandidate `json:"candidate,omitempty"`
 	Error     string                 `json:"error,omitempty"`
 }
 
 // Options controls Run.
 type Options struct {
-	OSVersion string       // "" skips the minimum system version check
-	Workers   int          // concurrent fetches; <= 0 means 6
-	Client    *http.Client // nil uses source.NewHTTPClient()
+	OSVersion string               // "" skips the minimum system version check
+	Workers   int                  // concurrent fetches; <= 0 means 6
+	Client    *http.Client         // nil uses source.NewHTTPClient()
+	Recipes   []recipes.Recipe     // nil uses the built-in recipes
+	GitHub    source.GitHubOptions // token, ETag cache, API base for GitHub recipes
 }
 
-// Run checks every app that has a Sparkle feed, in parallel, and returns
-// one result per checked app in input order. Apps without a feed are not
-// checked and get no result.
+// HasSource reports whether app can be checked: it has a Sparkle feed or a
+// recipe matches its bundle id. list may be nil to use the built-in recipes.
+func HasSource(app model.InstalledApp, list []recipes.Recipe) bool {
+	if app.SparkleFeed != "" {
+		return true
+	}
+	if list == nil {
+		list, _ = recipes.All()
+	}
+	_, ok := recipes.Find(list, app.BundleID)
+	return ok
+}
+
+// Run checks every app that has a Sparkle feed or a matching GitHub recipe,
+// in parallel, and returns one result per checked app in input order. Apps
+// with no source are not checked and get no result.
 func Run(ctx context.Context, apps []model.InstalledApp, opts Options) []Result {
 	client := opts.Client
 	if client == nil {
@@ -50,50 +70,131 @@ func Run(ctx context.Context, apps []model.InstalledApp, opts Options) []Result 
 	if workers <= 0 {
 		workers = 6
 	}
+	recipeList := opts.Recipes
+	if recipeList == nil {
+		recipeList, _ = recipes.All()
+	}
 
-	var targets []model.InstalledApp
+	type target struct {
+		app    model.InstalledApp
+		recipe *recipes.Recipe
+	}
+	var targets []target
 	for _, app := range apps {
 		if app.SparkleFeed != "" {
-			targets = append(targets, app)
+			targets = append(targets, target{app: app})
+			continue
+		}
+		if r, ok := recipes.Find(recipeList, app.BundleID); ok {
+			r := r
+			targets = append(targets, target{app: app, recipe: &r})
 		}
 	}
 	results := make([]Result, len(targets))
 	sem := make(chan struct{}, workers)
 	var wg sync.WaitGroup
-	for i, app := range targets {
+	for i, t := range targets {
 		wg.Add(1)
 		sem <- struct{}{}
 		go func() {
 			defer wg.Done()
 			defer func() { <-sem }()
-			results[i] = checkOne(ctx, client, app, opts.OSVersion)
+			results[i] = checkOne(ctx, client, t.app, opts.OSVersion, t.recipe, opts.GitHub)
 		}()
 	}
 	wg.Wait()
 	return results
 }
 
-func checkOne(ctx context.Context, client *http.Client, app model.InstalledApp, osVersion string) Result {
+func checkOne(ctx context.Context, client *http.Client, app model.InstalledApp, osVersion string, recipe *recipes.Recipe, gh source.GitHubOptions) Result {
 	res := Result{App: app}
-	feed, err := source.FetchAppcast(ctx, client, app.SparkleFeed)
-	if err != nil {
+	var (
+		latest string
+		cand   *model.UpdateCandidate
+		errMsg string
+	)
+	if recipe != nil {
+		latest, cand, errMsg = checkGitHub(ctx, client, app, *recipe, gh)
+	} else {
+		latest, cand, errMsg = checkSparkle(ctx, client, app, osVersion)
+	}
+	res.Latest = latest
+	if errMsg != "" {
 		res.Status = StatusError
-		res.Error = err.Error()
+		res.Error = errMsg
 		return res
 	}
-	item, ok := feed.Latest(osVersion)
-	if !ok {
-		res.Status = StatusError
-		res.Error = "no release in the appcast that this system can run"
-		return res
-	}
-	res.Latest = item.DisplayVersion()
-	if !source.Newer(app, item) {
+	if cand == nil {
 		res.Status = StatusUpToDate
 		return res
 	}
-	res.Status = StatusUpdateAvailable
-	c := item.Candidate(app)
-	res.Candidate = &c
+	res.Candidate = cand
+	if isSkipped(app, *cand) {
+		res.Status = StatusSkipped
+	} else {
+		res.Status = StatusUpdateAvailable
+	}
 	return res
+}
+
+func checkSparkle(ctx context.Context, client *http.Client, app model.InstalledApp, osVersion string) (latest string, cand *model.UpdateCandidate, errMsg string) {
+	feed, err := source.FetchAppcast(ctx, client, app.SparkleFeed)
+	if err != nil {
+		return "", nil, err.Error()
+	}
+	item, ok := feed.Latest(osVersion)
+	if !ok {
+		return "", nil, "no release in the appcast that this system can run"
+	}
+	latest = item.DisplayVersion()
+	if !source.Newer(app, item) {
+		return latest, nil, ""
+	}
+	c := item.Candidate(app)
+	return latest, &c, ""
+}
+
+func checkGitHub(ctx context.Context, client *http.Client, app model.InstalledApp, r recipes.Recipe, opts source.GitHubOptions) (latest string, cand *model.UpdateCandidate, errMsg string) {
+	if opts.Client == nil {
+		opts.Client = client
+	}
+	rel, _, err := source.FetchGitHubRelease(ctx, r.Repo, opts)
+	if err != nil {
+		return "", nil, err.Error()
+	}
+	re, err := regexp.Compile(r.AssetPattern())
+	if err != nil {
+		return "", nil, "recipe asset: " + err.Error()
+	}
+	asset, err := rel.PickAsset(re)
+	if err != nil {
+		return "", nil, err.Error()
+	}
+	latest = source.NormalizeTag(rel.TagName)
+	installed := app.ShortVersion
+	if installed == "" {
+		installed = app.BuildVersion
+	}
+	if installed == "" || !version.IsNewer(latest, installed) {
+		return latest, nil, ""
+	}
+	c := model.UpdateCandidate{
+		App:          app,
+		Version:      latest,
+		ShortVersion: latest,
+		DownloadURL:  asset.BrowserDownloadURL,
+		Size:         asset.Size,
+		SHA256:       asset.Digest,
+		ReleaseNotes: rel.Body,
+		Source:       model.SourceGitHub,
+	}
+	return latest, &c, ""
+}
+
+// isSkipped reports whether the user chose to skip candidate version c.
+func isSkipped(app model.InstalledApp, c model.UpdateCandidate) bool {
+	if app.SkippedVersion == "" {
+		return false
+	}
+	return app.SkippedVersion == c.Version || (c.ShortVersion != "" && app.SkippedVersion == c.ShortVersion)
 }

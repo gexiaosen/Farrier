@@ -1,0 +1,7 @@
+# Tingo — GitHub Releases (Tauri)
+id: tingo
+name: Tingo
+bundle_id: io.github.tancheng33.tingo
+source: github
+repo: tancheng33/tingo
+asset: '_aarch64\.dmg$'

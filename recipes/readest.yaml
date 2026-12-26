@@ -1,0 +1,7 @@
+# Readest — GitHub Releases (Tauri; ships a universal macOS disk image)
+id: readest
+name: Readest
+bundle_id: com.bilingify.readest
+source: github
+repo: readest/readest
+asset: '_universal\.dmg$'

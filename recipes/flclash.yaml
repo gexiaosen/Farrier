@@ -1,0 +1,8 @@
+# FlClash — GitHub Releases (Tauri; the repository was renamed from chen08209/FlClash)
+id: flclash
+name: FlClash
+bundle_id: com.follow.clash
+source: github
+repo: concord-net/FlClash
+asset: '-macos-arm64\.dmg$'
+asset_amd64: '-macos-amd64\.dmg$'

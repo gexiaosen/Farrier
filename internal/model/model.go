@@ -30,6 +30,9 @@ type InstalledApp struct {
 	SparkleFeed   string `json:"sparkle_feed,omitempty"`
 	SparklePubKey string `json:"sparkle_pubkey,omitempty"`
 	MinOS         string `json:"min_os,omitempty"`
+	// SkippedVersion is the update version the user chose to skip (user
+	// state kept in the store, not read from the bundle).
+	SkippedVersion string `json:"skipped_version,omitempty"`
 }
 
 // UpdateCandidate is a newer version of an installed app discovered from a
