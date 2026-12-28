@@ -1,23 +1,63 @@
 name: Release
 
-# Pushing a version tag builds Farrier for macOS (universal: arm64 + x86_64),
-# signs it with the reused Apple Development certificate, checks the
-# signature, and opens a draft GitHub Release for review.
-#   git tag v0.1.0 && git push origin v0.1.0
+# Pushing a version tag (matching app/mygo.json) builds Farrier for:
+#   - macOS 15+ universal (arm64 + x86_64), signed when the signing
+#     certificate secrets are configured
+#   - Windows 10 1809+ (arm64 + amd64), NSIS installers + portable ZIPs
+#   - Linux with GTK 4.14+ (arm64 + amd64), tar.gz + deb + rpm
+# All files are uploaded to a draft GitHub Release for review.
+#   git tag v0.2.0 && git push origin v0.2.0
 on:
   push:
     tags: ['v*.*.*']
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
+  prepare:
+    name: Prepare release
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      macos_minimum: ${{ steps.meta.outputs.macos_minimum }}
+    steps:
+      - uses: actions/checkout@v7
+
+      # A tag that disagrees with app/mygo.json would publish the build under
+      # another version: stop before anything is built.
+      - name: Check tag and platform metadata
+        id: meta
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.-]+)?$'; then
+            echo "invalid version tag: ${GITHUB_REF_NAME}"
+            exit 1
+          fi
+          configured="$(jq -r .version app/mygo.json)"
+          if [ "$version" != "$configured" ]; then
+            echo "tag ${GITHUB_REF_NAME} does not match app/mygo.json version ${configured}"
+            exit 1
+          fi
+          minimum="$(jq -r '.macos.minimumSystemVersion // ""' app/mygo.json)"
+          if [ -z "$minimum" ]; then
+            echo "app/mygo.json macos.minimumSystemVersion is required"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "macos_minimum=$minimum" >> "$GITHUB_OUTPUT"
+          echo "Building Farrier ${version} (macOS ${minimum}+)"
+
   macos:
     name: macOS universal (arm64 + x86_64)
+    needs: prepare
     runs-on: macos-latest
     timeout-minutes: 30
     env:
-      DIST: dist
+      VERSION: ${{ needs.prepare.outputs.version }}
+      MACOS_MINIMUM: ${{ needs.prepare.outputs.macos_minimum }}
+      DIST: dist/macos
     steps:
       - uses: actions/checkout@v7
 
@@ -25,26 +65,14 @@ jobs:
         with:
           go-version-file: go.mod
 
-      # A tag that disagrees with app/mygo.json would publish the build under
-      # another version: stop before anything is built.
-      - name: Check the tag matches app/mygo.json
-        run: |
-          version="${GITHUB_REF_NAME#v}"
-          configured="$(jq -r .version app/mygo.json)"
-          if [ "$version" != "$configured" ]; then
-            echo "tag ${GITHUB_REF_NAME} does not match app/mygo.json version ${configured}"
-            exit 1
-          fi
-          echo "VERSION=$version" >> "$GITHUB_ENV"
-
       - name: Test
         run: go test ./...
 
       # farrier-helper is a separate binary: build arm64 + amd64, lipo them
       # into one universal file under app/resources/darwin/bin/, and mygo
       # build copies it to Contents/Resources/bin/ and signs it with the app.
-      - name: Build farrier-helper (universal) into app resources
-        run: ./scripts/build-helper.sh
+      - name: Build farrier-helper (universal)
+        run: ./scripts/build-helper.sh darwin
 
       - name: Import the signing certificate
         id: signing
@@ -91,6 +119,7 @@ jobs:
         env:
           IDENTITY: ${{ steps.signing.outputs.identity }}
         run: |
+          set -euo pipefail
           app="app/build/darwin-universal/Farrier.app"
           dmg="app/build/darwin-universal/farrier-${VERSION}.dmg"
           [ -d "$app" ] || { echo "missing $app"; exit 1; }
@@ -104,6 +133,11 @@ jobs:
           done
           version="$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")"
           [ "$version" = "$VERSION" ] || { echo "Info.plist version $version != $VERSION"; exit 1; }
+          minimum="$(plutil -extract LSMinimumSystemVersion raw "$app/Contents/Info.plist")"
+          [ "$minimum" = "$MACOS_MINIMUM" ] || { echo "LSMinimumSystemVersion $minimum != $MACOS_MINIMUM"; exit 1; }
+          got="$("$app/Contents/MacOS/Farrier" --version)"
+          echo "$got"
+          case "$got" in *"$VERSION"*) ;; *) echo "Farrier --version did not report $VERSION"; exit 1 ;; esac
           codesign --verify --deep --strict --verbose=2 "$app"
           req="$(codesign -d -r- "$app" 2>&1)"
           echo "designated requirement:"
@@ -125,19 +159,255 @@ jobs:
             echo "::warning::ad-hoc build; Gatekeeper will block this app on other Macs"
           fi
 
-      - name: Package CLI (universal)
-        run: ./scripts/package-cli.sh "$VERSION" "$DIST"
-
-      - name: Stage release files
+      - name: Package macOS files
         run: |
+          set -euo pipefail
+          mkdir -p "$DIST"
           cp "app/build/darwin-universal/farrier-${VERSION}.dmg" "$DIST/"
+          ./scripts/package-cli.sh "$VERSION" "$DIST"
           ./scripts/render-cask.sh "$VERSION" "$DIST/farrier-${VERSION}.dmg" > "$DIST/farrier.rb"
-          (cd "$DIST" && shasum -a 256 farrier-*.dmg farrier-*.tar.gz > SHA256SUMS && cat SHA256SUMS)
+          ls -lh "$DIST"
+
+      - name: Upload macOS package
+        uses: actions/upload-artifact@v4
+        with:
+          name: farrier-release-macos
+          path: dist/macos/*
+          if-no-files-found: error
+          retention-days: 7
+
+  windows:
+    name: Windows (arm64 + amd64)
+    needs: prepare
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      DIST: dist/windows
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Vet and test
+        run: |
+          go vet ./...
+          go test ./...
+
+      - name: Build farrier-helper for Windows (arm64 + amd64)
+        shell: bash
+        run: bash scripts/build-helper.sh windows
+
+      # mygo makes the per-user NSIS installer
+      # (farrier-setup-<version>-<arch>.exe) with NSIS; install NSIS so
+      # makensis is on PATH.
+      - name: Install NSIS
+        run: choco install nsis -y --no-progress
+
+      - name: Build Farrier for Windows (arm64 + amd64)
+        shell: pwsh
+        run: |
+          Push-Location app
+          go tool mygo build -platform windows/arm64,windows/amd64 -version "$env:VERSION" -skip-dmg
+          if ($LASTEXITCODE -ne 0) { throw "mygo build failed" }
+          Pop-Location
+
+      - name: Verify outputs and collect the Windows package
+        shell: pwsh
+        run: |
+          function Get-PeMachine([string]$Path) {
+            $bytes = [System.IO.File]::ReadAllBytes($Path)
+            $pe = [BitConverter]::ToInt32($bytes, 0x3c)
+            if ($bytes[$pe] -ne 0x50 -or $bytes[$pe + 1] -ne 0x45) { throw "not a PE file: $Path" }
+            return [BitConverter]::ToUInt16($bytes, $pe + 4)
+          }
+          function Get-PeSubsystemVersion([string]$Path) {
+            $bytes = [System.IO.File]::ReadAllBytes($Path)
+            $optional = [BitConverter]::ToInt32($bytes, 0x3c) + 24
+            $major = [BitConverter]::ToUInt16($bytes, $optional + 48)
+            $minor = [BitConverter]::ToUInt16($bytes, $optional + 50)
+            return "$major.$minor"
+          }
+
+          $expectedMachine = @{ arm64 = 0xAA64; amd64 = 0x8664 }
+          New-Item -ItemType Directory -Force $env:DIST | Out-Null
+          foreach ($arch in @("arm64", "amd64")) {
+            $dir = "app/build/windows-$arch"
+            $exe = Join-Path $dir "Farrier.exe"
+            $helper = Join-Path $dir "bin/farrier-helper.exe"
+            $setup = Join-Path $dir "farrier-setup-$env:VERSION-$arch.exe"
+            foreach ($f in @($exe, $helper, $setup)) {
+              if (-not (Test-Path $f)) { throw "missing $f" }
+            }
+            foreach ($binary in @($exe, $helper)) {
+              $machine = Get-PeMachine $binary
+              if ($machine -ne $expectedMachine[$arch]) {
+                throw "$binary has PE machine 0x$('{0:X}' -f $machine), want 0x$('{0:X}' -f $expectedMachine[$arch])"
+              }
+              $subsystem = Get-PeSubsystemVersion $binary
+              if ($subsystem -ne "10.0") {
+                throw "$binary has subsystem version $subsystem, want 10.0 (Windows 10+)"
+              }
+            }
+            $versionOut = & $exe --version
+            if ($LASTEXITCODE -ne 0 -or "$versionOut" -notmatch [regex]::Escape($env:VERSION)) {
+              throw "windows/$arch Farrier.exe --version failed: $versionOut"
+            }
+            Copy-Item $setup (Join-Path $env:DIST (Split-Path $setup -Leaf))
+            $zip = Join-Path $env:DIST "farrier-$env:VERSION-windows-$arch-portable.zip"
+            Compress-Archive -Path "$dir/*" -DestinationPath $zip -Force
+            Write-Host "packaged windows/$arch ($versionOut)"
+          }
+          Get-ChildItem -File $env:DIST | Format-Table Name, Length
+
+      - name: Upload Windows package
+        uses: actions/upload-artifact@v4
+        with:
+          name: farrier-release-windows
+          path: dist/windows/*
+          if-no-files-found: error
+          retention-days: 7
+
+  linux:
+    name: Linux (arm64 + amd64)
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      DIST: dist/linux
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Vet and test
+        run: |
+          go vet ./...
+          go test ./...
+
+      - name: Build farrier-helper for Linux (arm64 + amd64)
+        run: ./scripts/build-helper.sh linux
+
+      - name: Build Farrier for Linux (arm64 + amd64)
+        run: |
+          cd app
+          go tool mygo build -platform linux/arm64,linux/amd64 -version "$VERSION"
+
+      - name: Verify outputs and collect the Linux package
+        run: |
+          set -euo pipefail
+          mkdir -p "$DIST"
+          declare -A deb_arch=([arm64]=arm64 [amd64]=amd64)
+          declare -A rpm_arch=([arm64]=aarch64 [amd64]=x86_64)
+          declare -A elf_arch=([arm64]="ARM aarch64" [amd64]="x86-64")
+          for arch in arm64 amd64; do
+            dir="app/build/linux-$arch"
+            bin="$dir/farrier"
+            tar="$dir/farrier-${VERSION}-linux-${arch}.tar.gz"
+            deb="$dir/farrier_${VERSION}_${deb_arch[$arch]}.deb"
+            rpm="$dir/farrier-${VERSION}-1.${rpm_arch[$arch]}.rpm"
+            for f in "$bin" "$tar" "$deb" "$rpm" "$dir/install.sh"; do
+              [ -f "$f" ] || { echo "missing $f"; exit 1; }
+            done
+            file "$bin" | grep -Fq "${elf_arch[$arch]}" || { echo "unexpected ELF architecture: $(file "$bin")"; exit 1; }
+            for entry in farrier bin/farrier-helper; do
+              tar tzf "$tar" | grep -qx "$entry" || { echo "$tar lacks $entry"; exit 1; }
+            done
+            deps="$(dpkg-deb -I "$deb" | sed -n 's/^ Depends: //p')"
+            echo "$deb depends: $deps"
+            case "$deps" in *"libgtk-4-1 (>= 4.14)"*) ;; *) echo "$deb lacks the GTK 4.14 dependency"; exit 1 ;; esac
+            case "$deps" in *webkit*) echo "$deb unexpectedly depends on WebKitGTK"; exit 1 ;; esac
+            cp "$tar" "$deb" "$rpm" "$DIST/"
+            echo "verified linux/$arch"
+          done
+          cp app/build/linux-amd64/install.sh "$DIST/install.sh"
+          chmod 755 "$DIST/install.sh"
+          ls -lh "$DIST"
+
+      - name: Smoke-test Linux amd64 binary and GUI
+        run: |
+          set -euo pipefail
+          got="$("./app/build/linux-amd64/farrier" --version)"
+          echo "$got"
+          case "$got" in *"$VERSION"*) ;; *) echo "farrier --version did not report $VERSION"; exit 1 ;; esac
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends xvfb libgtk-4-1
+          log="$(mktemp)"
+          home="$(mktemp -d)"
+          set +e
+          FARRIER_HOME="$home" timeout 8s xvfb-run -a ./app/build/linux-amd64/farrier >"$log" 2>&1
+          rc=$?
+          set -e
+          cat "$log"
+          if [ "$rc" -ne 0 ] && [ "$rc" -ne 124 ]; then
+            echo "GUI smoke exited with status $rc"
+            exit 1
+          fi
+          if grep -qiE 'needs GTK 4\.14|cannot open display|panic:' "$log"; then
+            echo "GUI smoke reported an error"
+            exit 1
+          fi
+
+      - name: Upload Linux package
+        uses: actions/upload-artifact@v4
+        with:
+          name: farrier-release-linux
+          path: dist/linux/*
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: Draft GitHub Release
+    needs: [prepare, macos, windows, linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: farrier-release-*
+          merge-multiple: true
+
+      - name: Verify assets and write SHA256SUMS
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          files=(
+            "farrier-${VERSION}.dmg"
+            "farrier-${VERSION}-macos-universal.tar.gz"
+            "farrier.rb"
+            "farrier-setup-${VERSION}-arm64.exe"
+            "farrier-setup-${VERSION}-amd64.exe"
+            "farrier-${VERSION}-windows-arm64-portable.zip"
+            "farrier-${VERSION}-windows-amd64-portable.zip"
+            "farrier-${VERSION}-linux-arm64.tar.gz"
+            "farrier-${VERSION}-linux-amd64.tar.gz"
+            "farrier_${VERSION}_arm64.deb"
+            "farrier_${VERSION}_amd64.deb"
+            "farrier-${VERSION}-1.aarch64.rpm"
+            "farrier-${VERSION}-1.x86_64.rpm"
+            "install.sh"
+          )
+          for f in "${files[@]}"; do
+            [ -f "dist/$f" ] || { echo "missing dist/$f"; ls -la dist; exit 1; }
+          done
+          (cd dist && sha256sum "${files[@]}" > SHA256SUMS && cat SHA256SUMS)
 
       - name: Create the draft release
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.prepare.outputs.version }}
         run: |
+          set -euo pipefail
           notes="$RUNNER_TEMP/release-notes.md"
           if [ -f "docs/releases/v${VERSION}.md" ]; then
             cp "docs/releases/v${VERSION}.md" "$notes"
@@ -151,6 +421,5 @@ jobs:
             true) ;;
             *) echo "release ${GITHUB_REF_NAME} is already published; refusing to overwrite it"; exit 1 ;;
           esac
-          gh release upload "$GITHUB_REF_NAME" "$DIST"/* --repo "$GITHUB_REPOSITORY" --clobber
+          gh release upload "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --clobber
           echo "Draft release: https://github.com/${GITHUB_REPOSITORY}/releases/tag/${GITHUB_REF_NAME}"
-          echo "Review it, then publish."

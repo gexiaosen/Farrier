@@ -232,7 +232,7 @@
 - [x] 替换：`farrier-helper.exe` 等待目标进程退出后替换单文件 EXE、失败回滚；MSI（`msiexec /i /qn /norestart`）与 NSIS（`/S`）安装器模式静默升级，成功后重扫刷新版本；跨卷/重启后延迟替换未做
 - [x] 兜底源：winget 只查不装（批量 `winget upgrade --include-unknown --disable-interactivity --accept-source-agreements`，本地化表格解析、名称/版本匹配，UI 复制 `winget upgrade --id` 命令）
 - [x] Windows 应用图标提取（`.ico` 解析 + `PrivateExtractIconsW` 提取 EXE 图标）
-- [x] MyGo NSIS 安装器（per-user `%LOCALAPPDATA%\Programs\Farrier`）与 `.github/workflows/windows-preview.yml`（arm64/amd64 安装器 + 便携 ZIP、artifact、GitHub prerelease）
+- [x] MyGo NSIS 安装器（per-user `%LOCALAPPDATA%\Programs\Farrier`）与 `release.yml` 统一三平台工作流（原 Windows Preview 已并入；arm64/amd64 安装器 + 便携 ZIP）
 
 ## P3 Linux（2–3 周）
 
@@ -267,5 +267,5 @@
 - [x] Windows 解包/校验：`internal/unpack/unpack_windows.go` 支持单 EXE 与单个顶层 EXE 的 ZIP（zip slip 防护、MZ 校验）；`internal/verify/authenticode_windows.go` 查 Authenticode，`bundle.go` 增加 Windows EXE 身份链（摘要/Ed25519/Authenticode，缺失身份时 `exeIdentityRefusal` 可确认继续）；默认 GitHub/Electron/recipe 资产规则为 `\.(exe|zip)$`
 - [x] Windows 替换/引擎/UI：`farrier-helper.exe`（`.exe` swap 类型、MZ 防御、Windows 权限提示）；`process_windows.go`（Toolhelp32 + QueryFullProcessImageName 查进程、启动/脱离）；引擎升级成功写入 EXE sidecar；`app/errors.go` Windows 错误文案与「继续安装」说明
 - [x] Windows 测试：`scan_windows_test.go`、`helper_windows_test.go`、`unpack_windows_test.go`、`bundle_exe_test.go`、`upgrade_exe_windows_test.go`；在 Parallels Windows 11 Arm64 虚拟机原生 `go test ./...` 全绿（真实 `farrier-helper.exe` 替换 EXE 端到端通过）；CLI `--version` / `doctor` / `list` 实机通过；`mygo build -platform windows/arm64 -skip-installer -skip-dmg`（另出 amd64）产出便携 `Farrier.exe` 并随包携带 `bin/farrier-helper.exe`；VM 控制台会话启动 arm64 包并用 Parallels 截屏确认主窗口正常渲染（仅首屏静态验收，未逐页交互），随后对最终包再次启动冒烟通过
-- [x] Windows 收尾：开始菜单快捷方式扫描、安装信息补全、应用图标提取、winget 兜底、MSI/NSIS 安装器模式、NSIS 预览包与 CI prerelease（`.github/workflows/windows-preview.yml`）；Windows 虚拟机原生 `go test ./...`/`go vet ./...` 全绿，真实快捷方式扫描、真实 EXE 图标提取与版本字符串解析、真实 winget 检查（匹配 Microsoft OneDrive）、NSIS 安装器静默安装/替换（Farrier 自身）与 7-Zip MSI 静默安装/重装（含 `msi-*.log`）验证；winget 详情页与主窗口实机截图验收
+- [x] Windows 收尾：开始菜单快捷方式扫描、安装信息补全、应用图标提取、winget 兜底、MSI/NSIS 安装器模式、NSIS 预览包（原 Windows Preview 工作流，现已并入统一 `release.yml`）；Windows 虚拟机原生 `go test ./...`/`go vet ./...` 全绿，真实快捷方式扫描、真实 EXE 图标提取与版本字符串解析、真实 winget 检查（匹配 Microsoft OneDrive）、NSIS 安装器静默安装/替换（Farrier 自身）与 7-Zip MSI 静默安装/重装（含 `msi-*.log`）验证；winget 详情页与主窗口实机截图验收
 - [ ] 未做：Windows 逐页 GUI 交互验收（仅主窗口与 winget 详情页截图）；跨版本第三方 MSI/NSIS 升级真实样本（已用 Farrier NSIS 安装器与 7-Zip MSI 验证静默安装/重装链路）；Inno/其他包装器自动安装（保持手动更新）

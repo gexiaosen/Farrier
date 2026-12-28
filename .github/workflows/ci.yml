@@ -27,6 +27,8 @@ jobs:
             echo "$unformatted"
             exit 1
           fi
+      - name: Check go.mod tidiness
+        run: go mod tidy -diff
       - name: Vet
         run: go vet ./...
       - name: MyGo vet
@@ -41,17 +43,24 @@ jobs:
       # mygo build an ad-hoc universal app (no DMG on every push).
       - name: Package app (universal, ad-hoc)
         run: |
-          ./scripts/build-helper.sh
+          ./scripts/build-helper.sh darwin
           cd app
           go tool mygo build -platform darwin/universal -skip-dmg
+      - name: Check macOS minimum system version
+        run: |
+          want="$(jq -r '.macos.minimumSystemVersion' app/mygo.json)"
+          got="$(plutil -extract LSMinimumSystemVersion raw app/build/darwin-universal/Farrier.app/Contents/Info.plist)"
+          [ "$want" = "$got" ] || { echo "LSMinimumSystemVersion $got != $want"; exit 1; }
+          echo "LSMinimumSystemVersion=$got"
 
   cross-build:
-    name: cross-build (${{ matrix.goos }})
+    name: cross-build (${{ matrix.goos }}/${{ matrix.goarch }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         goos: [darwin, windows, linux]
+        goarch: [arm64, amd64]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -60,4 +69,5 @@ jobs:
       - name: Build
         env:
           GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
         run: go build ./...
