@@ -97,9 +97,12 @@ func Bundle(o BundleOptions) *Report {
 		add("bundle_id", StatusFail, fmt.Sprintf("staged %q, installed %q", staged.BundleID, o.Installed.BundleID))
 	}
 
-	// 2. the staged version must be strictly newer (no downgrades)
-	installedV := installedVersion(o.Installed)
-	stagedV := installedVersion(staged)
+	// 2. the staged version must be strictly newer (no downgrades). Sparkle
+	// compares CFBundleVersion when both builds exist and differ; many
+	// Electron/Tauri/GitHub apps leave CFBundleVersion fixed (often "1") and
+	// only bump CFBundleShortVersionString, so equal builds fall back to the
+	// marketing version instead of rejecting every update.
+	installedV, stagedV := comparableVersions(o.Installed, staged)
 	switch {
 	case installedV == "" || stagedV == "":
 		add("version", StatusFail, fmt.Sprintf("missing version: installed %q, staged %q", installedV, stagedV))
@@ -108,10 +111,12 @@ func Bundle(o BundleOptions) *Report {
 	default:
 		add("version", StatusFail, fmt.Sprintf("staged %s is not newer than installed %s", stagedV, installedV))
 	}
-	// The feed's version should be the staged app's build number. A mismatch
-	// is suspicious but not a gate: integrity is covered by the signature.
-	if o.Candidate.Version != "" && staged.BuildVersion != "" && o.Candidate.Version != staged.BuildVersion {
-		add("feed_version", StatusWarn, fmt.Sprintf("update feed said build %s, staged app is build %s", o.Candidate.Version, staged.BuildVersion))
+	// The feed's version should match the staged app's build or marketing
+	// version. A mismatch is suspicious but not a gate: integrity is covered
+	// by the signature.
+	feedV := strings.TrimSpace(o.Candidate.Version)
+	if feedV != "" && staged.BuildVersion != "" && feedV != staged.BuildVersion && feedV != staged.ShortVersion {
+		add("feed_version", StatusWarn, fmt.Sprintf("update feed said %s, staged app is %s (%s)", feedV, staged.ShortVersion, staged.BuildVersion))
 	}
 
 	// 3. minimum system version
@@ -231,8 +236,24 @@ func (r *Report) AdHocIdentityRefusal() bool {
 	return fails == 1 && refusal
 }
 
-// installedVersion is the version Sparkle compares: the build version when
-// present, the marketing version otherwise.
+// comparableVersions returns the installed and staged strings to compare:
+// the build version when both apps publish one and they differ, otherwise the
+// marketing (short) version when both publish one, falling back to whichever
+// field exists.
+func comparableVersions(installed, staged model.InstalledApp) (string, string) {
+	ib, sb := strings.TrimSpace(installed.BuildVersion), strings.TrimSpace(staged.BuildVersion)
+	if ib != "" && sb != "" && ib != sb {
+		return ib, sb
+	}
+	is, ss := strings.TrimSpace(installed.ShortVersion), strings.TrimSpace(staged.ShortVersion)
+	if is != "" && ss != "" {
+		return is, ss
+	}
+	return installedVersion(installed), installedVersion(staged)
+}
+
+// installedVersion is the fallback version when one side lacks a field: the
+// build version when present, the marketing version otherwise.
 func installedVersion(a model.InstalledApp) string {
 	if a.BuildVersion != "" {
 		return a.BuildVersion

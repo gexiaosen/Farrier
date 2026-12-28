@@ -286,6 +286,52 @@ func TestBundleRejectsDowngrade(t *testing.T) {
 	}
 }
 
+func TestBundleAcceptsFixedBuildWithNewerShortVersion(t *testing.T) {
+	// PasteMemo and several GitHub apps keep CFBundleVersion at "1" and
+	// only bump CFBundleShortVersionString.
+	installed := installedDemo()
+	installed.ShortVersion = "1.20.2"
+	installed.BuildVersion = "1"
+	staged, archive, sha := newStaged(t)
+	// newStaged builds 2.0 (build 20); remake with build 1 and 1.21.0.
+	staged = makeAppBundle(t, t.TempDir(), "Demo", "com.example.demo", "1.21.0", "1", "13.0")
+	signAdhoc(t, staged)
+	r := Bundle(BundleOptions{
+		Installed:  installed,
+		Candidate:  model.UpdateCandidate{Version: "1.21.0", ShortVersion: "1.21.0", SHA256: "sha256:" + sha},
+		StagedPath: staged, ArchivePath: archive, ArchiveSHA256: sha, OSVersion: "27.4",
+	})
+	if !r.OK {
+		t.Fatalf("fixed build number with newer short version rejected: %+v", r.Checks)
+	}
+	if c := wantStatus(t, r, "version", StatusPass); c.Detail != "1.20.2 → 1.21.0" {
+		t.Errorf("version detail = %q", c.Detail)
+	}
+	for _, c := range r.Checks {
+		if c.Name == "feed_version" {
+			t.Errorf("feed_version should not warn when feed matches short version: %+v", c)
+		}
+	}
+}
+
+func TestBundleRejectsFixedBuildWithOlderShortVersion(t *testing.T) {
+	installed := installedDemo()
+	installed.ShortVersion = "1.20.2"
+	installed.BuildVersion = "1"
+	staged := makeAppBundle(t, t.TempDir(), "Demo", "com.example.demo", "1.20.1", "1", "13.0")
+	signAdhoc(t, staged)
+	r := Bundle(BundleOptions{
+		Installed:  installed,
+		Candidate:  model.UpdateCandidate{Version: "1.20.1", ShortVersion: "1.20.1"},
+		StagedPath: staged, OSVersion: "27.4",
+		AllowUnverifiedIdentity: true,
+	})
+	if r.OK {
+		t.Fatal("older short version with unchanged build was accepted")
+	}
+	wantStatus(t, r, "version", StatusFail)
+}
+
 func TestBundleRejectsIncompatibleSystem(t *testing.T) {
 	staged := makeAppBundle(t, t.TempDir(), "Demo", "com.example.demo", "2.0", "20", "99.0")
 	signAdhoc(t, staged)
