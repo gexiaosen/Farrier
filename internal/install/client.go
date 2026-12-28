@@ -102,6 +102,19 @@ func Run(ctx context.Context, req Request) (*Outcome, error) {
 			return nil, err
 		}
 	}
+	// Installer packages (notably NSIS installers made by MyGo) close every
+	// process running from the target install folder before replacing files.
+	// Farrier's helper lives in that folder too, so run a temporary copy;
+	// otherwise a self-update would kill the helper before it can report the
+	// result.
+	if req.Mode == "installer" {
+		stagedHelper, tempDir, err := copyHelperToTemp(helper)
+		if err != nil {
+			return nil, fmt.Errorf("install: stage helper: %w", err)
+		}
+		helper = stagedHelper
+		defer func() { _ = os.RemoveAll(tempDir) }()
+	}
 	jobsDir := req.JobsDir
 	if jobsDir == "" {
 		jobsDir = filepath.Join(config.DataDir(), "jobs")
@@ -226,4 +239,24 @@ func safeName(s string) string {
 		s = string(r[:80])
 	}
 	return s
+}
+
+// copyHelperToTemp copies the helper executable into a fresh temporary
+// directory so an installer may close processes inside the target app's
+// install folder without killing the helper itself.
+func copyHelperToTemp(helper string) (string, string, error) {
+	data, err := os.ReadFile(helper)
+	if err != nil {
+		return "", "", err
+	}
+	dir, err := os.MkdirTemp("", "farrier-helper-")
+	if err != nil {
+		return "", "", err
+	}
+	dest := filepath.Join(dir, filepath.Base(helper))
+	if err := os.WriteFile(dest, data, 0o755); err != nil {
+		_ = os.RemoveAll(dir)
+		return "", "", err
+	}
+	return dest, dir, nil
 }
