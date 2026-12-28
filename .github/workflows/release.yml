@@ -52,7 +52,7 @@ jobs:
   macos:
     name: macOS universal (arm64 + x86_64)
     needs: prepare
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 30
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
