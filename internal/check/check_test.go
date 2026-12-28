@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -226,8 +227,12 @@ releaseNotes: |
 	if r.Status != StatusUpdateAvailable || r.Latest != "2.4.0" || r.Candidate == nil {
 		t.Fatalf("electron result = %+v", r)
 	}
-	if r.Candidate.Source != model.SourceElectron || r.Candidate.SHA256 != "sha256:deadbeef" ||
-		r.Candidate.Size != 200 || !strings.HasSuffix(r.Candidate.DownloadURL, "/feed/Demo-2.4.0-arm64.dmg") ||
+	wantAsset, wantSHA, wantSize := "Demo-2.4.0-arm64.dmg", "sha256:deadbeef", int64(200)
+	if runtime.GOOS == "darwin" && runtime.GOARCH == "amd64" {
+		wantAsset, wantSHA, wantSize = "Demo-2.4.0-x64.dmg", "", 300
+	}
+	if r.Candidate.Source != model.SourceElectron || r.Candidate.SHA256 != wantSHA ||
+		r.Candidate.Size != wantSize || !strings.HasSuffix(r.Candidate.DownloadURL, "/feed/"+wantAsset) ||
 		!strings.Contains(r.Candidate.ReleaseNotes, "修复问题") {
 		t.Errorf("candidate = %+v", r.Candidate)
 	}

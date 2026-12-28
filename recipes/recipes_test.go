@@ -62,8 +62,12 @@ func TestElectronRecipeValidates(t *testing.T) {
 	if err := r.Validate(); err != nil {
 		t.Fatalf("electron recipe: %v", err)
 	}
-	if r.FeedURL() != r.Feed {
-		t.Errorf("FeedURL() = %q on %s, want %q", r.FeedURL(), runtime.GOARCH, r.Feed)
+	want := r.Feed
+	if runtime.GOOS == "darwin" && runtime.GOARCH == "amd64" {
+		want = r.FeedAMD64
+	}
+	if r.FeedURL() != want {
+		t.Errorf("FeedURL() = %q on %s/%s, want %q", r.FeedURL(), runtime.GOOS, runtime.GOARCH, want)
 	}
 }
 
