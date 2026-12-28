@@ -925,6 +925,8 @@ func sourceName(k model.SourceKind) string {
 		return "GitHub"
 	case model.SourceElectron, model.SourceRecipe:
 		return "Electron"
+	case model.SourceTauri:
+		return "Tauri"
 	case model.SourceAppStore:
 		return "App Store"
 	case model.SourceHomebrew:
@@ -942,6 +944,8 @@ func sourceText(s string) string {
 		return "GitHub Releases"
 	case "electron", "recipe":
 		return "Electron 更新源"
+	case "tauri":
+		return "Tauri 更新源"
 	case "app store", "appstore":
 		return "App Store"
 	case "homebrew":

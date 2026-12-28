@@ -16,6 +16,8 @@ const (
 	// SourceElectron is an electron-updater latest-mac.yml feed, either
 	// configured by a recipe, discovered from app-update.yml or overridden.
 	SourceElectron SourceKind = "electron"
+	// SourceTauri is a Tauri updater JSON feed configured by a recipe.
+	SourceTauri SourceKind = "tauri"
 	// SourceAppStore is an app installed from the Mac App Store. Updates are
 	// checked through iTunes lookup and handed off to the App Store.
 	SourceAppStore SourceKind = "appstore"
@@ -34,6 +36,8 @@ func (k SourceKind) Label() string {
 		return "GitHub"
 	case SourceElectron:
 		return "Electron"
+	case SourceTauri:
+		return "Tauri"
 	case SourceAppStore:
 		return "App Store"
 	case SourceHomebrew:

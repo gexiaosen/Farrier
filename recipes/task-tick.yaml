@@ -1,0 +1,8 @@
+# TaskTick — GitHub Releases (lifedever/TaskTick)
+id: task-tick
+name: TaskTick
+bundle_id: com.lifedever.TaskTick
+source: github
+repo: lifedever/TaskTick
+asset: '-arm64\.dmg$'
+asset_amd64: '-x86_64\.dmg$'

@@ -512,7 +512,7 @@ func (a *app) navButton(p page, label string, ic *ui.SVG) {
 // mainPage is the updates page: header actions, notice banner, and the
 // selected app's inspector.
 func (a *app) mainPage() {
-	ui.Column().Style(stylePageBody, a.pagePadding(14, 20, 14, 20)).Children(func() {
+	ui.Column().DragWindow().Style(stylePageBody, a.pagePadding(14, 20, 14, 20)).Children(func() {
 		a.mainHeader()
 		a.banner()
 		ui.Show(func() bool { return a.totalCount() > 0 }, a.detailPane, a.emptyDetail)

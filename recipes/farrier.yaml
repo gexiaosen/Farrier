@@ -1,0 +1,7 @@
+# Farrier — GitHub Releases (self-update; universal disk image)
+id: farrier
+name: Farrier
+bundle_id: app.farrier.desktop
+source: github
+repo: gexiaosen/Farrier
+asset: '^farrier-.*\.dmg$'

@@ -1,0 +1,8 @@
+# Fullfold — GitHub Releases (Lzjin426/fullfold)
+id: fullfold
+name: Fullfold
+bundle_id: com.lzjin.fullfold
+source: github
+repo: Lzjin426/fullfold
+asset: '-macos-arm64\.dmg$'
+asset_amd64: '-macos-x86_64\.dmg$'

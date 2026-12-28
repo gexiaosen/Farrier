@@ -20,7 +20,7 @@ Farrier 的界面遵循 lucent-ui 0.3.0-draft 的设计语言，但保持原生�
 
 ## 2. Information architecture
 
-- **Navigation model**：窗口使用 `mygo.TitleBarHidden` 隐藏系统标题栏，Air 根层通铺到窗口顶部（含红绿灯背后）；红绿灯通过 `mygo.WindowOptions.TrafficLightPosition` 定位在距窗口左、上边缘各 **16 DIP**（对齐 lucent-ui `regular` 的 `screenMargin`，与侧栏 16 DIP 内容边距同一条网格；按钮为系统原生 12 DIP 圆形与系统间距），不再贴角落。左侧栏与右侧页面仍通过 `c.TitleBar()` 动态顶部内边距避让红绿灯（`TitleBar.Bottom + 8`），侧栏空白区与页面标题可拖窗（`DragWindow()`）。左侧栏常驻 = 「待更新」概览卡（侧栏顶部 48 DIP 留白避开红绿灯；品牌名/版本移到「关于与诊断」） + 搜索框 + 三段筛选（全部 / 已跳过 / 可更新，带计数与滑动选择透镜；透镜无左右内缩，与列表选中/悬浮行同宽对齐）+ 列表工具条（计数 + 排序菜单）+ App 列表 + 底部两个页面入口（更新记录 / 设置；设置仅在 App 管理权限或安装助手异常时显示状态圆点）。右侧为主工作区。
+- **Navigation model**：窗口使用 `mygo.TitleBarHidden` 隐藏系统标题栏，Air 根层通铺到窗口顶部（含红绿灯背后）；红绿灯通过 `mygo.WindowOptions.TrafficLightPosition` 定位在距窗口左、上边缘各 **16 DIP**（对齐 lucent-ui `regular` 的 `screenMargin`，与侧栏 16 DIP 内容边距同一条网格；按钮为系统原生 12 DIP 圆形与系统间距），不再贴角落。左侧栏与右侧页面仍通过 `c.TitleBar()` 动态顶部内边距避让红绿灯（`TitleBar.Bottom + 8`），侧栏空白区、右侧页面顶部空白区与页面标题均可拖窗（`DragWindow()` 覆盖三个页面根 Column）。左侧栏常驻 = 「待更新」概览卡（侧栏顶部 48 DIP 留白避开红绿灯；品牌名/版本移到「关于与诊断」） + 搜索框 + 三段筛选（全部 / 已跳过 / 可更新，带计数与滑动选择透镜；透镜无左右内缩，与列表选中/悬浮行同宽对齐）+ 列表工具条（计数 + 排序菜单）+ App 列表 + 底部两个页面入口（更新记录 / 设置；设置仅在 App 管理权限或安装助手异常时显示状态圆点）。右侧为主工作区。
 - **Primary screens**：
   - **更新中心**（`pageMain`）：顶部标题 + 摘要行 + 「检查更新」+「全部更新 (N)」；下方 = 选中 App 详情（Hero 卡、进度卡、更新说明、该 App 更新记录）或空态卡。
   - **更新记录**（`pageHistory`）：全部 App 的最近更新尝试（返回更新；侧栏按钮再次点击也返回）。

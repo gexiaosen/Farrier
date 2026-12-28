@@ -1,0 +1,8 @@
+# Godwit — Tauri updater JSON feed (pub release has no assets)
+id: godwit
+name: Godwit
+bundle_id: email.godwit.app
+source: tauri
+feed: https://dl.godwit.email/update-darwin-arm64.json
+feed_amd64: https://dl.godwit.email/update-darwin-x64.json
+asset: '\.tar\.gz$'

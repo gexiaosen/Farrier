@@ -39,7 +39,7 @@ func (a *app) pageSubHeader(title string, subtitle func() string, back string) {
 
 // historyPage lists recent upgrade attempts across every app.
 func (a *app) historyPage() {
-	ui.Column().Style(stylePageBody, a.pagePadding(14, 20, 14, 20)).Children(func() {
+	ui.Column().DragWindow().Style(stylePageBody, a.pagePadding(14, 20, 14, 20)).Children(func() {
 		a.pageSubHeader("更新记录", a.historySummary, "返回更新")
 		a.banner()
 		ui.Show(func() bool { return len(a.allHist.Get()) == 0 }, func() {

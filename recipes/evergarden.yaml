@@ -1,0 +1,8 @@
+# Evergarden — Tauri updater JSON feed
+id: evergarden
+name: Evergarden
+bundle_id: app.evergarden.desktop
+source: tauri
+feed: https://assets.evergarden.day/updates/update-darwin-arm64.json
+feed_amd64: https://assets.evergarden.day/updates/update-darwin-x64.json
+asset: '\.tar\.gz$'

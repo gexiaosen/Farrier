@@ -8,8 +8,11 @@ package check
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -82,9 +85,12 @@ func Describe(app model.InstalledApp, list []recipes.Recipe, overrides []model.S
 		list, _ = recipes.All()
 	}
 	if r, ok := recipes.Find(list, app.BundleID); ok {
-		if r.Source == "electron" {
+		switch r.Source {
+		case "electron":
 			out = append(out, SourceInfo{Kind: model.SourceElectron, Detail: r.FeedURL()})
-		} else {
+		case "tauri":
+			out = append(out, SourceInfo{Kind: model.SourceTauri, Detail: r.FeedURL()})
+		default:
 			out = append(out, SourceInfo{Kind: model.SourceGitHub, Detail: r.Repo})
 		}
 	}
@@ -167,10 +173,14 @@ func resolveStaticPlan(app model.InstalledApp, recipeList []recipes.Recipe, over
 	}
 	if r, ok := recipes.Find(recipeList, app.BundleID); ok {
 		rc := r
-		if rc.Source == "electron" {
+		switch rc.Source {
+		case "electron":
 			return &plan{app: app, source: SourceInfo{Kind: model.SourceElectron, Detail: rc.FeedURL()}, recipe: &rc}
+		case "tauri":
+			return &plan{app: app, source: SourceInfo{Kind: model.SourceTauri, Detail: rc.FeedURL()}, recipe: &rc}
+		default:
+			return &plan{app: app, source: SourceInfo{Kind: model.SourceGitHub, Detail: rc.Repo}, recipe: &rc}
 		}
-		return &plan{app: app, source: SourceInfo{Kind: model.SourceGitHub, Detail: rc.Repo}, recipe: &rc}
 	}
 	if d, err := source.DiscoverElectron(app.Path); err == nil && d != nil {
 		return &plan{app: app, source: SourceInfo{Kind: d.Kind, Detail: discoveryDetail(d)}, electron: d}
@@ -247,7 +257,7 @@ func Run(ctx context.Context, apps []model.InstalledApp, opts Options) []Result 
 				p.cask = cask
 				continue
 			}
-			cask, ok := cat.MatchCask(p.app.Path)
+			cask, ok := cat.ResolveCask(p.app.Path, installedCompareVersion(p.app))
 			if !ok {
 				plans[idx] = nil
 				continue
@@ -331,6 +341,19 @@ func checkOne(ctx context.Context, client *http.Client, p plan, opts Options) Re
 			}
 		}
 		latest, cand, errMsg = checkElectron(ctx, client, app, feedURL, asset)
+	case model.SourceTauri:
+		var feedURL, asset string
+		switch {
+		case p.recipe != nil:
+			feedURL, asset = p.recipe.FeedURL(), p.recipe.AssetPattern()
+		case p.override != nil:
+			feedURL = strings.TrimSpace(p.override.Value)
+			asset = strings.TrimSpace(p.override.Asset)
+			if asset == "" {
+				asset = `\.(dmg|zip|tar\.gz)$`
+			}
+		}
+		latest, cand, errMsg = checkTauri(ctx, client, app, feedURL, asset)
 	case model.SourceHomebrew:
 		latest, cand, errMsg = checkHomebrew(app, p.cask)
 	default:
@@ -487,6 +510,76 @@ func checkGitHub(ctx context.Context, client *http.Client, app model.InstalledAp
 		SHA256:       asset.Digest,
 		ReleaseNotes: rel.Body,
 		Source:       model.SourceGitHub,
+	}
+	return latest, &c, ""
+}
+
+// checkTauri reads a Tauri updater JSON feed (version, url, size, notes).
+// The feed's TLS certificate protects transport and the staged app's Apple
+// code signature (team identifier continuity) still gates installation, so a
+// feed without a sha256 field is accepted; when one is present it is passed
+// through to the normal digest check.
+func checkTauri(ctx context.Context, client *http.Client, app model.InstalledApp, feedURL, assetPattern string) (latest string, cand *model.UpdateCandidate, errMsg string) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, feedURL, nil)
+	if err != nil {
+		return "", nil, err.Error()
+	}
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("User-Agent", "Farrier")
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", nil, err.Error()
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", nil, fmt.Sprintf("Tauri 更新源返回 HTTP %d", resp.StatusCode)
+	}
+	var feed struct {
+		Version string `json:"version"`
+		URL     string `json:"url"`
+		Size    int64  `json:"size"`
+		Notes   string `json:"notes"`
+		SHA256  string `json:"sha256"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(&feed); err != nil {
+		return "", nil, "解析 Tauri 更新源失败：" + err.Error()
+	}
+	feed.Version = strings.TrimSpace(feed.Version)
+	feed.URL = strings.TrimSpace(feed.URL)
+	if feed.Version == "" || feed.URL == "" {
+		return "", nil, "Tauri 更新源缺少版本号或下载地址"
+	}
+	u, err := url.Parse(feed.URL)
+	if err != nil || u.Scheme != "https" || u.Host == "" {
+		return "", nil, "Tauri 更新源下载地址必须是 HTTPS"
+	}
+	if assetPattern != "" {
+		re, err := regexp.Compile(assetPattern)
+		if err != nil {
+			return "", nil, "update asset: " + err.Error()
+		}
+		if !re.MatchString(u.Path) {
+			return "", nil, "Tauri 更新源下载地址不匹配安装包规则"
+		}
+	}
+	latest = source.NormalizeTag(feed.Version)
+	installed := installedCompareVersion(app)
+	if installed == "" || !version.IsNewer(latest, installed) {
+		return latest, nil, ""
+	}
+	digest := strings.TrimSpace(feed.SHA256)
+	if digest != "" && !strings.HasPrefix(strings.ToLower(digest), "sha256:") {
+		digest = "sha256:" + digest
+	}
+	c := model.UpdateCandidate{
+		App:          app,
+		Version:      latest,
+		ShortVersion: latest,
+		DownloadURL:  feed.URL,
+		Size:         feed.Size,
+		SHA256:       digest,
+		ReleaseNotes: feed.Notes,
+		Source:       model.SourceTauri,
 	}
 	return latest, &c, ""
 }

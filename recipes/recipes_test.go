@@ -23,15 +23,15 @@ func TestAll(t *testing.T) {
 			t.Errorf("duplicate recipe id %q", r.ID)
 		}
 		ids[r.ID] = true
-		if r.Source != "" && r.Source != "github" && r.Source != "electron" {
+		if r.Source != "" && r.Source != "github" && r.Source != "electron" && r.Source != "tauri" {
 			t.Errorf("recipe %s: source = %q", r.ID, r.Source)
 		}
-		if r.Source == "electron" && r.FeedURL() == "" {
-			t.Errorf("electron recipe %s has no feed", r.ID)
+		if (r.Source == "electron" || r.Source == "tauri") && r.FeedURL() == "" {
+			t.Errorf("%s recipe %s has no feed", r.Source, r.ID)
 		}
 	}
 	for _, want := range []string{
-		"chatlab", "cicada", "clash-verge-rev", "filee", "flclash", "pulse", "qoder-cn", "readest", "teleagent", "tingo", "utools",
+		"chatlab", "cicada", "clash-verge-rev", "clashmac", "evergarden", "farrier", "filee", "flclash", "fullfold", "godwit", "health-tick", "paste-memo", "pulse", "qoder-cn", "readest", "spektralab", "task-tick", "teleagent", "tingo", "utools",
 	} {
 		if !ids[want] {
 			t.Errorf("built-in recipe %q is missing", want)

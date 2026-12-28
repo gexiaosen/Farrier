@@ -28,14 +28,14 @@ var builtin embed.FS
 
 // Recipe maps one app to an update source. GitHub recipes point at a
 // repository; electron recipes read the app's electron-updater
-// latest-mac.yml feed (provider generic).
+// latest-mac.yml feed; tauri recipes read the Tauri updater JSON feed.
 type Recipe struct {
 	ID         string `yaml:"id" json:"id"`
 	Name       string `yaml:"name,omitempty" json:"name,omitempty"`
 	BundleID   string `yaml:"bundle_id" json:"bundle_id"`
-	Source     string `yaml:"source,omitempty" json:"source,omitempty"` // "github" (default) or "electron"
+	Source     string `yaml:"source,omitempty" json:"source,omitempty"` // "github" (default), "electron" or "tauri"
 	Repo       string `yaml:"repo,omitempty" json:"repo,omitempty"`     // "owner/name" for github recipes
-	Feed       string `yaml:"feed,omitempty" json:"feed,omitempty"`     // latest-mac.yml URL for electron recipes
+	Feed       string `yaml:"feed,omitempty" json:"feed,omitempty"`     // latest-mac.yml URL for electron or JSON URL for tauri recipes
 	FeedAMD64  string `yaml:"feed_amd64,omitempty" json:"feed_amd64,omitempty"`
 	Asset      string `yaml:"asset" json:"asset"` // regexp on asset names: arm64 / universal
 	AssetAMD64 string `yaml:"asset_amd64,omitempty" json:"asset_amd64,omitempty"`
@@ -63,7 +63,7 @@ func (r Recipe) Validate() error {
 		if r.Feed != "" || r.FeedAMD64 != "" {
 			return errors.New("feed is only valid for source: electron")
 		}
-	case "electron":
+	case "electron", "tauri":
 		if r.Repo != "" {
 			return errors.New("repo is only valid for source: github")
 		}
@@ -76,7 +76,7 @@ func (r Recipe) Validate() error {
 			}
 		}
 	default:
-		return fmt.Errorf("source %q: only github and electron are supported", r.Source)
+		return fmt.Errorf("source %q: only github, electron and tauri are supported", r.Source)
 	}
 	if r.Asset == "" {
 		return errors.New("asset is required")
@@ -100,7 +100,7 @@ func validateHTTPS(raw string) error {
 	return nil
 }
 
-// FeedURL returns the electron latest-mac.yml URL for this architecture.
+// FeedURL returns the electron/tauri feed URL for this architecture.
 func (r Recipe) FeedURL() string {
 	if runtime.GOARCH == "amd64" && r.FeedAMD64 != "" {
 		return r.FeedAMD64

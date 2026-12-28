@@ -23,7 +23,13 @@ const testCaskJSON = `[
  {"token":"old","version":"1.0","url":"http://example.com/Old.dmg","deprecated":true,"artifacts":[{"app":"Old.app"}]},
  {"token":"templated","version":"3.0.0","url":"https://example.com/#{version}/Templated.dmg","artifacts":[{"app":"Templated.app"}]},
  {"token":"dup-a","version":"1.0.0","url":"https://example.com/A.dmg","artifacts":[{"app":"Dup.app"}]},
- {"token":"dup-b","version":"1.1.0","url":"https://example.com/B.dmg","artifacts":[{"app":"Dup.app"}]}
+ {"token":"dup-b","version":"1.1.0","url":"https://example.com/B.dmg","artifacts":[{"app":"Dup.app"}]},
+ {"token":"parallels","version":"27.1.0-58756","url":"https://example.com/P.dmg","artifacts":[{"app":"Parallels Desktop.app"}]},
+ {"token":"parallels@26","version":"26.0.0","url":"https://example.com/P26.dmg","artifacts":[{"app":"Parallels Desktop.app"}]},
+ {"token":"xmind","version":"27.01.05089","url":"https://example.com/X.dmg","artifacts":[{"app":"Xmind.app"}]},
+ {"token":"xmind@beta","version":"28.0.0","url":"https://example.com/XB.dmg","artifacts":[{"app":"Xmind.app"}]},
+ {"token":"quiet","version":"11.3.1","url":"https://example.com/Q.dmg","artifacts":[{"app":"Quiet.app"}]},
+ {"token":"quiet-md","version":"0.2.17","url":"https://example.com/QM.dmg","artifacts":[{"app":"Quiet.app"}]}
 ]`
 
 func TestCaskCatalogParseAndMatch(t *testing.T) {
@@ -76,6 +82,18 @@ func TestCaskCatalogParseAndMatch(t *testing.T) {
 	}
 	if _, ok := cat.MatchCask("Demo"); ok {
 		t.Error("non-.app path should not match")
+	}
+	if got, ok := cat.ResolveCask("/Applications/Parallels Desktop.app", "27.1.0"); !ok || got.Token != "parallels" {
+		t.Errorf("ResolveCask parallels = %v, %v", got, ok)
+	}
+	if got, ok := cat.ResolveCask("/Applications/Xmind.app", "26.01.07145"); !ok || got.Token != "xmind" {
+		t.Errorf("ResolveCask xmind = %v, %v", got, ok)
+	}
+	if got, ok := cat.ResolveCask("/Applications/Quiet.app", "0.2.17"); !ok || got.Token != "quiet-md" {
+		t.Errorf("ResolveCask quiet-md = %v, %v", got, ok)
+	}
+	if _, ok := cat.ResolveCask("/Applications/Dup.app", "9.9.9"); ok {
+		t.Error("unresolved ambiguity should still not match")
 	}
 }
 

@@ -1,0 +1,8 @@
+# PasteMemo — GitHub Releases (lifedever/PasteMemo-app)
+id: paste-memo
+name: PasteMemo
+bundle_id: com.lifedever.pastememo
+source: github
+repo: lifedever/PasteMemo-app
+asset: '-arm64\.dmg$'
+asset_amd64: '-x86_64\.dmg$'

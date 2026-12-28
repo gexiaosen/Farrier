@@ -1,0 +1,7 @@
+# ClashMac — GitHub Releases (666OS/ClashMac)
+id: clashmac
+name: ClashMac
+bundle_id: app.clashmac
+source: github
+repo: 666OS/ClashMac
+asset: '^ClashMac-.*\.dmg$'

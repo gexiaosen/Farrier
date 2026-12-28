@@ -14,7 +14,7 @@ import (
 // health strip follows, and About closes the page. The full doctor list is
 // not shown; only checks that need attention surface, inside the About card.
 func (a *app) settingsPage() {
-	ui.Column().Style(stylePageBody, a.pagePadding(12, 20, 12, 20)).Children(func() {
+	ui.Column().DragWindow().Style(stylePageBody, a.pagePadding(12, 20, 12, 20)).Children(func() {
 		a.pageSubHeader("设置", nil, "返回更新")
 		a.banner()
 		ui.ScrollView().Style(s.Of(s.Grow(1), s.Width(s.Fill), s.MinHeight(0))).Children(func() {

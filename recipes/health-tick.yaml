@@ -1,0 +1,8 @@
+# HealthTick — GitHub Releases (lifedever/health-tick-release)
+id: health-tick
+name: HealthTick
+bundle_id: com.lifedever.healthtick
+source: github
+repo: lifedever/health-tick-release
+asset: '-Apple-Silicon\.dmg$'
+asset_amd64: '-Intel\.dmg$'

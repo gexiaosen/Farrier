@@ -162,8 +162,24 @@ func NewCaskCatalog(data []byte) (*CaskCatalog, error) {
 
 // MatchCask finds the cask whose .app artifact has the same file name as appPath.
 // It returns false when no cask matches or when more than one active cask
-// claims that bundle name; callers can resolve ambiguity with an override.
+// claims that bundle name; callers can resolve ambiguity with ResolveCask or
+// an explicit override.
 func (c *CaskCatalog) MatchCask(appPath string) (*Cask, bool) {
+	return c.matchCask(appPath, "")
+}
+
+// ResolveCask is MatchCask with disambiguation for popular casks whose
+// stable token shares an .app artifact name with versioned or beta variants
+// (parallels, xmind, quiet-md, wpsoffice). When several active casks claim
+// the same .app name it prefers, in order: the cask whose version equals the
+// installed marketing version; the only cask without an @ channel suffix; the
+// cask whose token equals the app file name. It still refuses to guess when
+// ambiguity remains.
+func (c *CaskCatalog) ResolveCask(appPath, installedVersion string) (*Cask, bool) {
+	return c.matchCask(appPath, strings.TrimSpace(installedVersion))
+}
+
+func (c *CaskCatalog) matchCask(appPath, installedVersion string) (*Cask, bool) {
 	if c == nil || appPath == "" {
 		return nil, false
 	}
@@ -178,10 +194,39 @@ func (c *CaskCatalog) MatchCask(appPath string) (*Cask, bool) {
 			usable = append(usable, m)
 		}
 	}
-	if len(usable) != 1 {
+	switch len(usable) {
+	case 0:
 		return nil, false
+	case 1:
+		return usable[0], true
 	}
-	return usable[0], true
+	if installedVersion != "" {
+		var exact []*Cask
+		for _, m := range usable {
+			if m.CompareVersion() == installedVersion {
+				exact = append(exact, m)
+			}
+		}
+		if len(exact) == 1 {
+			return exact[0], true
+		}
+	}
+	var stable []*Cask
+	for _, m := range usable {
+		if !strings.Contains(m.Token, "@") {
+			stable = append(stable, m)
+		}
+	}
+	if len(stable) == 1 {
+		return stable[0], true
+	}
+	baseName := strings.TrimSuffix(base, ".app")
+	for _, m := range usable {
+		if strings.EqualFold(m.Token, baseName) || strings.EqualFold(m.Token, strings.ReplaceAll(baseName, " ", "-")) {
+			return m, true
+		}
+	}
+	return nil, false
 }
 
 type caskMeta struct {

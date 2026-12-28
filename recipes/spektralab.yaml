@@ -1,0 +1,7 @@
+# SpektraLab — GitHub Releases (JamesQiu2005/SpektraLab)
+id: spektralab
+name: SpektraLab
+bundle_id: com.spektralab.mac
+source: github
+repo: JamesQiu2005/SpektraLab
+asset: '^SpektraLab-.*-universal\.dmg$'
