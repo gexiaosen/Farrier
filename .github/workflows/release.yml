@@ -251,8 +251,10 @@ jobs:
                 throw "$binary has subsystem version $subsystem, want 10.0 (Windows 10+)"
               }
             }
-            $versionOut = & $exe --version
-            if ($LASTEXITCODE -ne 0 -or "$versionOut" -notmatch [regex]::Escape($env:VERSION)) {
+            $outFile = Join-Path $env:RUNNER_TEMP "farrier-version-$arch.txt"
+            $proc = Start-Process -FilePath $exe -ArgumentList "--version" -NoNewWindow -Wait -PassThru -RedirectStandardOutput $outFile
+            $versionOut = (Get-Content -Raw $outFile).Trim()
+            if ($proc.ExitCode -ne 0 -or $versionOut -notmatch [regex]::Escape($env:VERSION)) {
               throw "windows/$arch Farrier.exe --version failed: $versionOut"
             }
             Copy-Item $setup (Join-Path $env:DIST (Split-Path $setup -Leaf))
