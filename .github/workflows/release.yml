@@ -251,11 +251,17 @@ jobs:
                 throw "$binary has subsystem version $subsystem, want 10.0 (Windows 10+)"
               }
             }
-            $outFile = Join-Path $env:RUNNER_TEMP "farrier-version-$arch.txt"
-            $proc = Start-Process -FilePath $exe -ArgumentList "--version" -NoNewWindow -Wait -PassThru -RedirectStandardOutput $outFile
-            $versionOut = (Get-Content -Raw $outFile).Trim()
-            if ($proc.ExitCode -ne 0 -or $versionOut -notmatch [regex]::Escape($env:VERSION)) {
-              throw "windows/$arch Farrier.exe --version failed: $versionOut"
+            $hostArch = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
+            $canRun = ($arch -eq "arm64" -and $hostArch -eq "Arm64") -or ($arch -eq "amd64" -and $hostArch -eq "X64")
+            if ($canRun) {
+              $outFile = Join-Path $env:RUNNER_TEMP "farrier-version-$arch.txt"
+              $proc = Start-Process -FilePath $exe -ArgumentList "--version" -NoNewWindow -Wait -PassThru -RedirectStandardOutput $outFile
+              $versionOut = (Get-Content -Raw $outFile).Trim()
+              if ($proc.ExitCode -ne 0 -or $versionOut -notmatch [regex]::Escape($env:VERSION)) {
+                throw "windows/$arch Farrier.exe --version failed: $versionOut"
+              }
+            } else {
+              $versionOut = "runtime check skipped on $hostArch runner (PE format verified)"
             }
             Copy-Item $setup (Join-Path $env:DIST (Split-Path $setup -Leaf))
             $zip = Join-Path $env:DIST "farrier-$env:VERSION-windows-$arch-portable.zip"
