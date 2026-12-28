@@ -28,6 +28,9 @@ const (
 	SourceHomebrew SourceKind = "homebrew"
 	// SourceRecipe is a generic recipe-driven source.
 	SourceRecipe SourceKind = "recipe"
+	// SourceWinget is a Windows Package Manager upgrade match. Farrier shows
+	// the available version but leaves installation to winget / the vendor.
+	SourceWinget SourceKind = "winget"
 )
 
 // Label is the short human-readable name of a source kind.
@@ -49,6 +52,8 @@ func (k SourceKind) Label() string {
 		return "Homebrew"
 	case SourceRecipe:
 		return "Recipe"
+	case SourceWinget:
+		return "winget"
 	default:
 		return string(k)
 	}
@@ -64,12 +69,33 @@ type SourceOverride struct {
 	PublicKey string     `json:"public_key,omitempty"` // Ed25519 public key for tauri/json
 }
 
+// FormatAppImage marks a single-file Linux AppImage application. Empty
+// Format is a macOS .app bundle.
+const FormatAppImage = "appimage"
+
+// FormatExe marks a portable single-file Windows .exe application.
+const FormatExe = "exe"
+
+// FormatWin32 marks an application installed through a Windows installer
+// (registry Uninstall entry); Farrier lists it but leaves updates to the
+// external installer unless a dedicated integration lands.
+const FormatWin32 = "win32"
+
+// Windows installer kinds Farrier can drive silently itself.
+const (
+	InstallKindMSI  = "msi"
+	InstallKindNSIS = "nsis"
+	InstallKindInno = "inno"
+)
+
 // InstalledApp is an application bundle found on disk, with the signature
 // facts verification needs later.
 type InstalledApp struct {
 	BundleID      string `json:"bundle_id"`
 	Name          string `json:"name"`
 	Path          string `json:"path"`
+	Format        string `json:"format,omitempty"`    // "" = macOS .app bundle, "appimage" = Linux AppImage
+	IconPath      string `json:"icon_path,omitempty"` // resolved icon path on Linux desktop entries
 	ShortVersion  string `json:"short_version,omitempty"`
 	BuildVersion  string `json:"build_version,omitempty"`
 	TeamID        string `json:"team_id,omitempty"`
@@ -83,6 +109,14 @@ type InstalledApp struct {
 	// ManagedBy names an external updater that owns the app (Setapp,
 	// Microsoft AutoUpdate, Adobe Creative Cloud, ...).
 	ManagedBy string `json:"managed_by,omitempty"`
+	// InstallKind identifies a Windows installer Farrier can run silently
+	// ("msi" or "nsis"); "inno" and "" are listed but not auto-installed.
+	InstallKind string `json:"install_kind,omitempty"`
+	// InstallLocation is the Windows install directory from the Uninstall
+	// registry key, when present.
+	InstallLocation string `json:"install_location,omitempty"`
+	// UninstallCommand is the Windows UninstallString kept for diagnostics.
+	UninstallCommand string `json:"uninstall_command,omitempty"`
 	// SkippedVersion is the update version the user chose to skip (user
 	// state kept in the store, not read from the bundle).
 	SkippedVersion string `json:"skipped_version,omitempty"`
@@ -106,4 +140,7 @@ type UpdateCandidate struct {
 	Ed25519PublicKey string     `json:"ed25519_public_key,omitempty"`
 	ReleaseNotes     string     `json:"release_notes,omitempty"`
 	Source           SourceKind `json:"source"`
+	// WingetID is the matched Windows Package Manager package identifier
+	// for winget-backed updates.
+	WingetID string `json:"winget_id,omitempty"`
 }

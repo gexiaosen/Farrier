@@ -12,9 +12,11 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/gexiaosen/farrier/internal/model"
 	"github.com/gexiaosen/farrier/internal/source"
@@ -53,6 +55,10 @@ type Options struct {
 	AppStoreBase     string // "" uses source.DefaultAppStoreBase
 	HomebrewURL      string // non-empty enables the Homebrew Cask catalog fallback
 	HomebrewCacheDir string
+	// WingetPath non-empty enables winget as the last-resort Windows
+	// fallback source (check only, never installs).
+	WingetPath    string
+	WingetTimeout time.Duration
 }
 
 // SourceInfo is one statically known update source for an app. Cask matches
@@ -151,6 +157,7 @@ type plan struct {
 	override *model.SourceOverride
 	electron *source.ElectronDiscovery
 	cask     *source.Cask
+	winget   *source.WingetPackage
 	errMsg   string
 }
 
@@ -225,7 +232,7 @@ func Run(ctx context.Context, apps []model.InstalledApp, opts Options) []Result 
 		}
 		// No static source: the Homebrew Cask catalog is the fallback when it
 		// is enabled for this run.
-		if opts.HomebrewURL != "" {
+		if opts.HomebrewURL != "" && runtime.GOOS == "darwin" {
 			plans[i] = &plan{app: app}
 			caskIdx = append(caskIdx, i)
 		}
@@ -269,6 +276,36 @@ func Run(ctx context.Context, apps []model.InstalledApp, opts Options) []Result 
 		}
 	}
 
+	// winget is the last-resort Windows fallback: only apps with no static
+	// or catalog source are matched, and matching runs winget just once per
+	// check pass.
+	if strings.TrimSpace(opts.WingetPath) != "" {
+		var wingetIdx []int
+		for i, p := range plans {
+			if p == nil && apps[i].ManagedBy == "" && apps[i].Format == model.FormatWin32 {
+				wingetIdx = append(wingetIdx, i)
+			}
+		}
+		if len(wingetIdx) > 0 {
+			pkgs, werr := source.QueryWingetUpgrades(ctx, source.WingetOptions{
+				Command: opts.WingetPath,
+				Timeout: opts.WingetTimeout,
+			})
+			if werr == nil {
+				for _, idx := range wingetIdx {
+					if pkg, ok := source.MatchWinget(apps[idx], pkgs); ok {
+						pk := pkg
+						plans[idx] = &plan{
+							app:    apps[idx],
+							source: SourceInfo{Kind: model.SourceWinget, Detail: pk.ID},
+							winget: &pk,
+						}
+					}
+				}
+			}
+		}
+	}
+
 	var targets []plan
 	for _, p := range plans {
 		if p != nil {
@@ -289,6 +326,52 @@ func Run(ctx context.Context, apps []model.InstalledApp, opts Options) []Result 
 	}
 	wg.Wait()
 	return results
+}
+
+// defaultGitHubAssetPattern picks an installable archive for this platform:
+// macOS dmg/zip/tar.gz, Linux AppImage, Windows portable exe/zip.
+func defaultGitHubAssetPattern() string {
+	return defaultGitHubAssetPatternFor(model.InstalledApp{})
+}
+
+func defaultGitHubAssetPatternFor(app model.InstalledApp) string {
+	switch runtime.GOOS {
+	case "linux":
+		return `(?i)\.AppImage$`
+	case "windows":
+		if app.Format == model.FormatWin32 {
+			switch app.InstallKind {
+			case model.InstallKindMSI:
+				return `(?i)\.msi$`
+			case model.InstallKindNSIS, model.InstallKindInno:
+				return `(?i)\.exe$`
+			default:
+				return `(?i)\.(exe|zip|msi)$`
+			}
+		}
+		return `(?i)\.(exe|zip)$`
+	}
+	return source.DefaultGitHubAssetPattern
+}
+
+func defaultElectronAssetPattern() string {
+	switch runtime.GOOS {
+	case "linux":
+		return `(?i)\.AppImage$`
+	case "windows":
+		return `(?i)\.(exe|zip)$`
+	}
+	return source.DefaultElectronAssetPattern
+}
+
+func defaultFeedAssetPattern() string {
+	switch runtime.GOOS {
+	case "linux":
+		return `(?i)\.AppImage$`
+	case "windows":
+		return `(?i)\.(exe|zip)$`
+	}
+	return `\.(dmg|zip|tar\.gz)$`
 }
 
 func checkOne(ctx context.Context, client *http.Client, p plan, opts Options) Result {
@@ -319,11 +402,11 @@ func checkOne(ctx context.Context, client *http.Client, p plan, opts Options) Re
 		case p.recipe != nil:
 			r = *p.recipe
 		case p.electron != nil:
-			r = recipes.Recipe{ID: "electron-auto", BundleID: app.BundleID, Repo: p.electron.Repo, Asset: source.DefaultGitHubAssetPattern}
+			r = recipes.Recipe{ID: "electron-auto", BundleID: app.BundleID, Repo: p.electron.Repo, Asset: defaultGitHubAssetPatternFor(app)}
 		case p.override != nil:
 			asset := strings.TrimSpace(p.override.Asset)
 			if asset == "" {
-				asset = source.DefaultGitHubAssetPattern
+				asset = defaultGitHubAssetPatternFor(app)
 			}
 			r = recipes.Recipe{ID: "override", BundleID: app.BundleID, Repo: strings.TrimSpace(p.override.Value), Asset: asset}
 		}
@@ -334,12 +417,12 @@ func checkOne(ctx context.Context, client *http.Client, p plan, opts Options) Re
 		case p.recipe != nil:
 			feedURL, asset = p.recipe.FeedURL(), p.recipe.AssetPattern()
 		case p.electron != nil:
-			feedURL, asset = p.electron.FeedURL, source.DefaultElectronAssetPattern
+			feedURL, asset = p.electron.FeedURL, defaultElectronAssetPattern()
 		case p.override != nil:
 			feedURL = strings.TrimSpace(p.override.Value)
 			asset = strings.TrimSpace(p.override.Asset)
 			if asset == "" {
-				asset = source.DefaultElectronAssetPattern
+				asset = defaultElectronAssetPattern()
 			}
 		}
 		latest, cand, errMsg = checkElectron(ctx, client, app, feedURL, asset)
@@ -352,7 +435,7 @@ func checkOne(ctx context.Context, client *http.Client, p plan, opts Options) Re
 			feedURL = strings.TrimSpace(p.override.Value)
 			asset = strings.TrimSpace(p.override.Asset)
 			if asset == "" {
-				asset = `\.(dmg|zip|tar\.gz)$`
+				asset = defaultFeedAssetPattern()
 			}
 			publicKey = strings.TrimSpace(p.override.PublicKey)
 		}
@@ -368,13 +451,15 @@ func checkOne(ctx context.Context, client *http.Client, p plan, opts Options) Re
 			feedURL = strings.TrimSpace(p.override.Value)
 			asset = strings.TrimSpace(p.override.Asset)
 			if asset == "" {
-				asset = `\.(dmg|zip|tar\.gz)$`
+				asset = defaultFeedAssetPattern()
 			}
 			publicKey = strings.TrimSpace(p.override.PublicKey)
 		}
 		latest, cand, errMsg = checkJSON(ctx, client, app, feedURL, asset, publicKey, paths)
 	case model.SourceHomebrew:
 		latest, cand, errMsg = checkHomebrew(app, p.cask)
+	case model.SourceWinget:
+		latest, cand, errMsg = checkWinget(app, p.winget)
 	default:
 		errMsg = fmt.Sprintf("unsupported update source %q", p.source.Kind)
 	}
@@ -442,6 +527,33 @@ func checkAppStore(ctx context.Context, client *http.Client, app model.Installed
 	}
 	if n, err := strconv.ParseInt(strings.TrimSpace(rel.FileSizeBytes), 10, 64); err == nil && n > 0 {
 		c.Size = n
+	}
+	return latest, &c, ""
+}
+
+// checkWinget turns a winget upgrade row into a check-only candidate. The
+// pseudo URL "winget:<id>" carries the package id to the UI for copying a
+// manual upgrade command; the engine never downloads or installs it.
+func checkWinget(app model.InstalledApp, pkg *source.WingetPackage) (latest string, cand *model.UpdateCandidate, errMsg string) {
+	if pkg == nil || strings.TrimSpace(pkg.AvailableVersion) == "" {
+		return "", nil, "winget 没有返回可用版本"
+	}
+	latest = strings.TrimSpace(pkg.AvailableVersion)
+	installed := installedCompareVersion(app)
+	if installed == "" {
+		installed = strings.TrimSpace(pkg.InstalledVersion)
+	}
+	if installed != "" && !version.IsNewer(latest, installed) {
+		return latest, nil, ""
+	}
+	id := strings.TrimSpace(pkg.ID)
+	c := model.UpdateCandidate{
+		App:          app,
+		Version:      latest,
+		ShortVersion: latest,
+		DownloadURL:  "winget:" + id,
+		Source:       model.SourceWinget,
+		WingetID:     id,
 	}
 	return latest, &c, ""
 }

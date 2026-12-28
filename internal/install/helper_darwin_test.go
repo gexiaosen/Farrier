@@ -499,6 +499,7 @@ func TestHelperCandidates(t *testing.T) {
 	got := helperCandidates(exe)
 	want := []string{
 		"/Applications/Farrier.app/Contents/MacOS/farrier-helper",
+		"/Applications/Farrier.app/Contents/MacOS/bin/farrier-helper",
 		"/Applications/Farrier.app/Contents/Resources/bin/farrier-helper",
 	}
 	if len(got) != len(want) {

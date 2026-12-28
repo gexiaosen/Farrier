@@ -26,7 +26,7 @@ func TestLoadMissingFileYieldsDefaults(t *testing.T) {
 
 func TestSaveLoadRoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "nested", "settings.json")
-	want := Settings{AutoCheckOnLaunch: false, RelaunchAfterUpgrade: false, CacheDir: "/tmp/farrier-cache", Appearance: AppearanceDark, UseSystemProxy: false}
+	want := Settings{AutoCheckOnLaunch: false, RelaunchAfterUpgrade: false, CacheDir: filepath.Join(t.TempDir(), "farrier-cache"), Appearance: AppearanceDark, UseSystemProxy: false}
 	if err := SaveFile(path, want); err != nil {
 		t.Fatalf("SaveFile: %v", err)
 	}
@@ -63,9 +63,12 @@ func TestNormalizedDropsRelativeCacheDir(t *testing.T) {
 			t.Fatalf("relative %q should be dropped, got %q", in, s.CacheDir)
 		}
 	}
-	s := Settings{CacheDir: "  /tmp/farrier/../cache  "}.Normalized()
-	if s.CacheDir != "/tmp/cache" {
-		t.Fatalf("absolute path should be cleaned, got %q", s.CacheDir)
+	base := t.TempDir()
+	sep := string(os.PathSeparator)
+	raw := "  " + base + sep + "farrier" + sep + ".." + sep + "cache  "
+	s := Settings{CacheDir: raw}.Normalized()
+	if want := filepath.Join(base, "cache"); s.CacheDir != want {
+		t.Fatalf("absolute path should be cleaned, got %q want %q", s.CacheDir, want)
 	}
 }
 

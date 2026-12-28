@@ -16,11 +16,13 @@ import (
 	"image/png"
 	"log"
 	"math"
+	"os"
 	"runtime"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/gexiaosen/farrier/internal/cli"
 	"github.com/gexiaosen/farrier/internal/engine"
 )
 
@@ -108,6 +110,13 @@ func trayIcon() []byte {
 }
 
 func main() {
+	// CLI subcommands run before MyGo starts so `farrier doctor`, `list`
+	// and the rest work over SSH or on a headless Linux machine. A bare
+	// desktop launch (or Finder's -psn_* argument) still opens the window.
+	if args := os.Args[1:]; cli.IsInvocation(args) {
+		cli.SetVersion(mygo.App.Version())
+		os.Exit(cli.Main(args))
+	}
 	var b backend
 	eng, err := engine.Open()
 	if err == nil {

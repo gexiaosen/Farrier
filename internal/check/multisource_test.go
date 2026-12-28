@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -30,6 +31,9 @@ files:
     size: 200
   - url: https://cdn.example.com/Demo-2.4.0-x64.dmg
     size: 300
+  - url: Demo-2.4.0-arm64.AppImage
+    sha256: cafebabe
+    size: 400
 path: Demo-2.4.0-arm64.zip
 releaseNotes: |
   ## 更新
@@ -144,6 +148,9 @@ func TestRunAppStoreAndManaged(t *testing.T) {
 }
 
 func TestRunHomebrewCatalogFallbackAndOverrides(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("Homebrew Cask catalog fallback is macOS-only")
+	}
 	var catalogHits int
 	ts := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/cask.json" {
@@ -243,8 +250,12 @@ func TestRunElectronAutoDiscoveryAndOverride(t *testing.T) {
 	if auto.Source != model.SourceElectron || auto.Status != StatusUpdateAvailable || auto.Candidate == nil {
 		t.Fatalf("auto result = %+v", auto)
 	}
-	if auto.Candidate.Version != "2.4.0" || !strings.HasSuffix(auto.Candidate.DownloadURL, "/releases/Demo-2.4.0-arm64.zip") {
-		t.Errorf("auto candidate = %+v", auto.Candidate)
+	wantAutoSuffix := "/releases/Demo-2.4.0-arm64.zip"
+	if runtime.GOOS == "linux" {
+		wantAutoSuffix = "/releases/Demo-2.4.0-arm64.AppImage"
+	}
+	if auto.Candidate.Version != "2.4.0" || !strings.HasSuffix(auto.Candidate.DownloadURL, wantAutoSuffix) {
+		t.Errorf("auto candidate = %+v, want suffix %s", auto.Candidate, wantAutoSuffix)
 	}
 	ov := results[1]
 	if ov.Source != model.SourceElectron || ov.Status != StatusUpdateAvailable || ov.Candidate == nil {

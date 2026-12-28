@@ -352,7 +352,7 @@ func (a *app) backupUsageText() string {
 // settingsNeedsAttention reports whether the sidebar settings button should
 // show a warning dot. Use it inside bindings only.
 func (a *app) settingsNeedsAttention() bool {
-	if a.permStatus.Get() == engine.CheckFail {
+	if a.appManagementBlocked() {
 		return true
 	}
 	st := a.helperStatus.Get()

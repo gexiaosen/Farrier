@@ -118,13 +118,21 @@ func (a *app) detailHero(r row) {
 						}).
 						OnClick(func() { a.startUpgrade(r.BundleID) }).
 						Children(func() {
-							if r.Kind == model.SourceAppStore {
+							switch {
+							case r.Kind == model.SourceAppStore:
 								ui.Icon(icoArrow).Style(s.Width(14), s.Height(14))
-							} else {
+							case r.Kind == model.SourceWinget:
+								ui.Icon(icoCopy).Style(s.Width(14), s.Height(14))
+							default:
 								ui.Icon(icoTray).Style(s.Width(14), s.Height(14))
 							}
 							ui.Text(label).Style(s.NoWrap(true))
 						})
+					if r.Kind == model.SourceWinget {
+						ui.Text("winget 只用于检查更新，不会自动安装；点击按钮复制升级命令。").Style(styleCaption)
+					} else if !r.AutoInstall {
+						ui.Text("此 Windows 安装程序不支持自动更新，请前往下载页手动安装。").Style(styleCaption)
+					}
 					ui.Button("跳过此版本").Style(btnSecondary).
 						Disabled(func() bool {
 							st := a.actStage(r.BundleID)

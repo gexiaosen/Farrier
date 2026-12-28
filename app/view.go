@@ -10,7 +10,6 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 
-	"github.com/gexiaosen/farrier/internal/engine"
 	"github.com/gexiaosen/farrier/internal/model"
 )
 
@@ -64,9 +63,10 @@ func (a *app) view() {
 				})
 			})
 		})
+		title, body := continueConfirmCopy()
 		ui.AlertDialog(a.forceAsk,
-			"仍然继续安装这个更新？",
-			"这个 App 是 ad-hoc 签名，更新源也没有提供可验证的签名或摘要，无法确认发布者身份。\n\n继续安装会跳过身份连续性检查；bundle ID、版本号、系统版本和代码签名仍会校验。只在你信任该软件下载来源时继续。",
+			title,
+			body,
 			ui.AlertButton{Label: "取消"},
 			ui.AlertButton{Label: "仍然继续安装", Destructive: true, OnClick: a.confirmContinueUpgrade},
 		)
@@ -448,6 +448,10 @@ func rowMeta(r row) string {
 	var parts []string
 	if r.Status == statusUpdate && r.Kind == model.SourceAppStore {
 		parts = append(parts, "App Store")
+	} else if r.Status == statusUpdate && r.Kind == model.SourceWinget {
+		parts = append(parts, "winget 仅检查")
+	} else if r.Status == statusUpdate && !r.AutoInstall {
+		parts = append(parts, "需手动安装")
 	} else if r.Source == "" && r.Status != statusUpdate && r.Status != statusSkipped {
 		parts = append(parts, "没有更新源")
 	}
@@ -498,7 +502,7 @@ func (a *app) navButton(p page, label string, ic *ui.SVG) {
 				ui.Box().Style(s.Of(
 					s.Width(6), s.Height(6), s.Radius(999),
 					s.Background(func() s.Color {
-						if a.permStatus.Get() == engine.CheckFail {
+						if a.appManagementBlocked() {
 							return cNegative
 						}
 						return checkTone(a.helperStatus.Get()).text()

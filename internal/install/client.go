@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -23,7 +24,13 @@ import (
 // farrier-helper is looked for.
 const HelperEnv = "FARRIER_HELPER"
 
-const helperName = "farrier-helper"
+// helperName is the platform's helper file name. Windows requires .exe.
+func helperName() string {
+	if runtime.GOOS == "windows" {
+		return "farrier-helper.exe"
+	}
+	return "farrier-helper"
+}
 
 // Request describes one install to hand to farrier-helper.
 type Request struct {
@@ -34,6 +41,8 @@ type Request struct {
 	WaitPID          int           // running app process to wait for; 0 = none
 	WaitTimeout      time.Duration // how long the helper waits; 0 = 30 s
 	Relaunch         bool
+	Mode             string // "" = swap files, "installer" = run MSI/NSIS
+	InstallerKind    string // "msi" or "nsis" when Mode == "installer"
 	HelperPath       string // "" = FindHelper()
 	JobsDir          string // "" = <DataDir>/jobs
 	BackupDir        string // "" = <DataDir>/backups/<bundle id>
@@ -55,26 +64,28 @@ func FindHelper() (string, error) {
 	}
 	if exe, err := os.Executable(); err == nil {
 		for _, p := range helperCandidates(exe) {
-			if fi, err := os.Stat(p); err == nil && !fi.IsDir() && fi.Mode()&0o111 != 0 {
+			if fi, err := os.Stat(p); err == nil && !fi.IsDir() && (runtime.GOOS == "windows" || fi.Mode()&0o111 != 0) {
 				return p, nil
 			}
 		}
 	}
-	if p, err := exec.LookPath(helperName); err == nil {
+	if p, err := exec.LookPath(helperName()); err == nil {
 		return p, nil
 	}
-	return "", fmt.Errorf("install: cannot find %s: put it next to the farrier binary, add it to PATH, or set %s", helperName, HelperEnv)
+	return "", fmt.Errorf("install: cannot find %s: put it next to the farrier binary, add it to PATH, or set %s", helperName(), HelperEnv)
 }
 
 // helperCandidates lists where farrier-helper may sit relative to the
-// running executable: beside it (CLI tarball, go run), then in the
-// Resources/bin folder of a macOS app bundle (Contents/MacOS/Farrier ->
+// running executable: beside it (CLI tarball, go run), in bin/ of the app's
+// resource directory (Linux packages and tarballs), then in the Resources/bin
+// folder of a macOS app bundle (Contents/MacOS/Farrier ->
 // Contents/Resources/bin/farrier-helper).
 func helperCandidates(exe string) []string {
 	dir := filepath.Dir(exe)
 	return []string{
-		filepath.Join(dir, helperName),
-		filepath.Join(dir, "..", "Resources", "bin", helperName),
+		filepath.Join(dir, helperName()),
+		filepath.Join(dir, "bin", helperName()),
+		filepath.Join(dir, "..", "Resources", "bin", helperName()),
 	}
 }
 
@@ -114,14 +125,16 @@ func Run(ctx context.Context, req Request) (*Outcome, error) {
 		return nil, err
 	}
 	job := model.Job{
-		JobID:       jobID,
-		BundleID:    req.BundleID,
-		TargetPath:  req.TargetPath,
-		StagedPath:  req.StagedPath,
-		BackupPath:  filepath.Join(backupDir, safeName(req.InstalledVersion), filepath.Base(req.TargetPath)),
-		WaitPID:     req.WaitPID,
-		WaitTimeout: int(req.WaitTimeout / time.Second),
-		Relaunch:    req.Relaunch,
+		JobID:         jobID,
+		BundleID:      req.BundleID,
+		TargetPath:    req.TargetPath,
+		StagedPath:    req.StagedPath,
+		BackupPath:    filepath.Join(backupDir, safeName(req.InstalledVersion), filepath.Base(req.TargetPath)),
+		WaitPID:       req.WaitPID,
+		WaitTimeout:   int(req.WaitTimeout / time.Second),
+		Relaunch:      req.Relaunch,
+		Mode:          req.Mode,
+		InstallerKind: req.InstallerKind,
 	}
 	jobPath := filepath.Join(jobsDir, jobID+".job.json")
 	job.ResultPath = filepath.Join(jobsDir, jobID+".result.json")

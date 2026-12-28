@@ -72,11 +72,12 @@
 Farrier/
 ├─ go.mod                       # module github.com/gexiaosen/farrier
 ├─ cmd/
-│  ├─ farrier/main.go           # CLI 入口
+│  ├─ farrier/main.go           # CLI 薄包装（入口经 internal/cli）
 │  └─ farrier-helper/main.go    # 替换 helper
 ├─ internal/
+│  ├─ cli/                      # CLI 子命令实现，无图形依赖
 │  ├─ model/                    # InstalledApp / UpdateCandidate / SourceKind / Job
-│  ├─ scan/                     # scan_darwin.go · scan_windows.go · scan_linux.go
+│  ├─ scan/                     # scan_darwin.go · scan_linux.go · scan_other.go
 │  ├─ version/                  # Sparkle 语义版本比较
 │  ├─ source/                   # sparkle.go · github.go · electron.go · recipe.go
 │  ├─ verify/                   # verify.go · darwin.go
@@ -254,9 +255,9 @@ Idle → Checking → UpdateAvailable → Downloading → Verifying → Ready
 
 ## 10. 编译与分发
 
-- 构建：`CGO_ENABLED=0 go build ./cmd/farrier` → 单文件，秒级
+- 构建：`CGO_ENABLED=0 go build ./cmd/farrier` → 单文件，秒级；版本通过 `-X github.com/gexiaosen/farrier/internal/cli.version=...` 注入
 - 交叉编译：`GOOS=darwin|windows|linux GOARCH=arm64|amd64 go build`；macOS universal 用两份产物 `lipo -create`
-- 打包（macOS）：`scripts/build-helper.sh` 把 `farrier-helper` lipo 成 universal 放进 `app/resources/darwin/bin/` → `cd app && go tool mygo build -platform darwin/universal` 出 `Farrier.app`（含 `Contents/Resources/bin/farrier-helper`，一并用证书签）与 `farrier-<version>.dmg`；`scripts/package-cli.sh` 出 CLI universal tar.gz（`farrier` + `farrier-helper`）；`scripts/render-cask.sh` 生成 cask
+- 打包（macOS）：`scripts/build-helper.sh` 把 `farrier-helper` lipo 成 universal 放进 `app/resources/darwin/bin/`，同时交叉编译 Linux arm64/amd64 静态 helper 到 `app/resources/linux-*/bin/` → `cd app && go tool mygo build -platform darwin/universal` 出 `Farrier.app`（含 `Contents/Resources/bin/farrier-helper`，一并用证书签）与 `farrier-<version>.dmg`；`scripts/package-cli.sh` 出 CLI universal tar.gz（`farrier` + `farrier-helper`）；`scripts/render-cask.sh` 生成 cask
 - CI：`ci.yml`（gofmt / go vet / `mygo vet` / `go test ./...` / `go build ./...` / 三端交叉编译 / macOS universal 打包冒烟 `-skip-dmg`）；`release.yml` 在 push `v*.*.*` 时校验 tag == `app/mygo.json` version → 导入证书到临时 keychain → `mygo build -sign` → 核对双架构、版本、`codesign --verify --deep --strict`、DR 含 `anchor apple generic`（ad-hoc 直接失败）→ 上传 DMG / CLI 包 / `SHA256SUMS` / `farrier.rb` 到 draft Release
 - 发布说明：`docs/releases/v<version>.md`（首个版本 `v0.1.0.md`，含「未公证，首次打开需右键 → 打开」）；Release 发布前人工检查 draft
 - 版本：SemVer；0.x 阶段每 minor 约两周

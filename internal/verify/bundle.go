@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/gexiaosen/farrier/internal/model"
@@ -62,6 +63,21 @@ type BundleOptions struct {
 // override for this single case.
 const adhocIdentityRefusal = "ad-hoc app (no team id) without a verifiable source signature (EdDSA, Ed25519 or digest): refusing automatic install"
 
+// appImageIdentityRefusal is the Linux AppImage counterpart: no Apple
+// signature exists, so a source digest or Ed25519 signature must authorize
+// the swap (or the user must explicitly confirm it).
+const appImageIdentityRefusal = "AppImage update has no verifiable source signature (Ed25519) or digest: refusing automatic install"
+
+// exeIdentityRefusal is the Windows portable-EXE counterpart: Authenticode
+// is checked separately, and a source digest or Ed25519 signature must
+// authorize the swap unless the user explicitly confirms it.
+const exeIdentityRefusal = "Windows EXE update has no verifiable source signature (Ed25519) or digest: refusing automatic install"
+
+// installerIdentityRefusal is the MSI/NSIS counterpart: the installer package
+// must be authorized by a source digest or Ed25519 signature, or explicitly
+// confirmed by the user.
+const installerIdentityRefusal = "Windows installer update has no verifiable source signature (Ed25519) or digest: refusing automatic install"
+
 // Package variables are seams so tests can swap out macOS tools.
 var (
 	inspectBundle  = scan.InspectBundle
@@ -89,17 +105,33 @@ func Bundle(o BundleOptions) *Report {
 		r.Checks = append(r.Checks, Check{Name: name, Status: status, Detail: detail})
 	}
 
-	staged, ok := inspectBundle(o.StagedPath)
-	if !ok {
-		add("bundle_id", StatusFail, fmt.Sprintf("cannot read the bundle id of %s", o.StagedPath))
-		return r
-	}
-
-	// 1. bundle id
-	if staged.BundleID == o.Installed.BundleID {
-		add("bundle_id", StatusPass, staged.BundleID)
+	appImage := o.Installed.Format == model.FormatAppImage || isAppImagePath(o.StagedPath)
+	windowsInstaller := o.Installed.Format == model.FormatWin32 &&
+		(o.Installed.InstallKind == model.InstallKindMSI || o.Installed.InstallKind == model.InstallKindNSIS)
+	windowsExe := !appImage && !windowsInstaller && (o.Installed.Format == model.FormatExe || isExePath(o.StagedPath))
+	singleFile := appImage || windowsExe || windowsInstaller
+	var staged model.InstalledApp
+	if singleFile {
+		// A single-file AppImage / Windows EXE carries no Info.plist. Its
+		// identity is the installed path and feed id, and its new version
+		// comes from the feed that selected this asset.
+		staged = o.Installed
+		staged.ShortVersion = firstNonEmpty(o.Candidate.ShortVersion, o.Candidate.Version)
+		staged.BuildVersion = ""
+		add("bundle_id", StatusPass, o.Installed.BundleID)
 	} else {
-		add("bundle_id", StatusFail, fmt.Sprintf("staged %q, installed %q", staged.BundleID, o.Installed.BundleID))
+		var ok bool
+		staged, ok = inspectBundle(o.StagedPath)
+		if !ok {
+			add("bundle_id", StatusFail, fmt.Sprintf("cannot read the bundle id of %s", o.StagedPath))
+			return r
+		}
+		// 1. bundle id
+		if staged.BundleID == o.Installed.BundleID {
+			add("bundle_id", StatusPass, staged.BundleID)
+		} else {
+			add("bundle_id", StatusFail, fmt.Sprintf("staged %q, installed %q", staged.BundleID, o.Installed.BundleID))
+		}
 	}
 
 	// 2. the staged version must be strictly newer (no downgrades). Sparkle
@@ -120,12 +152,24 @@ func Bundle(o BundleOptions) *Report {
 	// version. A mismatch is suspicious but not a gate: integrity is covered
 	// by the signature.
 	feedV := strings.TrimSpace(o.Candidate.Version)
-	if feedV != "" && staged.BuildVersion != "" && feedV != staged.BuildVersion && feedV != staged.ShortVersion {
+	if appImage {
+		add("feed_version", StatusSkip, "AppImage version comes from the update feed")
+	} else if windowsExe {
+		add("feed_version", StatusSkip, "Windows EXE version comes from the update feed")
+	} else if windowsInstaller {
+		add("feed_version", StatusSkip, "Windows installer version comes from the update feed")
+	} else if feedV != "" && staged.BuildVersion != "" && feedV != staged.BuildVersion && feedV != staged.ShortVersion {
 		add("feed_version", StatusWarn, fmt.Sprintf("update feed said %s, staged app is %s (%s)", feedV, staged.ShortVersion, staged.BuildVersion))
 	}
 
 	// 3. minimum system version
 	switch {
+	case appImage:
+		add("min_os", StatusSkip, "not applicable to Linux AppImage")
+	case windowsExe:
+		add("min_os", StatusSkip, "not applicable to Windows executable")
+	case windowsInstaller:
+		add("min_os", StatusSkip, "not applicable to Windows installer")
 	case o.OSVersion == "":
 		add("min_os", StatusSkip, "running OS version unknown")
 	case staged.MinOS == "":
@@ -137,7 +181,12 @@ func Bundle(o BundleOptions) *Report {
 	}
 
 	// 4. code signature valid for every architecture
-	if err := verifyCodesign(o.StagedPath); err != nil {
+	if appImage {
+		add("code_signature", StatusSkip, "AppImage files are not code-signed; source digest or Ed25519 signature covers integrity")
+	} else if windowsExe || windowsInstaller {
+		vc := authenticodeVerify(o.StagedPath)
+		add("code_signature", vc.Status, vc.Detail)
+	} else if err := verifyCodesign(o.StagedPath); err != nil {
 		add("code_signature", StatusFail, err.Error())
 	} else {
 		add("code_signature", StatusPass, "codesign --verify --deep --strict --all-architectures")
@@ -242,7 +291,39 @@ func Bundle(o BundleOptions) *Report {
 	}
 
 	// 6. identity continuity, following the installed app's signing form
-	if o.Installed.TeamID != "" {
+	if appImage {
+		switch {
+		case sourceSigOK:
+			add("identity", StatusPass, "AppImage: Ed25519 source signature verified")
+		case edOK:
+			add("identity", StatusPass, "AppImage: EdDSA source signature verified")
+		case digestOK:
+			add("identity", StatusPass, "AppImage: source digest verified")
+		case o.AllowUnverifiedIdentity:
+			add("identity", StatusWarn, "AppImage update has no verifiable source signature (Ed25519) or digest: allowed by explicit user confirmation")
+		default:
+			add("identity", StatusFail, appImageIdentityRefusal)
+		}
+	} else if windowsExe || windowsInstaller {
+		label := "Windows EXE"
+		refusal := exeIdentityRefusal
+		if windowsInstaller {
+			label = "Windows installer"
+			refusal = installerIdentityRefusal
+		}
+		switch {
+		case sourceSigOK:
+			add("identity", StatusPass, label+": Ed25519 source signature verified")
+		case edOK:
+			add("identity", StatusPass, label+": EdDSA source signature verified")
+		case digestOK:
+			add("identity", StatusPass, label+": source digest verified")
+		case o.AllowUnverifiedIdentity:
+			add("identity", StatusWarn, label+" update has no verifiable source signature (Ed25519) or digest: allowed by explicit user confirmation")
+		default:
+			add("identity", StatusFail, refusal)
+		}
+	} else if o.Installed.TeamID != "" {
 		installedNotarized := notarized(o.Installed.Path)
 		switch {
 		case staged.TeamID != o.Installed.TeamID:
@@ -289,7 +370,7 @@ func (r *Report) AdHocIdentityRefusal() bool {
 			continue
 		}
 		fails++
-		if c.Name == "identity" && c.Detail == adhocIdentityRefusal {
+		if c.Name == "identity" && (c.Detail == adhocIdentityRefusal || c.Detail == appImageIdentityRefusal || c.Detail == exeIdentityRefusal || c.Detail == installerIdentityRefusal) {
 			refusal = true
 		}
 	}
@@ -319,6 +400,23 @@ func installedVersion(a model.InstalledApp) string {
 		return a.BuildVersion
 	}
 	return a.ShortVersion
+}
+
+func isAppImagePath(p string) bool {
+	return strings.EqualFold(filepath.Ext(p), ".AppImage")
+}
+
+func isExePath(p string) bool {
+	return strings.EqualFold(filepath.Ext(p), ".exe")
+}
+
+func firstNonEmpty(vals ...string) string {
+	for _, v := range vals {
+		if v = strings.TrimSpace(v); v != "" {
+			return v
+		}
+	}
+	return ""
 }
 
 func teamOrNone(teamID string) string {

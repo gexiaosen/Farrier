@@ -64,7 +64,7 @@ func DoctorAt(cacheDir string) []DoctorCheck {
 
 	// OS
 	if v := host.OSVersion(); v != "" {
-		add(OSCheck, CheckOK, "macOS "+v)
+		add(OSCheck, CheckOK, osName()+" "+v)
 	} else {
 		add(OSCheck, CheckWarn, "cannot determine the OS version")
 	}
@@ -134,9 +134,17 @@ func DoctorAt(cacheDir string) []DoctorCheck {
 		add(HelperCheck, CheckOK, p)
 	}
 
-	// App Management: can this process modify /Applications?
+	// App Management: can this process modify /Applications? Linux AppImage
+	// updates live in user-writable locations, so no equivalent gate exists.
 	if runtime.GOOS != "darwin" {
-		add(AppManagementCheck, CheckSkip, "macOS only")
+		switch runtime.GOOS {
+		case "linux":
+			add(AppManagementCheck, CheckSkip, "not required on Linux: AppImage updates run as the current user")
+		case "windows":
+			add(AppManagementCheck, CheckSkip, "not required on Windows: portable EXE updates run as the current user")
+		default:
+			add(AppManagementCheck, CheckSkip, "macOS only")
+		}
 	} else if fi, serr := os.Stat("/Applications"); serr != nil || !fi.IsDir() {
 		add(AppManagementCheck, CheckSkip, "/Applications not found")
 	} else if perr := probeWritable("/Applications"); perr != nil {
@@ -228,4 +236,18 @@ func countBackups(root string) (count int, size int64) {
 		}
 	}
 	return count, size
+}
+
+// osName is the human name of the current OS used in doctor's OS line.
+func osName() string {
+	switch runtime.GOOS {
+	case "darwin":
+		return "macOS"
+	case "linux":
+		return "Linux"
+	case "windows":
+		return "Windows"
+	default:
+		return runtime.GOOS
+	}
 }

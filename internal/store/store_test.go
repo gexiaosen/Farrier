@@ -539,3 +539,53 @@ func TestMigrateV5ToV6(t *testing.T) {
 		t.Errorf("public_key round trip = %+v", again)
 	}
 }
+
+func TestMigrateV6ToV7AndAppFields(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "farrier.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, stmt := range []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6} {
+		if _, err := db.Exec(stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.Exec(`PRAGMA user_version = 6`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO apps (bundle_id, path, name, short_version) VALUES ('demo', '/home/u/Demo-1.0.AppImage', 'Demo', '1.0')`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	apps, err := s.Apps()
+	if err != nil || len(apps) != 1 || apps[0].Format != "" || apps[0].IconPath != "" {
+		t.Fatalf("v6→v7 migration apps = %+v, %v", apps, err)
+	}
+	at := time.Unix(1_800_000_000, 0)
+	app := model.InstalledApp{
+		BundleID: "demo", Name: "Demo", Path: "/home/u/Demo-1.0.AppImage",
+		ShortVersion: "1.0", Format: model.FormatAppImage, IconPath: "/usr/share/icons/demo.png",
+	}
+	if err := s.SyncApps([]model.InstalledApp{app}, at); err != nil {
+		t.Fatal(err)
+	}
+	apps, err = s.Apps()
+	if err != nil || len(apps) != 1 || apps[0].Format != model.FormatAppImage || apps[0].IconPath != app.IconPath {
+		t.Fatalf("after SyncApps = %+v, %v", apps, err)
+	}
+	app.ShortVersion = "2.0"
+	if err := s.UpsertApp(app, at.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	apps, _ = s.Apps()
+	if len(apps) != 1 || apps[0].ShortVersion != "2.0" || apps[0].Format != model.FormatAppImage {
+		t.Errorf("after UpsertApp = %+v", apps)
+	}
+}

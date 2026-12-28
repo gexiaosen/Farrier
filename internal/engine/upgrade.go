@@ -200,7 +200,10 @@ func (e *Engine) Upgrade(ctx context.Context, app model.InstalledApp, opts Upgra
 	} else if pend := e.takePending(app.BundleID); pend != nil {
 		reusable := displayVersion(app) == pend.from && pend.prepared != nil
 		if reusable {
-			if st, err := os.Stat(pend.prepared.StagedPath); err != nil || !st.IsDir() {
+			// macOS staging is a .app directory; Linux AppImage and Windows
+			// EXE staging are single regular files. Both are reusable if
+			// still present.
+			if st, err := os.Stat(pend.prepared.StagedPath); err != nil || !(st.IsDir() || st.Mode().IsRegular()) {
 				reusable = false
 			}
 		}
@@ -305,6 +308,27 @@ func (e *Engine) Upgrade(ctx context.Context, app model.InstalledApp, opts Upgra
 		emit(Progress{Stage: StageHandoff, From: from, To: to, Message: cand.DownloadURL, Error: out.Error})
 		return out, fmt.Errorf("%s: %w", out.Error, ErrHandoff)
 	}
+	// winget is check-only by design: Farrier copies/prints the upgrade
+	// command and never downloads or runs installers through winget.
+	if cand.Source == model.SourceWinget {
+		cmd := wingetCommandForCandidate(cand)
+		out.HandoffURL = cand.DownloadURL
+		out.Error = fmt.Sprintf("%s 由 winget 检查到更新，请在终端运行：%s", app.Name, cmd)
+		emit(Progress{Stage: StageHandoff, From: from, To: to, Message: cmd, Error: out.Error})
+		return out, fmt.Errorf("%s: %w", out.Error, ErrHandoff)
+	}
+	// Windows installers other than MSI/NSIS (Inno, vendor bootstrappers,
+	// unknown setup wrappers) are checked but not installed automatically.
+	if app.Format == model.FormatWin32 && app.InstallKind != model.InstallKindMSI && app.InstallKind != model.InstallKindNSIS {
+		out.HandoffURL = cand.DownloadURL
+		if strings.HasPrefix(strings.TrimSpace(cand.DownloadURL), "http") {
+			out.Error = fmt.Sprintf("%s 是 Windows 安装程序，暂不支持自动安装，请前往下载页手动更新", app.Name)
+		} else {
+			out.Error = fmt.Sprintf("%s 暂不支持自动安装，请手动更新", app.Name)
+		}
+		emit(Progress{Stage: StageHandoff, From: from, To: to, Message: cand.DownloadURL, Error: out.Error})
+		return out, fmt.Errorf("%s: %w", out.Error, ErrHandoff)
+	}
 
 	// Fail before downloading anything when there is no helper to run.
 	helper, err := upgradeFindHelper()
@@ -382,7 +406,9 @@ func (e *Engine) installPrepared(ctx context.Context, app model.InstalledApp, pr
 
 	pid := install.RunningPID(app.Path)
 	emit(Progress{Stage: StageInstalling, From: from, To: to, PID: pid})
-	outcome, ierr := upgradeInstall(ctx, install.Request{
+	installerMode := app.Format == model.FormatWin32 &&
+		(app.InstallKind == model.InstallKindMSI || app.InstallKind == model.InstallKindNSIS)
+	req := install.Request{
 		BundleID:         app.BundleID,
 		TargetPath:       app.Path,
 		StagedPath:       prepared.StagedPath,
@@ -391,7 +417,12 @@ func (e *Engine) installPrepared(ctx context.Context, app model.InstalledApp, pr
 		WaitTimeout:      opts.Wait,
 		Relaunch:         opts.Relaunch,
 		HelperPath:       helper,
-	})
+	}
+	if installerMode {
+		req.Mode = "installer"
+		req.InstallerKind = app.InstallKind
+	}
+	outcome, ierr := upgradeInstall(ctx, req)
 
 	now := e.now()
 	status, errMsg := model.JobFailed, ""
@@ -416,8 +447,47 @@ func (e *Engine) installPrepared(ctx context.Context, app model.InstalledApp, pr
 		prepared.Cleanup()
 	}
 	if ok {
-		// Refresh the stored row for this app.
-		if updated, found := scan.InspectBundle(app.Path); found {
+		// Refresh the stored row for this app. An AppImage keeps its old
+		// filename after an in-place swap, so its new version is recorded in
+		// a sidecar metadata file next to it and copied into the row.
+		if app.Format == model.FormatAppImage || app.Format == model.FormatExe {
+			var rerr error
+			if app.Format == model.FormatExe {
+				rerr = scan.RecordExeVersion(app.Path, app.BundleID, to)
+			} else {
+				rerr = scan.RecordAppImageVersion(app.Path, app.BundleID, to)
+			}
+			if rerr != nil {
+				kind := "AppImage"
+				if app.Format == model.FormatExe {
+					kind = "EXE"
+				}
+				jobRes.Warning = strings.Trim(jobRes.Warning+"; record "+kind+" version: "+rerr.Error(), "; ")
+			}
+			updated := app
+			updated.ShortVersion = to
+			updated.BuildVersion = ""
+			_ = e.Store.UpsertApp(updated, now)
+		} else if app.Format == model.FormatWin32 {
+			// Registry entries carry the new DisplayVersion only after a
+			// rescan; Start Menu metadata and installer kind are refreshed
+			// at the same time.
+			updated := app
+			found := false
+			if apps, serr := scan.Scan(); serr == nil {
+				for _, a := range apps {
+					if a.BundleID == app.BundleID {
+						updated, found = a, true
+						break
+					}
+				}
+			}
+			if !found {
+				updated.ShortVersion = to
+				updated.BuildVersion = ""
+			}
+			_ = e.Store.UpsertApp(updated, now)
+		} else if updated, found := scan.InspectBundle(app.Path); found {
 			_ = e.Store.UpsertApp(updated, now)
 		}
 		_ = e.Store.ClearLatest(app.BundleID)
@@ -480,4 +550,15 @@ func failedChecks(r *verify.Report) string {
 		return "unknown failure"
 	}
 	return strings.Join(parts, "; ")
+}
+
+func wingetCommandForCandidate(cand model.UpdateCandidate) string {
+	id := strings.TrimSpace(cand.WingetID)
+	if id == "" {
+		id = strings.TrimPrefix(strings.TrimSpace(cand.DownloadURL), "winget:")
+	}
+	if id == "" {
+		return "winget upgrade"
+	}
+	return `winget upgrade --id "` + id + `"`
 }

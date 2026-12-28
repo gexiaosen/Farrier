@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -36,21 +37,23 @@ const (
 
 // row is one app as the window shows it.
 type row struct {
-	BundleID   string
-	Name       string
-	Path       string // installed .app bundle, for its icon
-	Installed  string
-	Latest     string
-	LatestURL  string // release / store handoff URL of the pending update
-	Size       int64
-	Kind       model.SourceKind // effective source kind, "" when none
-	Source     string           // display name: "Sparkle", "GitHub", "App Store", ...
-	Overridden bool             // a manual source override wins for this app
-	ManagedBy  string           // "Setapp", "Adobe Creative Cloud", ... when externally updated
-	Notes      string
-	Status     status
-	Err        string
-	CheckedAt  int64 // unix seconds of the app's last check, 0 if never
+	BundleID    string
+	Name        string
+	Path        string // installed .app bundle or AppImage, for its icon
+	IconPath    string // resolved desktop icon path on Linux
+	Installed   string
+	Latest      string
+	LatestURL   string // release / store handoff URL of the pending update
+	Size        int64
+	Kind        model.SourceKind // effective source kind, "" when none
+	Source      string           // display name: "Sparkle", "GitHub", "App Store", ...
+	Overridden  bool             // a manual source override wins for this app
+	ManagedBy   string           // "Setapp", "Adobe Creative Cloud", ... when externally updated
+	AutoInstall bool             // Farrier can install this update itself
+	Notes       string
+	Status      status
+	Err         string
+	CheckedAt   int64 // unix seconds of the app's last check, 0 if never
 }
 
 // activity is what an upgrade of one app is doing right now.
@@ -239,7 +242,7 @@ func newApp(b backend) *app {
 	a.reload()
 	a.refreshDoctor()
 	a.syncPreferences()
-	if a.permStatus.Peek() == engine.CheckFail {
+	if runtime.GOOS == "darwin" && a.permStatus.Peek() == engine.CheckFail {
 		a.page.Set(pageSettings)
 	}
 	return a
@@ -258,8 +261,11 @@ func buildRows(apps []model.InstalledApp, states map[string]store.AppState, list
 			BundleID:  a.BundleID,
 			Name:      a.Name,
 			Path:      a.Path,
+			IconPath:  a.IconPath,
 			Installed: installedLabel(a),
 			ManagedBy: a.ManagedBy,
+			AutoInstall: a.Format != model.FormatWin32 ||
+				a.InstallKind == model.InstallKindMSI || a.InstallKind == model.InstallKindNSIS,
 		}
 		var desc []check.SourceInfo
 		if a.ManagedBy == "" {
@@ -364,6 +370,12 @@ func (a *app) reload() {
 	a.loadAllHistory()
 }
 
+// appManagementBlocked reports whether macOS App Management permission is
+// missing and blocks an install. Other platforms never require it.
+func (a *app) appManagementBlocked() bool {
+	return runtime.GOOS == "darwin" && a.permStatus.Get() == engine.CheckFail
+}
+
 // refreshDoctor runs the doctor checks and stores what the settings page
 // shows.
 func (a *app) refreshDoctor() {
@@ -372,9 +384,16 @@ func (a *app) refreshDoctor() {
 	}
 	checks := a.b.Doctor()
 	a.checks.Set(checks)
-	if c, ok := engine.FindCheck(checks, engine.AppManagementCheck); ok {
-		a.permStatus.Set(c.Status)
-		a.permDetail.Set(c.Detail)
+	if runtime.GOOS == "darwin" {
+		if c, ok := engine.FindCheck(checks, engine.AppManagementCheck); ok {
+			a.permStatus.Set(c.Status)
+			a.permDetail.Set(c.Detail)
+		}
+	} else {
+		// App Management is a macOS gate; never show its warning on Linux or
+		// Windows even if a doctor check somehow reports a failure.
+		a.permStatus.Set(engine.CheckOK)
+		a.permDetail.Set("")
 	}
 	if c, ok := engine.FindCheck(checks, engine.HelperCheck); ok {
 		a.helperStatus.Set(c.Status)
@@ -528,7 +547,8 @@ func (a *app) pendingCount() int {
 func (a *app) upgradableCount() int {
 	n := 0
 	for _, r := range a.rows.Get() {
-		if r.Status == statusUpdate && r.ManagedBy == "" && r.Kind != model.SourceAppStore {
+		if r.Status == statusUpdate && r.ManagedBy == "" && r.AutoInstall &&
+			r.Kind != model.SourceAppStore && r.Kind != model.SourceWinget {
 			n++
 		}
 	}
@@ -939,6 +959,8 @@ func sourceName(k model.SourceKind) string {
 		return "App Store"
 	case model.SourceHomebrew:
 		return "Homebrew"
+	case model.SourceWinget:
+		return "winget"
 	default:
 		return ""
 	}
@@ -960,6 +982,8 @@ func sourceText(s string) string {
 		return "App Store"
 	case "homebrew":
 		return "Homebrew Cask"
+	case "winget":
+		return "winget 更新源"
 	default:
 		return "没有更新源"
 	}
@@ -970,6 +994,15 @@ func sourceText(s string) string {
 func updateButtonLabel(r row) string {
 	if r.Kind == model.SourceAppStore {
 		return "在 App Store 更新"
+	}
+	if r.Kind == model.SourceWinget {
+		return "复制 winget 命令"
+	}
+	if !r.AutoInstall {
+		if strings.HasPrefix(strings.TrimSpace(r.LatestURL), "http") {
+			return "打开下载页"
+		}
+		return "手动更新"
 	}
 	return "更新到 " + r.Latest
 }

@@ -5,6 +5,7 @@ package main
 import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"runtime"
 
 	"github.com/gexiaosen/farrier/internal/engine"
 )
@@ -150,7 +151,7 @@ func (a *app) settingsStorageCard() {
 							Disabled(func() bool { return a.busy.Get() || a.checking.Get() }).
 							OnClick(a.resetCacheDir)
 					})
-					ui.Button("打开").Tooltip("在访达中打开临时文件目录").Style(btnSecondary).
+					ui.Button("打开").Tooltip("打开临时文件目录").Style(btnSecondary).
 						OnClick(a.openCacheDir)
 					ui.Spacer()
 					ui.Button("清理").Tooltip("删除已下载的安装包与暂存副本").Style(btnSecondary).
@@ -191,15 +192,19 @@ func (a *app) settingsAccessCard() {
 				s.Columns(s.RepeatAutoFit(s.Fr(1).Min(230))),
 				s.Gap(lucentDensity.ContentGap),
 			)).Children(func() {
-				a.settingsStatusItem(icoShield, "App 管理权限", func() string {
-					if a.permStatus.Get() == engine.CheckFail {
-						return "需要允许 Farrier 修改 /Applications，才能替换已安装的 App。"
-					}
-					return a.permDetail.Get()
-				}, a.permStatus)
+				// App Management is a macOS gate; Linux AppImage updates
+				// live in user-writable folders, so only the helper row shows.
+				if runtime.GOOS == "darwin" {
+					a.settingsStatusItem(icoShield, "App 管理权限", func() string {
+						if a.permStatus.Get() == engine.CheckFail {
+							return "需要允许 Farrier 修改 /Applications，才能替换已安装的 App。"
+						}
+						return a.permDetail.Get()
+					}, a.permStatus)
+				}
 				a.settingsStatusItem(icoTray, "安装助手", a.helperDetail.Get, a.helperStatus)
 			})
-			ui.Show(func() bool { return a.permStatus.Get() == engine.CheckFail }, func() {
+			ui.Show(func() bool { return a.appManagementBlocked() }, func() {
 				ui.Row().Style(s.Of(
 					s.Width(s.Fill), s.Padding(10, lucentDensity.ControlGap), s.Gap(lucentDensity.ContentGap), s.Align(s.Center),
 					s.Radius(lucentRadius.Tile), s.Background(cSurfaceSoft),

@@ -12,7 +12,10 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -58,6 +61,10 @@ type Engine struct {
 	// self-hosted mirrors set them to a local server. "" means the default.
 	AppStoreBase string
 	HomebrewURL  string
+	// WingetPath overrides the winget executable used as the last-resort
+	// Windows update source. "" auto-detects winget on Windows and disables
+	// the fallback elsewhere.
+	WingetPath string
 
 	mu    sync.RWMutex
 	prefs *settings.Settings // nil until loaded or saved; literal engines see defaults
@@ -263,7 +270,7 @@ func (e *Engine) checkOptions(gh source.GitHubOptions, client *http.Client) (che
 		return check.Options{}, err
 	}
 	homebrewURL := e.HomebrewURL
-	if homebrewURL == "" {
+	if homebrewURL == "" && runtime.GOOS == "darwin" {
 		homebrewURL = source.DefaultCaskCatalogURL
 	}
 	return check.Options{
@@ -275,7 +282,30 @@ func (e *Engine) checkOptions(gh source.GitHubOptions, client *http.Client) (che
 		AppStoreBase:     e.AppStoreBase,
 		HomebrewURL:      homebrewURL,
 		HomebrewCacheDir: filepath.Join(e.cacheRoot(), "homebrew"),
+		WingetPath:       e.wingetCommand(),
 	}, nil
+}
+
+// wingetCommand returns the winget executable to use for fallback checks.
+// Only Windows enables it automatically; tests and mirrors can set
+// Engine.WingetPath explicitly on any platform.
+func (e *Engine) wingetCommand() string {
+	if strings.TrimSpace(e.WingetPath) != "" {
+		return strings.TrimSpace(e.WingetPath)
+	}
+	if runtime.GOOS != "windows" {
+		return ""
+	}
+	if p, err := exec.LookPath("winget"); err == nil {
+		return p
+	}
+	if local := os.Getenv("LOCALAPPDATA"); local != "" {
+		p := filepath.Join(local, "Microsoft", "WindowsApps", "winget.exe")
+		if st, err := os.Stat(p); err == nil && !st.IsDir() {
+			return p
+		}
+	}
+	return ""
 }
 
 // States returns the stored check/skip state of every scanned app.

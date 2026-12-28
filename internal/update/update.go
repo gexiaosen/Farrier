@@ -129,7 +129,7 @@ func Prepare(ctx context.Context, app model.InstalledApp, cand model.UpdateCandi
 	if err := os.RemoveAll(stageDir); err != nil {
 		return nil, fmt.Errorf("clear staging dir: %w", err)
 	}
-	appPath, err := unpack.ExtractApp(res.Path, stageDir)
+	appPath, err := unpack.ExtractForApp(app, res.Path, stageDir)
 	if err != nil {
 		_ = os.RemoveAll(stageDir)
 		_ = os.Remove(filepath.Dir(stageDir))

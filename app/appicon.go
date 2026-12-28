@@ -16,21 +16,25 @@ const appIconSide = 128
 // cached by path. nil means the bundle has no readable icon and the caller
 // should show its monogram fallback.
 func (a *app) appIcon(r row) *ui.Bitmap {
-	if r.Path == "" {
+	key := r.IconPath
+	if key == "" {
+		key = r.Path
+	}
+	if key == "" {
 		return nil
 	}
 	if a.iconCache == nil {
 		a.iconCache = map[string]*ui.Bitmap{}
 	}
-	if ic, ok := a.iconCache[r.Path]; ok {
+	if ic, ok := a.iconCache[key]; ok {
 		return ic
 	}
 	var ic *ui.Bitmap
-	if data, err := appicon.PNG(r.Path); err == nil {
+	if data, err := appicon.PNG(key); err == nil {
 		if bmp, err := ui.DecodeBitmapScaled(data, appIconSide); err == nil {
 			ic = bmp
 		}
 	}
-	a.iconCache[r.Path] = ic
+	a.iconCache[key] = ic
 	return ic
 }

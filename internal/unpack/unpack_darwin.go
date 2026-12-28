@@ -4,12 +4,16 @@
 package unpack
 
 import (
+	"errors"
+
 	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/gexiaosen/farrier/internal/model"
 )
 
 // ExtractApp unpacks archivePath into destDir (created if needed) and
@@ -126,4 +130,13 @@ func findApps(root string, maxDepth int) ([]string, error) {
 func lastLine(out []byte) string {
 	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
 	return strings.TrimSpace(lines[len(lines)-1])
+}
+
+// ExtractForApp keeps the macOS/Linux archive strategy; Windows installer
+// kinds are handled in unpack_windows.go.
+func ExtractForApp(app model.InstalledApp, archivePath, destDir string) (string, error) {
+	if app.Format == model.FormatWin32 {
+		return "", errors.New("unpack: Windows installers can only be prepared on Windows")
+	}
+	return ExtractApp(archivePath, destDir)
 }

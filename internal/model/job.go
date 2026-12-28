@@ -22,7 +22,12 @@ type Job struct {
 	WaitPID     int    `json:"wait_pid,omitempty"`
 	WaitTimeout int    `json:"wait_timeout_seconds,omitempty"` // 0 = 30 s
 	Relaunch    bool   `json:"relaunch"`
-	ResultPath  string `json:"result_path"`
+	// Mode is "" for a file swap or "installer" when helper should run a
+	// Windows MSI/NSIS package instead of swapping files.
+	Mode string `json:"mode,omitempty"`
+	// InstallerKind is "msi" or "nsis" when Mode is "installer".
+	InstallerKind string `json:"installer_kind,omitempty"`
+	ResultPath    string `json:"result_path"`
 }
 
 // JobResult is what farrier-helper writes back once a job has finished.

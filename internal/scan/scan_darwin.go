@@ -5,10 +5,12 @@
 package scan
 
 import (
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"howett.net/plist"
 
@@ -27,6 +29,76 @@ func defaultRoots() []string {
 		}
 	}
 	return roots
+}
+
+const (
+	// MaxDepth is how many directory levels below a root are searched.
+	MaxDepth = 3
+	// workers bounds concurrent per-bundle work (Info.plist, codesign).
+	workers = 8
+)
+
+// scanRoots walks the application folders for .app bundles and reads each
+// one. With no explicit roots it uses the platform defaults.
+func scanRoots(roots []string) ([]model.InstalledApp, error) {
+	if len(roots) == 0 {
+		roots = defaultRoots()
+	}
+	var paths []string
+	for _, root := range roots {
+		walkRoot(root, &paths)
+	}
+	return inspectAll(paths), nil
+}
+
+// walkRoot appends every *.app bundle under root to out, without descending
+// into bundles themselves.
+func walkRoot(root string, out *[]string) {
+	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || !d.IsDir() {
+			return nil // skip what we cannot read
+		}
+		if strings.HasSuffix(d.Name(), ".app") {
+			*out = append(*out, path)
+			return filepath.SkipDir
+		}
+		rel, rerr := filepath.Rel(root, path)
+		if rerr != nil || rel == "." {
+			return nil
+		}
+		// rel counts from 1 for a direct child of root.
+		if strings.Count(rel, string(filepath.Separator))+1 >= MaxDepth {
+			return filepath.SkipDir
+		}
+		return nil
+	})
+}
+
+func inspectAll(paths []string) []model.InstalledApp {
+	if len(paths) == 0 {
+		return nil
+	}
+	sem := make(chan struct{}, workers)
+	var (
+		wg   sync.WaitGroup
+		mu   sync.Mutex
+		apps = make([]model.InstalledApp, 0, len(paths))
+	)
+	for _, p := range paths {
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(path string) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			if app, ok := inspectApp(path); ok {
+				mu.Lock()
+				apps = append(apps, app)
+				mu.Unlock()
+			}
+		}(p)
+	}
+	wg.Wait()
+	return apps
 }
 
 // infoPlist is the subset of Contents/Info.plist Farrier reads.

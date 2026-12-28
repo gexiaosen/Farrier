@@ -18,7 +18,7 @@ import (
 	"github.com/gexiaosen/farrier/internal/model"
 )
 
-const schemaVersion = 6
+const schemaVersion = 8
 
 const schemaV1 = `
 CREATE TABLE apps (
@@ -135,6 +135,22 @@ CREATE TABLE check_success (
 // (used by Tauri / generic JSON feeds).
 const schemaV6 = `ALTER TABLE source_overrides ADD COLUMN public_key TEXT NOT NULL DEFAULT ''`
 
+// schemaV7 stores the platform install format (empty for macOS .app bundles,
+// "appimage" on Linux) and the Linux desktop-entry icon path.
+const schemaV7 = `
+ALTER TABLE apps ADD COLUMN format TEXT NOT NULL DEFAULT '';
+ALTER TABLE apps ADD COLUMN icon_path TEXT NOT NULL DEFAULT '';
+`
+
+// schemaV8 stores Windows installer details (MSI/NSIS/Inno), install
+// directory and uninstall command so installer-backed apps can be checked
+// and upgraded without losing their metadata.
+const schemaV8 = `
+ALTER TABLE apps ADD COLUMN install_kind TEXT NOT NULL DEFAULT '';
+ALTER TABLE apps ADD COLUMN install_location TEXT NOT NULL DEFAULT '';
+ALTER TABLE apps ADD COLUMN uninstall_command TEXT NOT NULL DEFAULT '';
+`
+
 func (s *Store) migrate() error {
 	var v int
 	if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
@@ -182,6 +198,18 @@ func (s *Store) migrate() error {
 		}
 		v = 6
 	}
+	if v == 6 {
+		if _, err := s.db.Exec(schemaV7); err != nil {
+			return fmt.Errorf("store: migrate to v7: %w", err)
+		}
+		v = 7
+	}
+	if v == 7 {
+		if _, err := s.db.Exec(schemaV8); err != nil {
+			return fmt.Errorf("store: migrate to v8: %w", err)
+		}
+		v = 8
+	}
 	if v > schemaVersion {
 		return fmt.Errorf("store: database version %d is newer than this Farrier knows (%d)", v, schemaVersion)
 	}
@@ -197,8 +225,9 @@ func (s *Store) migrate() error {
 // state (skipped_version, ignored, latest_*).
 const upsertAppSQL = `
 INSERT INTO apps (bundle_id, path, name, short_version, build_version, team_id,
-	signing_id, feed_url, public_key, min_os, app_store, managed_by, last_scanned_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	signing_id, feed_url, public_key, min_os, app_store, managed_by, format, icon_path,
+	install_kind, install_location, uninstall_command, last_scanned_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(bundle_id) DO UPDATE SET
 	path            = excluded.path,
 	name            = excluded.name,
@@ -211,13 +240,19 @@ ON CONFLICT(bundle_id) DO UPDATE SET
 	min_os          = excluded.min_os,
 	app_store       = excluded.app_store,
 	managed_by      = excluded.managed_by,
-	last_scanned_at = excluded.last_scanned_at`
+	format            = excluded.format,
+	icon_path         = excluded.icon_path,
+	install_kind      = excluded.install_kind,
+	install_location  = excluded.install_location,
+	uninstall_command = excluded.uninstall_command,
+	last_scanned_at   = excluded.last_scanned_at`
 
 func upsertArgs(a model.InstalledApp, at time.Time) []any {
 	return []any{
 		a.BundleID, a.Path, a.Name, a.ShortVersion, a.BuildVersion,
 		a.TeamID, a.SigningID, a.SparkleFeed, a.SparklePubKey, a.MinOS,
-		a.AppStore, a.ManagedBy, at.Unix(),
+		a.AppStore, a.ManagedBy, a.Format, a.IconPath,
+		a.InstallKind, a.InstallLocation, a.UninstallCommand, at.Unix(),
 	}
 }
 
@@ -618,7 +653,9 @@ func (s *Store) DeleteOverride(bundleID string) error {
 func (s *Store) Apps() ([]model.InstalledApp, error) {
 	rows, err := s.db.Query(`
 SELECT bundle_id, path, name, short_version, build_version, team_id,
-       signing_id, feed_url, public_key, min_os, app_store, managed_by, skipped_version
+       signing_id, feed_url, public_key, min_os, app_store, managed_by,
+       format, icon_path, install_kind, install_location, uninstall_command,
+       skipped_version
 FROM apps
 ORDER BY name COLLATE NOCASE, bundle_id`)
 	if err != nil {
@@ -632,7 +669,9 @@ ORDER BY name COLLATE NOCASE, bundle_id`)
 		if err := rows.Scan(
 			&a.BundleID, &a.Path, &a.Name, &a.ShortVersion, &a.BuildVersion,
 			&a.TeamID, &a.SigningID, &a.SparkleFeed, &a.SparklePubKey, &a.MinOS,
-			&a.AppStore, &a.ManagedBy, &a.SkippedVersion,
+			&a.AppStore, &a.ManagedBy, &a.Format, &a.IconPath,
+			&a.InstallKind, &a.InstallLocation, &a.UninstallCommand,
+			&a.SkippedVersion,
 		); err != nil {
 			return nil, fmt.Errorf("store: scan row: %w", err)
 		}

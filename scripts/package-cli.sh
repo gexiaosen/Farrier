@@ -17,7 +17,7 @@ mkdir -p "$work/pack"
 
 for arch in arm64 amd64; do
     CGO_ENABLED=0 GOOS=darwin GOARCH="$arch" go build -trimpath \
-        -ldflags "-s -w -X main.version=${version}" \
+        -ldflags "-s -w -X github.com/gexiaosen/farrier/internal/cli.version=${version}" \
         -o "$work/farrier-$arch" ./cmd/farrier
     CGO_ENABLED=0 GOOS=darwin GOARCH="$arch" go build -trimpath \
         -ldflags "-s -w" -o "$work/farrier-helper-$arch" ./cmd/farrier-helper

@@ -174,9 +174,11 @@ func validateHTTPS(raw string) error {
 	return nil
 }
 
-// FeedURL returns the electron/tauri feed URL for this architecture.
+// FeedURL returns the electron/tauri feed URL for this architecture. The
+// _amd64 fields describe macOS x86_64 feeds, so they only apply on darwin;
+// Linux and other platforms use the portable Feed field or a user override.
 func (r Recipe) FeedURL() string {
-	if runtime.GOARCH == "amd64" && r.FeedAMD64 != "" {
+	if runtime.GOOS == "darwin" && runtime.GOARCH == "amd64" && r.FeedAMD64 != "" {
 		return r.FeedAMD64
 	}
 	return r.Feed
@@ -184,7 +186,7 @@ func (r Recipe) FeedURL() string {
 
 // AssetPattern returns the asset regexp for this machine's architecture.
 func (r Recipe) AssetPattern() string {
-	if runtime.GOARCH == "amd64" && r.AssetAMD64 != "" {
+	if runtime.GOOS == "darwin" && runtime.GOARCH == "amd64" && r.AssetAMD64 != "" {
 		return r.AssetAMD64
 	}
 	return r.Asset

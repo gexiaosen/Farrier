@@ -13,3 +13,7 @@ mygo_windows_*.syso
 .DS_Store
 # Helper built into the app bundle by scripts/build-helper.sh
 /app/resources/darwin/bin/
+/app/resources/linux-arm64/bin/
+/app/resources/linux-amd64/bin/
+/app/resources/windows-arm64/bin/
+/app/resources/windows-amd64/bin/

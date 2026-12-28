@@ -201,6 +201,26 @@ func (a *app) startUpgradeWith(id string, allowUnverifiedIdentity bool) {
 			}
 			return
 		}
+		if r.Kind == model.SourceWinget {
+			cmd := wingetUpgradeCommand(r.LatestURL)
+			if a.ctx != nil {
+				a.ctx.WriteClipboard(cmd)
+				a.ctx.Toast("已复制 winget 命令，可在终端运行")
+			}
+			return
+		}
+		if !r.AutoInstall {
+			url := strings.TrimSpace(r.LatestURL)
+			if a.ctx != nil {
+				if strings.HasPrefix(url, "http") {
+					a.ctx.OpenURL(url)
+					a.ctx.Toast("已打开下载页，请手动安装更新")
+				} else {
+					a.ctx.Toast("此 Windows 安装程序不支持自动更新，请手动更新")
+				}
+			}
+			return
+		}
 	}
 	target, ok := a.findInstalled(id)
 	if !ok {
@@ -332,20 +352,20 @@ func (a *app) startUpgradeAll() {
 		return
 	}
 	targets := map[string]bool{}
-	appStoreUpdates := 0
+	handoffUpdates := 0
 	for _, r := range a.rows.Peek() {
 		if r.Status != statusUpdate || r.ManagedBy != "" {
 			continue
 		}
-		if r.Kind == model.SourceAppStore {
-			appStoreUpdates++
+		if r.Kind == model.SourceAppStore || r.Kind == model.SourceWinget || !r.AutoInstall {
+			handoffUpdates++
 			continue
 		}
 		targets[r.BundleID] = true
 	}
 	if len(targets) == 0 {
-		if appStoreUpdates > 0 {
-			a.notice.Set("App Store 应用请在详情中打开 App Store 更新")
+		if handoffUpdates > 0 {
+			a.notice.Set("其余更新需在对应渠道完成（App Store / winget 或手动安装）")
 		}
 		return
 	}
@@ -713,4 +733,14 @@ func (a *app) copyDiagnostics() {
 	}
 	a.ctx.WriteClipboard(b.String())
 	a.ctx.Toast("已复制诊断信息")
+}
+
+// wingetUpgradeCommand turns the stored handoff "winget:<id>" value into a
+// copyable upgrade command.
+func wingetUpgradeCommand(latestURL string) string {
+	id := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(latestURL), "winget:"))
+	if id == "" || id == strings.TrimSpace(latestURL) {
+		return "winget upgrade"
+	}
+	return `winget upgrade --id "` + id + `"`
 }

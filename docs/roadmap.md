@@ -225,19 +225,22 @@
 - 自更新（MyGo 自带签名自动更新）
 - 批量并行下载、全部更新
 
-## P2 Windows（3–4 周）
+## P2 Windows（预览 MVP 已落地，2026-12-28）
 
-- 扫描：注册表 Uninstall + 开始菜单快捷方式
-- 校验：Authenticode
-- 替换：占用文件的延迟替换 / 重启后替换
-- MyGo 窗口（与 macOS 同一套前端）
-- winget 作为兜底源（只查不装）
+- [x] 扫描：注册表 Uninstall（HKLM/HKCU 64/32 位视图）+ 便携单文件 EXE 目录（`%LOCALAPPDATA%\Programs`、`~/Apps`、`~/PortableApps`）；注册表安装项标为外部管理
+- [x] 校验：摘要/Ed25519 + Authenticode（PowerShell `Get-AuthenticodeSignature`，告警不阻断）
+- [x] 替换：`farrier-helper.exe` 等待目标进程退出后替换单文件 EXE、失败回滚；跨卷/重启后延迟替换未做
+- [x] MyGo 窗口（与 macOS 同一套前端）与 Windows arm64/amd64 helper 打包
+- [ ] 开始菜单快捷方式扫描
+- [ ] winget 作为兜底源（只查不装）
+- [ ] Windows 应用图标提取、NSIS 安装器接入 CI
 
 ## P3 Linux（2–3 周）
 
-- 只读检测 dpkg / rpm / flatpak / snap，更新委派给包管理器
-- AppImage + zsync
-- MyGo 窗口（同一套前端）
+- [x] 只读检测 dpkg / rpm / flatpak / snap，更新委派给包管理器（`ManagedBy` 由对应包管理器管理）
+- [x] AppImage 自更新：XDG `.desktop` + 独立 AppImage 扫描、摘要/Ed25519 校验、helper 原地替换/回滚、版本 sidecar（zsync 增量更新暂未做）
+- [x] MyGo 窗口（同一套前端；Linux `webview:false`，不依赖 WebKitGTK）与静态 Linux helper（arm64/amd64）
+- [x] CLI 不依赖显示环境：`farrier` 二进制解析 CLI 子命令后直接走 `internal/cli`，SSH 下可用；默认资产规则按平台选择 `.AppImage`
 
 ## 风险与对策
 
@@ -259,3 +262,11 @@
 - **证书**：不买付费证书；复用 MiscKit 的免费 **Apple Development** 身份（`Apple Development: gexiaosen@outlook.com (AK52JP2G5T)`），已写入 Farrier Secrets
 - **许可证**：仓库已有 GPL-3.0 `LICENSE`；源文件头 SPDX 用 `GPL-3.0-or-later`（要 `-only` 说一声）
 - **本机 Go**：`go1.27.5 darwin/arm64` ✓（MyGo 要求 1.27+）
+### M18 Linux 预览收尾与 Windows 预览能力（2026-12-28，未提交/未发版）
+- [x] Linux 收尾：`scripts/build-helper.sh` 同时产出 macOS universal 与 Linux/Windows arm64+amd64 helper；非 macOS 设置页隐藏 App 管理权限，`doctor` 显示平台专属说明；CLI 无显示环境可用；AppImage 扫描 + 端到端自更新测试在 Ubuntu 24.10 aarch64 实机通过（`go test ./...` 全绿、Xvfb GUI 验证），用户确认 Linux 可出预览版
+- [x] Windows 扫描/模型：`FormatExe`/`FormatWin32`；`internal/scan/scan_windows.go` 读取注册表 Uninstall（过滤系统组件/更新/补丁）与便携 EXE，PE 版本资源 + 文件名兜底，sidecar 覆盖版本；`internal/host/version_windows.go` 读取 Windows 11 版本
+- [x] Windows 解包/校验：`internal/unpack/unpack_windows.go` 支持单 EXE 与单个顶层 EXE 的 ZIP（zip slip 防护、MZ 校验）；`internal/verify/authenticode_windows.go` 查 Authenticode，`bundle.go` 增加 Windows EXE 身份链（摘要/Ed25519/Authenticode，缺失身份时 `exeIdentityRefusal` 可确认继续）；默认 GitHub/Electron/recipe 资产规则为 `\.(exe|zip)$`
+- [x] Windows 替换/引擎/UI：`farrier-helper.exe`（`.exe` swap 类型、MZ 防御、Windows 权限提示）；`process_windows.go`（Toolhelp32 + QueryFullProcessImageName 查进程、启动/脱离）；引擎升级成功写入 EXE sidecar；`app/errors.go` Windows 错误文案与「继续安装」说明
+- [x] Windows 测试：`scan_windows_test.go`、`helper_windows_test.go`、`unpack_windows_test.go`、`bundle_exe_test.go`、`upgrade_exe_windows_test.go`；在 Parallels Windows 11 Arm64 虚拟机原生 `go test ./...` 全绿（真实 `farrier-helper.exe` 替换 EXE 端到端通过）；CLI `--version` / `doctor` / `list` 实机通过；`mygo build -platform windows/arm64 -skip-installer -skip-dmg`（另出 amd64）产出便携 `Farrier.exe` 并随包携带 `bin/farrier-helper.exe`；VM 控制台会话启动 arm64 包并用 Parallels 截屏确认主窗口正常渲染（仅首屏静态验收，未逐页交互），随后对最终包再次启动冒烟通过
+- [ ] 未做：Windows 逐页交互验收、Windows 安装器、Windows 图标提取、Windows 真实线上更新源检查、CI 预览包发布
+- [ ] 未提交/未发版：全部改动仍在工作区，未 commit/push/tag/Release

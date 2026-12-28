@@ -4,93 +4,33 @@
 package scan
 
 import (
-	"io/fs"
+	"encoding/json"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
-	"sync"
 
 	"github.com/gexiaosen/farrier/internal/model"
 )
 
-const (
-	// MaxDepth is how many directory levels below a root are searched.
-	MaxDepth = 3
-	// workers bounds concurrent per-bundle work (Info.plist, codesign).
-	workers = 8
-)
-
-// DefaultRoots returns the application folders that exist on this machine:
-// /Applications and ~/Applications on macOS.
+// DefaultRoots returns the application folders that exist on this machine.
+// On macOS these are /Applications and ~/Applications; on Linux they are the
+// XDG desktop-entry directories plus the usual AppImage folders.
 func DefaultRoots() []string { return defaultRoots() }
 
-// InspectBundle reads one app bundle on disk: its Info.plist and its code
-// signature. It returns false when the bundle has no readable Info.plist or
-// no bundle id. Apple's own apps are not filtered out here; Scan filters
-// them.
+// InspectBundle reads one app on disk: on macOS its Info.plist and code
+// signature, on Linux its AppImage filename/sidecar facts. It returns false
+// when the path cannot be read as an application.
 func InspectBundle(path string) (model.InstalledApp, bool) { return readBundle(path) }
 
-// Scan walks each root (DefaultRoots when none is given), up to MaxDepth
-// levels deep, and returns the app bundles it finds sorted by name. A bundle
-// that cannot be parsed is skipped: one broken app must not fail the scan.
+// Scan discovers applications under roots (DefaultRoots when none is given)
+// and returns them sorted by name. A single broken entry never fails the
+// scan.
 func Scan(roots ...string) ([]model.InstalledApp, error) {
-	if len(roots) == 0 {
-		roots = DefaultRoots()
+	apps, err := scanRoots(roots)
+	if err != nil {
+		return nil, err
 	}
-	var paths []string
-	for _, root := range roots {
-		walkRoot(root, &paths)
-	}
-	return inspectAll(paths), nil
-}
-
-// walkRoot appends every *.app bundle under root to out, without descending
-// into bundles themselves.
-func walkRoot(root string, out *[]string) {
-	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if err != nil || !d.IsDir() {
-			return nil // skip what we cannot read
-		}
-		if strings.HasSuffix(d.Name(), ".app") {
-			*out = append(*out, path)
-			return filepath.SkipDir
-		}
-		rel, rerr := filepath.Rel(root, path)
-		if rerr != nil || rel == "." {
-			return nil
-		}
-		// rel counts from 1 for a direct child of root.
-		if strings.Count(rel, string(filepath.Separator))+1 >= MaxDepth {
-			return filepath.SkipDir
-		}
-		return nil
-	})
-}
-
-func inspectAll(paths []string) []model.InstalledApp {
-	if len(paths) == 0 {
-		return nil
-	}
-	sem := make(chan struct{}, workers)
-	var (
-		wg   sync.WaitGroup
-		mu   sync.Mutex
-		apps = make([]model.InstalledApp, 0, len(paths))
-	)
-	for _, p := range paths {
-		wg.Add(1)
-		sem <- struct{}{}
-		go func(path string) {
-			defer wg.Done()
-			defer func() { <-sem }()
-			if app, ok := inspectApp(path); ok {
-				mu.Lock()
-				apps = append(apps, app)
-				mu.Unlock()
-			}
-		}(p)
-	}
-	wg.Wait()
 	sort.Slice(apps, func(i, j int) bool {
 		li, lj := strings.ToLower(apps[i].Name), strings.ToLower(apps[j].Name)
 		if li != lj {
@@ -101,5 +41,79 @@ func inspectAll(paths []string) []model.InstalledApp {
 		}
 		return apps[i].BundleID < apps[j].BundleID
 	})
-	return apps
+	return apps, nil
+}
+
+// appImageSidecar is the small hidden metadata file Farrier writes next to
+// an AppImage after a successful swap, because the in-place filename often
+// still carries the old version number.
+type appImageSidecar struct {
+	BundleID string `json:"bundle_id"`
+	Version  string `json:"version"`
+	Size     int64  `json:"size,omitempty"`
+}
+
+func sidecarPath(appPath string) string {
+	return filepath.Join(filepath.Dir(appPath), "."+filepath.Base(appPath)+".farrier.json")
+}
+
+// RecordAppImageVersion remembers the version now installed at appPath so a
+// rescan does not fall back to the old version embedded in the filename.
+func RecordAppImageVersion(appPath, bundleID, version string) error {
+	return recordSingleFileVersion(appPath, bundleID, version)
+}
+
+// RecordExeVersion is the Windows portable-EXE counterpart of
+// RecordAppImageVersion: the swapped file keeps its old name (and may carry
+// no PE version resource), so the version from the update feed is written
+// to the hidden sidecar next to it.
+func RecordExeVersion(appPath, bundleID, version string) error {
+	return recordSingleFileVersion(appPath, bundleID, version)
+}
+
+func recordSingleFileVersion(appPath, bundleID, version string) error {
+	version = strings.TrimSpace(version)
+	if appPath == "" || version == "" {
+		return nil
+	}
+	st, err := os.Stat(appPath)
+	if err != nil {
+		return err
+	}
+	data, err := json.Marshal(appImageSidecar{BundleID: bundleID, Version: version, Size: st.Size()})
+	if err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(appPath), ".farrier-sidecar-*")
+	if err != nil {
+		return err
+	}
+	name := tmp.Name()
+	if _, err = tmp.Write(append(data, '\n')); err != nil {
+		tmp.Close()
+		os.Remove(name)
+		return err
+	}
+	if err = tmp.Close(); err != nil {
+		os.Remove(name)
+		return err
+	}
+	if err = os.Chmod(name, 0o644); err != nil {
+		os.Remove(name)
+		return err
+	}
+	return os.Rename(name, sidecarPath(appPath))
+}
+
+// readVersionSidecar reads the sidecar written after a single-file update.
+func readVersionSidecar(appPath string) (appImageSidecar, bool) {
+	data, err := os.ReadFile(sidecarPath(appPath))
+	if err != nil {
+		return appImageSidecar{}, false
+	}
+	var sc appImageSidecar
+	if err := json.Unmarshal(data, &sc); err != nil || strings.TrimSpace(sc.Version) == "" {
+		return appImageSidecar{}, false
+	}
+	return sc, true
 }

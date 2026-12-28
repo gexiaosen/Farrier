@@ -5,5 +5,14 @@
   "version": "0.1.0",
   "copyright": "© 2026 Farrier contributors",
   "license": "GPL-3.0-or-later",
-  "out": "build"
+  "out": "build",
+  "linux": {
+    "maintainer": "Farrier contributors",
+    "comment": "Keep the apps installed on this machine up to date",
+    "categories": [
+      "Utility"
+    ],
+    "webview": false,
+    "command": "farrier"
+  }
 }

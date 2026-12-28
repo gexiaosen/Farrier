@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -681,6 +682,9 @@ func TestHistoryPageEmpty(t *testing.T) {
 }
 
 func TestSettingsPageOnboarding(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("App Management onboarding is macOS-only")
+	}
 	fb := fixture()
 	setCheck(fb, engine.AppManagementCheck, engine.CheckFail, "cannot modify /Applications: permission denied")
 	a := newApp(fb)
@@ -736,6 +740,29 @@ func TestSettingsPageOnboarding(t *testing.T) {
 	}
 	if u := tt.Untracked(); len(u) > 0 {
 		t.Errorf("signals read once, outside any binding, at %v", u)
+	}
+}
+
+func TestSettingsHidesAppManagementOutsideDarwin(t *testing.T) {
+	if runtime.GOOS == "darwin" {
+		t.Skip("Linux/Windows platform check")
+	}
+	fb := fixture()
+	setCheck(fb, engine.AppManagementCheck, engine.CheckFail, "cannot modify /Applications: permission denied")
+	a := newApp(fb)
+	tt := newTestTester(a)
+	if a.page.Peek() != pageSettings {
+		mustClick(t, tt, "设置")
+	}
+	for _, gone := range []string{"App 管理权限", "打开系统设置", "需要允许 Farrier 修改 /Applications"} {
+		if tt.HasText(gone) {
+			t.Errorf("settings page should hide macOS-only item %q: %q", gone, tt.Texts())
+		}
+	}
+	for _, want := range []string{"安装助手", "权限与助手"} {
+		if !tt.HasText(want) {
+			t.Errorf("settings page missing %q: %q", want, tt.Texts())
+		}
 	}
 }
 

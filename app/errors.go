@@ -3,12 +3,14 @@
 package main
 
 import (
+	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 )
 
 var (
-	reStillRunning = regexp.MustCompile(`^(.+?\.app) is still running(?: after [^;]+)?;`)
+	reStillRunning = regexp.MustCompile(`(?i)^(.+?\.(?:app|AppImage|exe)) is still running(?: after [^;]+)?;`)
 	reHTTPStatus   = regexp.MustCompile(`\bHTTP (\d{3})\b`)
 )
 
@@ -24,11 +26,18 @@ func friendlyError(raw string) string {
 	lower := strings.ToLower(msg)
 
 	switch {
+	case strings.Contains(msg, "AppImage update has no verifiable"):
+		return "无法确认发布者身份：AppImage 更新源未提供可验证的签名或摘要。"
+	case strings.Contains(msg, "Windows EXE update has no verifiable"):
+		return "无法确认发布者身份：Windows 更新源未提供可验证的签名或摘要。"
 	case strings.Contains(msg, "ad-hoc app") || strings.Contains(msg, "ad-hoc 签名"):
 		return "无法确认发布者身份：App 为 ad-hoc 签名，更新源未提供可验证的签名或摘要。"
 	case reStillRunning.MatchString(msg):
 		m := reStillRunning.FindStringSubmatch(msg)
-		name := strings.TrimSuffix(m[1], ".app")
+		name := m[1]
+		if ext := filepath.Ext(name); strings.EqualFold(ext, ".app") || strings.EqualFold(ext, ".AppImage") || strings.EqualFold(ext, ".exe") {
+			name = strings.TrimSuffix(name, ext)
+		}
 		if name == "" {
 			name = "App"
 		}
@@ -43,7 +52,7 @@ func friendlyError(raw string) string {
 		return "更新源签名验证失败，安装包可能已被篡改。"
 	case strings.Contains(lower, "verification failed: sha256") || strings.Contains(lower, "verification failed: digest") || strings.Contains(lower, "checksum mismatch") || strings.Contains(lower, "digest mismatch"):
 		return "安装包摘要与更新源提供的不一致，文件可能不完整。"
-	case strings.Contains(lower, "verification failed: codesign"):
+	case strings.Contains(lower, "verification failed: codesign") || strings.Contains(lower, "verification failed: code_signature"):
 		return "新版本代码签名校验未通过。"
 	case strings.Contains(lower, "verification failed: bundle_id") || strings.Contains(lower, "verification failed: bundle id"):
 		return "新版本的 Bundle ID 与已安装版本不一致。"
@@ -57,6 +66,12 @@ func friendlyError(raw string) string {
 		return "App 仍在运行，请先退出后再重试。"
 	case strings.Contains(lower, "permission denied") || strings.Contains(lower, "operation not permitted") ||
 		strings.Contains(lower, "app management"):
+		if runtime.GOOS == "windows" {
+			return "没有修改安装目录的权限，请退出正在占用的程序、以管理员身份运行，或把便携 App 放到用户目录。"
+		}
+		if runtime.GOOS == "linux" {
+			return "没有修改安装目录的权限，请检查文件和目录是否归当前用户所有。"
+		}
 		return "没有修改 /Applications 的权限，请在设置中允许 Farrier 的「App 管理」权限。"
 	case strings.Contains(lower, "no space left on device"):
 		return "磁盘空间不足，请清理后重试。"
@@ -79,7 +94,7 @@ func friendlyError(raw string) string {
 		strings.Contains(lower, "invalid archive"):
 		return "安装包解压失败，文件可能已损坏。"
 	case strings.Contains(lower, "no asset matches"):
-		return "更新源里没有适配这台 Mac 的安装包。"
+		return "更新源里没有适配当前系统的安装包。"
 	}
 
 	if m := reHTTPStatus.FindStringSubmatch(msg); len(m) == 2 {
@@ -104,4 +119,19 @@ func friendlyError(raw string) string {
 		return "这种更新包格式暂不支持自动安装，请前往官网下载。"
 	}
 	return "升级没有完成，请稍后重试。"
+}
+
+// continueConfirmCopy returns the title and body of the explicit override
+// dialog shown when only the identity gate refused the update.
+func continueConfirmCopy() (title, body string) {
+	if runtime.GOOS == "windows" {
+		return "仍然继续安装这个更新？",
+			"这个 Windows 程序的更新源没有提供可验证的签名或摘要，无法确认发布者身份。\n\n继续安装会跳过身份检查；版本号、摘要和 Authenticode 状态等其余校验仍会执行。只在你信任该软件下载来源时继续。"
+	}
+	if runtime.GOOS == "linux" {
+		return "仍然继续安装这个更新？",
+			"这个 AppImage 的更新源没有提供可验证的签名或摘要，无法确认发布者身份。\n\n继续安装会跳过身份检查；版本号与摘要等其余校验仍会执行。只在你信任该软件下载来源时继续。"
+	}
+	return "仍然继续安装这个更新？",
+		"这个 App 是 ad-hoc 签名，更新源也没有提供可验证的签名或摘要，无法确认发布者身份。\n\n继续安装会跳过身份连续性检查；bundle ID、版本号、系统版本和代码签名仍会校验。只在你信任该软件下载来源时继续。"
 }
