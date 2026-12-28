@@ -66,10 +66,10 @@ Farrier 的界面遵循 lucent-ui 0.3.0-draft 的设计语言，但保持原生�
 | Toast / dialog | 原生 `ctx.Toast`（检查完成、已复制 Bundle ID、已复制诊断信息、已清理缓存等）；原生 `ui.AlertDialog` 用于 ad-hoc「仍然继续安装」破坏性确认；popover 菜单与提示气泡走 MyGo 原生 | 信息 / 确认 | `TestSortMenu`、`TestRowContextMenu`、`TestContinueAfterAdhocIdentityRefusal`、`TestSettingsStorageCard` | FDB-01..03 | pass（结构）；视觉 golden unverified |
 | Loading / empty / error | `app/theme.go` `Spinner` 映射；`app/view.go` `banner`、`emptyDetail`、`bigEmptyCard`；`app/detail.go` `progressArea`/`stepChip`/`progressSteps` + ad-hoc 失败「继续安装…」+ 单 App 暂停/继续下载/取消更新控件 + 批量头部「暂停全部 / 继续全部 / 取消全部」；`app/errors.go` `friendlyError` 统一把原始报错映射为简短中文原因（详情卡、活动区、更新记录） | 初始未检查 / 检查中 / 空 tab / 搜索无匹配 / 无数据库 / 升级中 / 下载暂停 / 批量暂停 / 取消中·已取消 / 升级失败 / ad-hoc 可继续失败 / 硬失败 / 权限异常引导 / 自检就绪 | 文案与符号并存；`TestCheckUpdates`、`TestNoDatabase`、`TestSettingsPageOnboarding`、`TestSettingsShowsOnlyActionableIssues`、`TestUpgradeAllOneFails`、`TestContinueAfterAdhocIdentityRefusal`、`TestOtherFailuresDoNotOfferContinue`、`TestSingleUpgradePauseResumeAndCancel`、`TestSingleUpgradeCancelWhileDownloading`、`TestBatchPauseResumeAndCancelAll`、`TestContinueAlertDuringRunningBatchIsQueued` | STA-01..15 | pass（结构/状态切换）；视觉 golden unverified |
 
-状态图库（headless `ui.Tester` CPU 栅格化，非桌面截图、非桌面操控）：[`docs/ui/gallery/`](../docs/ui/gallery/)（20 张，见 `docs/ui/golden-manifest.json`）。生成命令：
+界面截图不再提交到仓库；需要本地查看时可按需运行无窗口状态图库测试，将图片输出到临时目录：
 
 ```sh
-cd app && FARRIER_GALLERY_DIR=../docs/ui/gallery go test -count=1 -run TestGallery .
+cd app && FARRIER_GALLERY_DIR=/tmp/farrier-gallery go test -count=1 -run TestGallery .
 ```
 
 ## 6. Motion mapping
@@ -95,7 +95,7 @@ cd app && FARRIER_GALLERY_DIR=../docs/ui/gallery go test -count=1 -run TestGalle
 | Token resolution + audit | `python3 /Users/eason/.agents/skills/lucent-ui/scripts/resolve_tokens.py --overrides app/lucent.overrides.json --check` → `PASS: override is compatible; sha256=8cd21c20…e4cb9`（品牌与空气层新色通过审计）；`audit.py --self-check` → `PASS: 733 static checks; minimum contrast 4.54:1 (light.control.disabledText)`；`resolve_tokens.py` 重复输出与仓库文件逐字节一致 | **pass**（静态令牌审计；不代表视觉/无障碍认证） |
 | Generated drift | `python3 scripts/gen_lucent_go.py --check` → `PASS: … matches tokens`；CI `ci.yml` 已加同命令 | **pass** |
 | Platform compile/typecheck | `gofmt -l cmd internal app recipes` 干净；`go vet ./...`；`(cd app && go tool mygo vet .)`（MyGo 原生 lint：禁止 view body 内读信号、禁止 Hover 内绑定函数等）；`go test -count=1 ./...`（`app` 35 个无窗口测试 + 1 个可选状态图库渲染测试；`internal/unpack` 新增 tar.xz / tar.gz 解包测试；另含 `internal/changelog`、`internal/appicon`、`internal/settings`（含外观/系统代理默认值）、`internal/sysproxy`（scutil HTTP/HTTPS/SOCKS/PAC 解析与传输层）、`verify` 放行、`engine` 设置/缓存/备份清理与代理客户端选择单测、`update` 清理单测）；三端交叉编译 | **pass** |
-| Visual goldens | 状态图库 20 张由 `ui.Tester.Image()`（CPU 栅格化、固定时钟）生成并人工目检，含通铺标题栏、无品牌头侧栏（48 DIP 顶部留白）、靛蓝/淡紫品牌色选中行与新暗色空气层（暗色英雄卡柔光收敛）、定宽版本列与垂直居中箭头、ad-hoc 继续安装（简洁中文原因 + 短说明）与确认弹窗、存储与清理（临时文件 + 备份占用）、HTML 更新说明渲染、网页更新说明链接卡、纯文本换行、暗色设置页外观选择与系统代理开关（GAL-17）、单 App 暂停与批量暂停（GAL-18/19）、排序控件降序状态（GAL-20）；未建立跨机器像素 golden 对照与阈值；hover 指针态无桌面截图，运行时目检 unverified | **unverified**（图库为评审证据，不是像素认证） |
+| Visual goldens | 仓库不保存界面截图；无窗口测试覆盖界面结构与状态切换，未建立跨机器像素 golden 对照与阈值；hover 指针态运行时目检 unverified | **unverified** |
 | Keyboard + screen reader | 键盘：方向键列表导航、`Cmd+R`、`Cmd+Shift+U` 有无窗口测试；VoiceOver/NVDA 实机朗读未测 | **unverified**（键盘结构 pass，读屏实机 unverified） |
 | 200% text/zoom + RTL/long text | 未做缩放/长英文/RTL 实机验证 | **unverified** |
 | Reduce Motion/Transparency | 无窗口测试覆盖 `ReduceMotion:true`、`Dark:true`、`ReduceTransparency:true` 的信息与操作可达；真机系统开关未人工确认 | **pass（无窗口） / 真机 unverified** |
@@ -119,12 +119,12 @@ cd app && FARRIER_GALLERY_DIR=../docs/ui/gallery go test -count=1 -run TestGalle
   - 新增交互：搜索（名称/Bundle ID/来源）、4 种排序、行右键菜单、`Cmd+R`/`Cmd+Shift+U` 快捷键、上下文菜单复制 Bundle ID。
   - 业务逻辑：`internal/engine` 追加 `History`/`HistoryAll`（M9）、`Settings/SaveSettings/CacheUsage/CleanCache/DoctorAt`（本轮）；`verify`/`update`/`engine`/`cli` 增加显式 `AllowUnverifiedIdentity` 传递；升级、跳过、校验、helper 替换主路径不变。
 - **Regenerated files**：`app/tokens.resolved.json`、`app/lucent_tokens_gen.go`（sha256 `8cd21c20…e4cb9`；生成文件，不手改）；应用图标 `app/resources/icon.png` 由 `icon.svg` 经 `rsvg-convert` 重渲染。
-- **Evidence invalidated by this upgrade**：旧 `app/view_test.go` 的界面断言全部重写（fakeBackend 补 `History`/`HistoryAll`）；旧截图/旧视觉证据作废；本轮未发版（版本号、tag、Release 均未动）。
+- **Evidence invalidated by this upgrade**：旧 `app/view_test.go` 的界面断言全部重写（fakeBackend 补 `History`/`HistoryAll`）；旧截图/旧视觉证据作废；相关改动已包含在 0.2.0 发布中。
 - 更新说明归一化（2026-12-26）：新增 `internal/changelog.Prepare`：Markdown 原样渲染（保留软换行），HTML 片段/完整文档（含 `<meta>`/`<style>`、内联 `font-weight:500` 小标题）经 `x/net/html` 解析后转为 Markdown；纯文本走 `ui.Text` 保留换行；仅 URL 渲染为网页链接卡并可打开浏览器；混合 Markdown + HTML 块由 `markdown.Options.HTML` 回调就地转换。`farrier info` 文本输出同步把 HTML 日志转成 Markdown。
 - 暂停 / 取消与失败文案（2026-12-26）：单 App 下载/校验阶段在进度卡提供「暂停」「继续下载」「取消更新」，批量更新时头部出现「暂停全部 / 继续全部 / 取消全部」；暂停保留分片并断点续传，取消清理缓存；详情主按钮在任务进行/暂停中禁用；版本区三列定高 40 DIP、箭头居中；失败原因统一为简短中文（原始错误只留在 CLI/历史诊断），ad-hoc 说明缩短为一句；「继续安装…」在忙碌时改为排队提示，当前任务结束后自动带放行重试；更新说明增加 GitHub Release 正文抓取填坑。
-- 新增状态图：GAL-18 单 App 已暂停（继续下载 / 取消更新）、GAL-19 批量已暂停（继续全部 / 取消全部、队列停住）。
+- 新增状态测试：单 App 已暂停（继续下载 / 取消更新）、批量已暂停（继续全部 / 取消全部、队列停住）。
 - 数字防跳动与排序控件（2026-12-26）：侧栏计数、筛选计数、列表计数、行尾状态、下载进度百分比/体积、版本号、历史与设置占用等数字统一启用 `tnum` 等宽数字；行尾状态预留 78 DIP 右对齐列；下载进度拆成固定宽度百分比列与体积列；右上「全部更新 (N)」固定 134 DIP 宽；切换数字不再推动相邻内容。排序控件移除左侧规则文案，按钮直接显示所选规则与升序/降序图标（上升条形 + 上箭头 / 下降条形 + 下箭头），再次选择同一规则在升序/降序间切换，菜单项与按钮文案一致。
-- 新增状态图：GAL-20 排序控件降序状态（按名称，Z→A，Tingo 在 FlClash 之前）。
+- 新增状态测试：排序控件降序状态（按名称，Z→A，Tingo 在 FlClash 之前）。
 - 设置页重做与继续安装复用（2026-12-26）：设置页改为响应式双列卡片（通用与存储并排、权限健康条与关于通栏，统一 Card 圆角、内边距、阴影与小图标标题）；切换器/开关行统一 `lucentDensity.ControlRow` 40 DIP 行高，存储卡把占用内联到「临时文件目录」标题、目录栏用 `surface.soft` 12 DIP 圆角块、操作按钮使用标准 `btnSecondary`；旧版本备份改为 `surface.soft` 分组块（标题+开关、份数/体积+清理备份两行）；移除全部 `settingsDivider()` 细线，权限与助手两项改为 `surface.soft` 圆角磁贴并统一垂直中心；权限卡正常态隐藏技术路径，仅异常显示详情，失败引导改为单行；移除「完整自检明细」及展开/收起状态，只在关于卡底部列出其它 warn/fail 检查（`settingsIssues`）。ad-hoc 身份拒绝后引擎把已解包 Prepared 留在 `pending`，用户点「继续安装…」带 `AllowUnverifiedIdentity=true` 重试时直接 `Reverify` 并安装，不再重新下载（`TestContinueAfterAdhocReusesPreparedWithoutDownloading` 断言 Prepare 只调用一次且不发出下载阶段），`CleanCache/CleanAppCache` 同步丢弃 pending。
 - Electron feed 容错（2026-12-26）：`source.ElectronFeed` 增加自定义 `UnmarshalYAML`，当 `releaseNotes` 为空映射（`{}`）或非文本节点时忽略正文而不让整份 `latest-mac.yml` 解析失败；修复 Qoder CN 0.5.17 → 0.6.12 检查误报「检查失败」。
 - 筛选对齐与设置页精简（2026-12-26）：筛选段顺序改为 全部 / 已跳过 / 可更新（默认仍选中「可更新」，tab 常量 `filterTabAll/filterTabSkipped/filterTabUpdates` 统一模型与空态）；筛选控件去左右 padding、透镜宽 `271/3`，选中/悬浮行与其左右边精确对齐（`sidebarContentWidth = 304-1-32`），新增 `TestFilterOrderAndRowAlignment`；设置页移除页面副标题、外观/四个开关/临时目录的说明文案，`settingsToggleRow` 简化为标题+开关，旧版本备份数量与体积改为标题后内联显示（`N 份 · X MB` / `暂无备份`）。

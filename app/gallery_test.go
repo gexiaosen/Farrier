@@ -18,10 +18,10 @@ import (
 // TestGallery renders the Lucent UI state gallery headlessly through
 // ui.Tester (CPU raster of the real view, no window, no desktop control).
 //
-//	FARRIER_GALLERY_DIR=../docs/ui/gallery go test -run TestGallery .
+//	FARRIER_GALLERY_DIR=/tmp/farrier-gallery go test -run TestGallery .
 //
-// The images are review artifacts, not pixel-exact cross-machine goldens:
-// font rasterization differs between macOS and CI Linux.
+// Output is for local review only; gallery images are not committed. Font
+// rasterization differs between macOS and CI Linux.
 func TestGallery(t *testing.T) {
 	dir := os.Getenv("FARRIER_GALLERY_DIR")
 	if dir == "" {
