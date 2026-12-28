@@ -12,6 +12,8 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
+	"sort"
 	"strings"
 	"time"
 )
@@ -45,8 +47,11 @@ type Cask struct {
 	Disabled           bool              `json:"disabled"`
 	Artifacts          []json.RawMessage `json:"artifacts"`
 
-	appNames []string
+	appNames  []string
+	bundleIDs []string
 }
+
+var bundleIDPattern = regexp.MustCompile(`[A-Za-z0-9][A-Za-z0-9-]*(?:\.[A-Za-z0-9][A-Za-z0-9-]*)+`)
 
 // AppNames extracts the .app bundle names from the cask's artifacts.
 func (c *Cask) AppNames() []string {
@@ -76,6 +81,66 @@ func (c *Cask) AppNames() []string {
 		}
 	}
 	c.appNames = out
+	return out
+}
+
+// BundleIDs extracts bundle identifiers mentioned by the cask's zap and
+// uninstall cleanup metadata (for example ~/Library/Caches/com.example.App or
+// ~/Library/Preferences/com.example.App.plist). Homebrew's catalog has no
+// dedicated bundle_id field, and cleanup paths are the portable identity hint
+// available for disambiguating casks that share an .app file name.
+func (c *Cask) BundleIDs() []string {
+	if c.bundleIDs != nil {
+		return c.bundleIDs
+	}
+	seen := map[string]bool{}
+	var walk func(any, bool)
+	walk = func(v any, cleanup bool) {
+		switch x := v.(type) {
+		case string:
+			if !cleanup {
+				return
+			}
+			for _, id := range bundleIDsFromText(x) {
+				seen[id] = true
+			}
+		case []any:
+			for _, item := range x {
+				walk(item, cleanup)
+			}
+		case map[string]any:
+			for key, val := range x {
+				walk(val, cleanup || key == "zap" || key == "uninstall")
+			}
+		}
+	}
+	for _, raw := range c.Artifacts {
+		var v any
+		if err := json.Unmarshal(raw, &v); err == nil {
+			walk(v, false)
+		}
+	}
+	ids := make([]string, 0, len(seen))
+	for id := range seen {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	c.bundleIDs = ids
+	return ids
+}
+
+func bundleIDsFromText(s string) []string {
+	var out []string
+	for _, match := range bundleIDPattern.FindAllString(s, -1) {
+		id := strings.ToLower(match)
+		for _, suffix := range []string{".plist", ".savedstate"} {
+			id = strings.TrimSuffix(id, suffix)
+		}
+		if strings.Count(id, ".") < 2 || strings.HasPrefix(id, "com.apple.") {
+			continue
+		}
+		out = append(out, id)
+	}
 	return out
 }
 
@@ -165,21 +230,20 @@ func NewCaskCatalog(data []byte) (*CaskCatalog, error) {
 // claims that bundle name; callers can resolve ambiguity with ResolveCask or
 // an explicit override.
 func (c *CaskCatalog) MatchCask(appPath string) (*Cask, bool) {
-	return c.matchCask(appPath, "")
+	return c.matchCask(appPath, "", "")
 }
 
-// ResolveCask is MatchCask with disambiguation for popular casks whose
-// stable token shares an .app artifact name with versioned or beta variants
-// (parallels, xmind, quiet-md, wpsoffice). When several active casks claim
-// the same .app name it prefers, in order: the cask whose version equals the
-// installed marketing version; the only cask without an @ channel suffix; the
-// cask whose token equals the app file name. It still refuses to guess when
-// ambiguity remains.
-func (c *CaskCatalog) ResolveCask(appPath, installedVersion string) (*Cask, bool) {
-	return c.matchCask(appPath, strings.TrimSpace(installedVersion))
+// ResolveCask is MatchCask with disambiguation for casks that share an .app
+// file name. When several usable casks claim the same name it prefers, in
+// order: a cask whose cleanup metadata names the installed bundle ID (casks
+// whose metadata names a different bundle ID are discarded); the cask whose
+// version equals the installed marketing version; the only cask without an @
+// channel suffix. It refuses to guess when ambiguity remains.
+func (c *CaskCatalog) ResolveCask(appPath, installedVersion, bundleID string) (*Cask, bool) {
+	return c.matchCask(appPath, strings.TrimSpace(installedVersion), strings.TrimSpace(bundleID))
 }
 
-func (c *CaskCatalog) matchCask(appPath, installedVersion string) (*Cask, bool) {
+func (c *CaskCatalog) matchCask(appPath, installedVersion, bundleID string) (*Cask, bool) {
 	if c == nil || appPath == "" {
 		return nil, false
 	}
@@ -200,6 +264,33 @@ func (c *CaskCatalog) matchCask(appPath, installedVersion string) (*Cask, bool) 
 	case 1:
 		return usable[0], true
 	}
+	if bundleID != "" {
+		var matching, unknown []*Cask
+		for _, m := range usable {
+			ids := m.BundleIDs()
+			if len(ids) == 0 {
+				unknown = append(unknown, m)
+				continue
+			}
+			for _, id := range ids {
+				if strings.EqualFold(id, bundleID) {
+					matching = append(matching, m)
+					break
+				}
+			}
+		}
+		switch len(matching) {
+		case 1:
+			return matching[0], true
+		case 0:
+			if len(unknown) == 0 {
+				return nil, false
+			}
+			usable = unknown
+		default:
+			usable = matching
+		}
+	}
 	if installedVersion != "" {
 		var exact []*Cask
 		for _, m := range usable {
@@ -219,12 +310,6 @@ func (c *CaskCatalog) matchCask(appPath, installedVersion string) (*Cask, bool) 
 	}
 	if len(stable) == 1 {
 		return stable[0], true
-	}
-	baseName := strings.TrimSuffix(base, ".app")
-	for _, m := range usable {
-		if strings.EqualFold(m.Token, baseName) || strings.EqualFold(m.Token, strings.ReplaceAll(baseName, " ", "-")) {
-			return m, true
-		}
 	}
 	return nil, false
 }

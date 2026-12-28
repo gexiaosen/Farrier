@@ -28,8 +28,8 @@ const testCaskJSON = `[
  {"token":"parallels@26","version":"26.0.0","url":"https://example.com/P26.dmg","artifacts":[{"app":"Parallels Desktop.app"}]},
  {"token":"xmind","version":"27.01.05089","url":"https://example.com/X.dmg","artifacts":[{"app":"Xmind.app"}]},
  {"token":"xmind@beta","version":"28.0.0","url":"https://example.com/XB.dmg","artifacts":[{"app":"Xmind.app"}]},
- {"token":"quiet","version":"11.3.1","url":"https://example.com/Q.dmg","artifacts":[{"app":"Quiet.app"}]},
- {"token":"quiet-md","version":"0.2.17","url":"https://example.com/QM.dmg","artifacts":[{"app":"Quiet.app"}]}
+ {"token":"quiet","version":"11.3.1","url":"https://example.com/Q.dmg","artifacts":[{"app":["Quiet.app"]},{"zap":[{"trash":["~/Library/Application Support/com.apple.sharedfilelist/com.apple.LSSharedFileList.ApplicationRecentDocuments/quiet.sfl*","~/Library/Application Support/Quiet*","~/Library/Preferences/Quiet.plist"]}]}]},
+ {"token":"quiet-md","version":"0.2.17","url":"https://example.com/QM.dmg","artifacts":[{"app":["Quiet.app"]},{"zap":[{"trash":["~/Library/Application Support/quiet-md","~/Library/Caches/com.s1dashu.quietmd","~/Library/Preferences/com.s1dashu.quietmd.plist"]}]}]}
 ]`
 
 func TestCaskCatalogParseAndMatch(t *testing.T) {
@@ -83,16 +83,36 @@ func TestCaskCatalogParseAndMatch(t *testing.T) {
 	if _, ok := cat.MatchCask("Demo"); ok {
 		t.Error("non-.app path should not match")
 	}
-	if got, ok := cat.ResolveCask("/Applications/Parallels Desktop.app", "27.1.0"); !ok || got.Token != "parallels" {
+	if got, ok := cat.ResolveCask("/Applications/Parallels Desktop.app", "27.1.0", ""); !ok || got.Token != "parallels" {
 		t.Errorf("ResolveCask parallels = %v, %v", got, ok)
 	}
-	if got, ok := cat.ResolveCask("/Applications/Xmind.app", "26.01.07145"); !ok || got.Token != "xmind" {
+	if got, ok := cat.ResolveCask("/Applications/Xmind.app", "26.01.07145", ""); !ok || got.Token != "xmind" {
 		t.Errorf("ResolveCask xmind = %v, %v", got, ok)
 	}
-	if got, ok := cat.ResolveCask("/Applications/Quiet.app", "0.2.17"); !ok || got.Token != "quiet-md" {
+	if got, ok := cat.ResolveCask("/Applications/Quiet.app", "0.2.17", ""); !ok || got.Token != "quiet-md" {
 		t.Errorf("ResolveCask quiet-md = %v, %v", got, ok)
 	}
-	if _, ok := cat.ResolveCask("/Applications/Dup.app", "9.9.9"); ok {
+	if got := cat.ByToken["quiet-md"].BundleIDs(); len(got) != 1 || got[0] != "com.s1dashu.quietmd" {
+		t.Errorf("quiet-md BundleIDs = %v", got)
+	}
+	if got := cat.ByToken["quiet"].BundleIDs(); len(got) != 0 {
+		t.Errorf("quiet BundleIDs = %v, want none", got)
+	}
+	// Installed version is newer than either cask: the bundle ID in cleanup
+	// metadata must identify quiet-md instead of falling back to token "quiet".
+	if got, ok := cat.ResolveCask("/Applications/Quiet.app", "0.2.18", "com.s1dashu.quietmd"); !ok || got.Token != "quiet-md" {
+		t.Errorf("ResolveCask quiet-md by bundle ID = %v, %v", got, ok)
+	}
+	if got, ok := cat.ResolveCask("/Applications/Quiet.app", "0.2.18", "COM.S1DASHU.QUIETMD"); !ok || got.Token != "quiet-md" {
+		t.Errorf("ResolveCask quiet-md by case-insensitive bundle ID = %v, %v", got, ok)
+	}
+	if got, ok := cat.ResolveCask("/Applications/Quiet.app", "0.2.18", ""); ok {
+		t.Errorf("ResolveCask without identity should not guess, got %v", got)
+	}
+	if got, ok := cat.ResolveCask("/Applications/Quiet.app", "11.4.0", "com.example.tryquiet"); !ok || got.Token != "quiet" {
+		t.Errorf("ResolveCask quiet after excluding contradicted bundle ID = %v, %v", got, ok)
+	}
+	if _, ok := cat.ResolveCask("/Applications/Dup.app", "9.9.9", ""); ok {
 		t.Error("unresolved ambiguity should still not match")
 	}
 }

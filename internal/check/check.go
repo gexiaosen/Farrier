@@ -266,7 +266,7 @@ func Run(ctx context.Context, apps []model.InstalledApp, opts Options) []Result 
 				p.cask = cask
 				continue
 			}
-			cask, ok := cat.ResolveCask(p.app.Path, installedCompareVersion(p.app))
+			cask, ok := cat.ResolveCask(p.app.Path, installedCompareVersion(p.app), p.app.BundleID)
 			if !ok {
 				plans[idx] = nil
 				continue
