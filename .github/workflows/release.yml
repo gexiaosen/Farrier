@@ -315,9 +315,12 @@ jobs:
               [ -f "$f" ] || { echo "missing $f"; exit 1; }
             done
             file "$bin" | grep -Fq "${elf_arch[$arch]}" || { echo "unexpected ELF architecture: $(file "$bin")"; exit 1; }
+            tar_list="$(mktemp)"
+            tar tzf "$tar" > "$tar_list"
             for entry in farrier bin/farrier-helper; do
-              tar tzf "$tar" | grep -qx "$entry" || { echo "$tar lacks $entry"; exit 1; }
+              grep -qx "$entry" "$tar_list" || { echo "$tar lacks $entry"; exit 1; }
             done
+            rm -f "$tar_list"
             deps="$(dpkg-deb -I "$deb" | sed -n 's/^ Depends: //p')"
             echo "$deb depends: $deps"
             case "$deps" in *"libgtk-4-1 (>= 4.14)"*) ;; *) echo "$deb lacks the GTK 4.14 dependency"; exit 1 ;; esac
