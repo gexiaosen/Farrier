@@ -4,7 +4,7 @@
 
 Farrier（蹄铁匠）是一个开源的、跨平台的本机软件更新器：扫描本机已安装的 App，从多个渠道（Mac App Store / Sparkle / GitHub Releases / Electron `latest-mac.yml` / Homebrew Cask）询问有没有新版，严格校验签名后替你完成下载与替换；App Store 应用交回 App Store 更新。
 
-> 状态：macOS **0.1.0 已发布** → [Releases](https://github.com/gexiaosen/Farrier/releases/tag/v0.1.0)；**0.2.0** 起统一提供 macOS、Windows、Linux 三平台构建，由 `Release` 工作流打包到 draft Release 审核后发布。三端能力：macOS 完整更新链，Linux（AppImage 自更新），Windows（便携 EXE / MSI / NSIS 自更新、winget 兜底检查）。
+> 状态：**0.2.0 已发布**（macOS 15+ / Windows 10 1809+ / Linux GTK 4.14+）→ [Releases](https://github.com/gexiaosen/Farrier/releases/tag/v0.2.0)。三端能力：macOS 完整更新链，Linux（AppImage 自更新），Windows（便携 EXE / MSI / NSIS 自更新、winget 兜底检查）。
 > `main` 分支的桌面 UI 已按 Lucent UI 重做（见 [app/DESIGN.md](app/DESIGN.md) 与 [状态图库](docs/ui/gallery/)）。
 
 ## 系统要求
