@@ -7,6 +7,7 @@ package scan
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/gexiaosen/farrier/internal/model"
@@ -91,5 +92,24 @@ func TestRecordExeVersionSidecar(t *testing.T) {
 	got, ok = InspectBundle(target)
 	if !ok || got.ShortVersion == "2.0.0" {
 		t.Errorf("stale sidecar should be ignored: %+v", got)
+	}
+}
+
+// TestFileVersionInfoWindowsExecutable guards against truncating UTF-16
+// version strings (VerQueryValue reports string lengths in characters).
+func TestFileVersionInfoWindowsExecutable(t *testing.T) {
+	path := `C:\Windows\System32\notepad.exe`
+	if _, err := os.Stat(path); err != nil {
+		t.Skipf("notepad.exe not found: %v", err)
+	}
+	vi := fileVersionInfo(path)
+	if !strings.Contains(strings.ToLower(vi.CompanyName), "microsoft") || len(vi.CompanyName) < 15 {
+		t.Errorf("CompanyName = %q, want full Microsoft Corporation", vi.CompanyName)
+	}
+	if vi.ProductVersion == "" || strings.Count(vi.ProductVersion, ".") < 2 {
+		t.Errorf("ProductVersion = %q, want full dotted version", vi.ProductVersion)
+	}
+	if vi.FileVersion == "" || strings.Count(vi.FileVersion, ".") < 2 {
+		t.Errorf("FileVersion = %q, want full dotted version", vi.FileVersion)
 	}
 }

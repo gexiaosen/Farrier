@@ -855,8 +855,8 @@ func queryVersionValue(block []byte, sub string) ([]byte, uint32, bool) {
 	}
 	off := start - base
 	avail := uintptr(len(block)) - off
-	// VerQueryValue reports a byte count for binary blocks and a character
-	// count for strings; clamp to what is actually inside the buffer.
+	// VerQueryValue reports a byte count for binary blocks; clamp to what
+	// is actually inside the buffer.
 	want := uintptr(n)
 	if want > avail {
 		want = avail
@@ -869,14 +869,29 @@ func queryVersionValue(block []byte, sub string) ([]byte, uint32, bool) {
 }
 
 func queryVersionString(block []byte, sub string) string {
-	raw, _, ok := queryVersionValue(block, sub)
-	if !ok {
+	if len(block) == 0 {
 		return ""
 	}
-	// Strings are UTF-16LE terminated by a double NUL.
-	var units []uint16
-	for i := 0; i+1 < len(raw); i += 2 {
-		u := binary.LittleEndian.Uint16(raw[i : i+2])
+	var ptr unsafe.Pointer
+	var n uint32
+	if err := windows.VerQueryValue(unsafe.Pointer(&block[0]), sub, unsafe.Pointer(&ptr), &n); err != nil || ptr == nil || n == 0 {
+		return ""
+	}
+	base := uintptr(unsafe.Pointer(&block[0]))
+	start := uintptr(ptr)
+	if start < base || start >= base+uintptr(len(block)) {
+		return ""
+	}
+	off := int(start - base)
+	// For a string value VerQueryValue reports its length in UTF-16
+	// characters (including the terminating NUL), not bytes.
+	chars := int(n)
+	if maxChars := (len(block) - off) / 2; chars > maxChars {
+		chars = maxChars
+	}
+	units := make([]uint16, 0, chars)
+	for i := 0; i < chars; i++ {
+		u := binary.LittleEndian.Uint16(block[off+2*i : off+2*i+2])
 		if u == 0 {
 			break
 		}
