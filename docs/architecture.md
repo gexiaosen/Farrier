@@ -133,7 +133,7 @@ type UpdateCandidate struct {
 }
 ```
 
-SQLite `schema v4`（v2 加 `apps.latest_size`；v3 加 `app_store` / `managed_by` 与 `source_overrides`；v4 加 `apps.last_error`；`store.migrate` 支持 v0–v3 → v4 并拒绝更新版本）：
+SQLite `schema v5`（v2 加 `apps.latest_size`；v3 加 `app_store` / `managed_by` 与 `source_overrides`；v4 加 `apps.last_error`；v5 加 `check_success` 成功检查缓存；`store.migrate` 支持 v0–v4 → v5 并拒绝更新版本）：
 
 ```sql
 CREATE TABLE apps (
@@ -146,6 +146,14 @@ CREATE TABLE apps (
   last_scanned_at INTEGER, last_checked_at INTEGER,
   app_store INTEGER NOT NULL DEFAULT 0, managed_by TEXT NOT NULL DEFAULT '',
   last_error TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE check_success (
+  bundle_id TEXT PRIMARY KEY REFERENCES apps(bundle_id) ON DELETE CASCADE,
+  checked_at INTEGER NOT NULL DEFAULT 0,
+  installed_version TEXT NOT NULL DEFAULT '',
+  latest_version TEXT NOT NULL DEFAULT '',
+  source TEXT NOT NULL DEFAULT '',
+  candidate_json TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE source_overrides (
   bundle_id TEXT PRIMARY KEY, kind TEXT NOT NULL,
@@ -193,6 +201,7 @@ Helper 结果（原子写入 `result_path`）：
 1. `scan`：发现 App → 读 plist / 签名信息 → 入库
 2. 匹配源（只取最高优先源）：`source_overrides` 手动覆盖 → 带 Mac App Store 收据 → `SUFeedURL` Sparkle appcast（自家 App 即 GitHub Releases 托管的 appcast，走这条；若 releaseNotesLink 指向 GitHub Release 标签页，再抓取 Release 正文替换链接）→ 内置配方（`github` 走 `/releases/latest`，`electron` 读 `latest-mac.yml`，`tauri` 读 Tauri updater JSON）→ bundle 内 `app-update.yml` 自动发现（generic/s3/github）→ Homebrew Cask 目录（仅当还有未覆盖、未托管 App 时拉取 `formulae.brew.sh/api/cask.json`，按 `.app` artifact 名匹配（多个同名 cask 时按已装版本精确匹配、唯一稳定通道、token 同名消歧），`url + sha256` 进校验链）。Setapp / Adobe Creative Cloud / Microsoft AutoUpdate 标记为「外部管理」，不直接替换也不参与批量更新；都没有 → 无源/未覆盖（不报错、不猜）
 3. 各源并发（≤8）拉取 → 选最高兼容版本 → 与已装版本比较；App Store 只查询版本并给出 store URL，检查错误会持久化到 `apps.last_error`，下一次成功检查或清空最新版本时清除
+4. 每次成功检查写入 `check_success`（含完整 candidate JSON：下载地址、sha256、EdDSA 签名、说明等）；10 分钟内同一已装版本（`short|build`）再次检查直接复用成功结果，不发起网络请求且不刷新时间戳；安装版本变化、清空最新版本、修改/删除覆盖源或重新扫描移除 App 时缓存失效；失败记录不覆盖上次成功记录，错误不缓存
 4. 写回 `apps.latest_*` / `last_error`，输出候选列表
 
 **升级（upgrade）**

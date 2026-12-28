@@ -8,10 +8,12 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -25,6 +27,12 @@ import (
 	"github.com/gexiaosen/farrier/internal/store"
 	"github.com/gexiaosen/farrier/recipes"
 )
+
+// defaultCheckFreshness is how long a successful check result satisfies
+// repeated checks without contacting the update source again. Ten minutes
+// cuts repeated GitHub API calls during one session while keeping results
+// reasonably current.
+const defaultCheckFreshness = 10 * time.Minute
 
 // ErrSkipped is returned by Upgrade (wrapped) when the pending update of an
 // app is one the user chose to skip.
@@ -44,6 +52,8 @@ type Engine struct {
 	Client    *http.Client         // nil uses the default https-only clients
 	CacheDir  string               // download/staging root; "" means config.CacheDir()
 	Now       func() time.Time     // nil means time.Now
+	// CheckFreshness overrides defaultCheckFreshness when > 0.
+	CheckFreshness time.Duration
 	// AppStoreBase and HomebrewURL override the public endpoints; tests and
 	// self-hosted mirrors set them to a local server. "" means the default.
 	AppStoreBase string
@@ -128,30 +138,116 @@ func (e *Engine) Check(ctx context.Context) ([]check.Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	results := check.Run(ctx, apps, opts)
 	now := e.now()
-	for _, r := range results {
+	var fresh []model.InstalledApp
+	cached := map[string]check.Result{}
+	for _, app := range apps {
+		if res, rec, ok := e.cachedCheck(app, now); ok {
+			cached[app.BundleID] = res
+			// Restore the visible row if a later failed attempt had cleared it;
+			// keep the original success timestamp so the freshness window does
+			// not slide forward on cache hits.
+			if err := e.Store.SaveCheckSuccess(app.BundleID, appVersionKey(app), rec.LatestVersion,
+				model.SourceKind(rec.Source), res.Candidate, time.Unix(rec.CheckedAt, 0)); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		fresh = append(fresh, app)
+	}
+	freshResults := check.Run(ctx, fresh, opts)
+	freshByID := make(map[string]check.Result, len(freshResults))
+	for _, r := range freshResults {
+		freshByID[r.App.BundleID] = r
 		if r.Status == check.StatusError {
 			if err := e.Store.SaveCheckError(r.App.BundleID, r.Source, r.Error, now); err != nil {
 				return nil, err
 			}
 			continue
 		}
-		var ver, url, notes string
-		var size int64
-		src := r.Source
-		if r.Status == check.StatusUpdateAvailable || r.Status == check.StatusSkipped {
-			ver, url, notes = r.Latest, r.Candidate.DownloadURL, r.Candidate.ReleaseNotes
-			size = r.Candidate.Size
-			if r.Candidate.Source != "" {
-				src = r.Candidate.Source
-			}
-		}
-		if err := e.Store.SaveCheck(r.App.BundleID, ver, url, notes, size, src, now); err != nil {
+		if err := e.saveCheckSuccess(r, now); err != nil {
 			return nil, err
 		}
 	}
+	results := make([]check.Result, 0, len(apps))
+	for _, app := range apps {
+		if r, ok := cached[app.BundleID]; ok {
+			results = append(results, r)
+		} else if r, ok := freshByID[app.BundleID]; ok {
+			results = append(results, r)
+		}
+	}
 	return results, nil
+}
+
+func appVersionKey(a model.InstalledApp) string {
+	return strings.TrimSpace(a.ShortVersion) + "|" + strings.TrimSpace(a.BuildVersion)
+}
+
+func (e *Engine) checkFreshness() time.Duration {
+	if e.CheckFreshness > 0 {
+		return e.CheckFreshness
+	}
+	return defaultCheckFreshness
+}
+
+// cachedCheck rebuilds a recent successful check result for app. It only
+// trusts records for the exact installed version/build and within the
+// freshness window; entries with a parse error or unknown source are misses.
+func (e *Engine) cachedCheck(app model.InstalledApp, now time.Time) (check.Result, store.CheckSuccess, bool) {
+	if app.ManagedBy != "" {
+		return check.Result{}, store.CheckSuccess{}, false
+	}
+	rec, ok, err := e.Store.CheckSuccess(app.BundleID)
+	if err != nil || !ok || rec.CheckedAt <= 0 || rec.Source == "" {
+		return check.Result{}, store.CheckSuccess{}, false
+	}
+	if rec.InstalledVersion != appVersionKey(app) {
+		return check.Result{}, store.CheckSuccess{}, false
+	}
+	age := now.Sub(time.Unix(rec.CheckedAt, 0))
+	if age < 0 || age >= e.checkFreshness() {
+		return check.Result{}, store.CheckSuccess{}, false
+	}
+	src := model.SourceKind(rec.Source)
+	res := check.Result{App: app, Source: src, Latest: rec.LatestVersion}
+	if rec.CandidateJSON == "" {
+		res.Status = check.StatusUpToDate
+		return res, rec, true
+	}
+	var cand model.UpdateCandidate
+	if err := json.Unmarshal([]byte(rec.CandidateJSON), &cand); err != nil {
+		return check.Result{}, store.CheckSuccess{}, false
+	}
+	cand.App = app
+	if cand.Source == "" {
+		cand.Source = src
+	}
+	res.Candidate = &cand
+	if app.SkippedVersion != "" && (app.SkippedVersion == cand.Version ||
+		(cand.ShortVersion != "" && app.SkippedVersion == cand.ShortVersion) ||
+		app.SkippedVersion == rec.LatestVersion) {
+		res.Status = check.StatusSkipped
+	} else {
+		res.Status = check.StatusUpdateAvailable
+	}
+	return res, rec, true
+}
+
+// saveCheckSuccess persists one successful check, including the candidate's
+// digest / EdDSA signature, tied to the installed version it was checked for.
+func (e *Engine) saveCheckSuccess(r check.Result, now time.Time) error {
+	var ver string
+	var cand *model.UpdateCandidate
+	src := r.Source
+	if r.Status == check.StatusUpdateAvailable || r.Status == check.StatusSkipped {
+		ver = r.Latest
+		cand = r.Candidate
+		if cand != nil && cand.Source != "" {
+			src = cand.Source
+		}
+	}
+	return e.Store.SaveCheckSuccess(r.App.BundleID, appVersionKey(r.App), ver, src, cand, now)
 }
 
 // Overrides returns the user's manual source overrides.

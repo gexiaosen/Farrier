@@ -6,6 +6,7 @@ package store
 
 import (
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -17,7 +18,7 @@ import (
 	"github.com/gexiaosen/farrier/internal/model"
 )
 
-const schemaVersion = 4
+const schemaVersion = 5
 
 const schemaV1 = `
 CREATE TABLE apps (
@@ -116,6 +117,20 @@ CREATE TABLE source_overrides (
 // an up-to-date app after the window is reopened.
 const schemaV4 = `ALTER TABLE apps ADD COLUMN last_error TEXT NOT NULL DEFAULT ''`
 
+// schemaV5 remembers each app's last successful check separately from the
+// last attempt, so a recent success can satisfy repeated checks without
+// hitting rate-limited update APIs. The candidate (including sha256 / EdDSA
+// signature) is kept as JSON so an upgrade can proceed from the cached check.
+const schemaV5 = `
+CREATE TABLE check_success (
+	bundle_id         TEXT PRIMARY KEY REFERENCES apps(bundle_id) ON DELETE CASCADE,
+	checked_at        INTEGER NOT NULL DEFAULT 0,
+	installed_version TEXT NOT NULL DEFAULT '',
+	latest_version    TEXT NOT NULL DEFAULT '',
+	source            TEXT NOT NULL DEFAULT '',
+	candidate_json    TEXT NOT NULL DEFAULT ''
+);`
+
 func (s *Store) migrate() error {
 	var v int
 	if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
@@ -150,6 +165,12 @@ func (s *Store) migrate() error {
 			return fmt.Errorf("store: migrate to v4: %w", err)
 		}
 		v = 4
+	}
+	if v == 4 {
+		if _, err := s.db.Exec(schemaV5); err != nil {
+			return fmt.Errorf("store: migrate to v5: %w", err)
+		}
+		v = 5
 	}
 	if v > schemaVersion {
 		return fmt.Errorf("store: database version %d is newer than this Farrier knows (%d)", v, schemaVersion)
@@ -254,11 +275,22 @@ VALUES (?, ?, ?, ?, ?, ?)`,
 }
 
 // ClearLatest forgets the recorded update candidate for an app, after it
-// has been installed, and drops a skip that pointed at that version.
+// has been installed, and drops a skip that pointed at that version. The
+// successful-check cache is dropped too because it described the old build.
 func (s *Store) ClearLatest(bundleID string) error {
-	_, err := s.db.Exec(`
-UPDATE apps SET latest_version = '', latest_url = '', latest_notes = '', latest_size = 0, skipped_version = '', last_error = '' WHERE bundle_id = ?`, bundleID)
+	tx, err := s.db.Begin()
 	if err != nil {
+		return fmt.Errorf("store: clear latest %s: %w", bundleID, err)
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`
+UPDATE apps SET latest_version = '', latest_url = '', latest_notes = '', latest_size = 0, skipped_version = '', last_error = '' WHERE bundle_id = ?`, bundleID); err != nil {
+		return fmt.Errorf("store: clear latest %s: %w", bundleID, err)
+	}
+	if _, err := tx.Exec(`DELETE FROM check_success WHERE bundle_id = ?`, bundleID); err != nil {
+		return fmt.Errorf("store: clear check cache %s: %w", bundleID, err)
+	}
+	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("store: clear latest %s: %w", bundleID, err)
 	}
 	return nil
@@ -413,9 +445,89 @@ WHERE bundle_id = ?`,
 	return nil
 }
 
+// CheckSuccess is the last successful check for one app. CandidateJSON is
+// empty when the app was up to date.
+type CheckSuccess struct {
+	BundleID         string `json:"bundle_id"`
+	CheckedAt        int64  `json:"checked_at"`
+	InstalledVersion string `json:"installed_version"`
+	LatestVersion    string `json:"latest_version"`
+	Source           string `json:"source"`
+	CandidateJSON    string `json:"candidate_json,omitempty"`
+}
+
+// SaveCheckSuccess records a successful check in both the visible apps row
+// (latest_*, source, last_error, last_checked_at) and the separate
+// check_success cache. installedVersion identifies the installed build the
+// result belongs to; a newer installed build invalidates the cache.
+func (s *Store) SaveCheckSuccess(bundleID, installedVersion, latestVersion string, src model.SourceKind, cand *model.UpdateCandidate, at time.Time) error {
+	var latestURL, latestNotes, candidateJSON string
+	var latestSize int64
+	if cand != nil {
+		latestURL = cand.DownloadURL
+		latestNotes = cand.ReleaseNotes
+		latestSize = cand.Size
+		raw, err := json.Marshal(cand)
+		if err != nil {
+			return fmt.Errorf("store: encode candidate %s: %w", bundleID, err)
+		}
+		candidateJSON = string(raw)
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return fmt.Errorf("store: save check %s: %w", bundleID, err)
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec(`
+UPDATE apps
+SET latest_version = ?, latest_url = ?, latest_notes = ?, latest_size = ?, source = ?,
+    last_error = '', last_checked_at = ?
+WHERE bundle_id = ?`,
+		latestVersion, latestURL, latestNotes, latestSize, string(src), at.Unix(), bundleID)
+	if err != nil {
+		return fmt.Errorf("store: save check %s: %w", bundleID, err)
+	}
+	if n, err := res.RowsAffected(); err == nil && n == 0 {
+		return tx.Commit()
+	}
+	if _, err := tx.Exec(`
+INSERT INTO check_success (bundle_id, checked_at, installed_version, latest_version, source, candidate_json)
+VALUES (?, ?, ?, ?, ?, ?)
+ON CONFLICT(bundle_id) DO UPDATE SET
+	checked_at = excluded.checked_at,
+	installed_version = excluded.installed_version,
+	latest_version = excluded.latest_version,
+	source = excluded.source,
+	candidate_json = excluded.candidate_json`,
+		bundleID, at.Unix(), installedVersion, latestVersion, string(src), candidateJSON); err != nil {
+		return fmt.Errorf("store: save check success %s: %w", bundleID, err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("store: save check %s: %w", bundleID, err)
+	}
+	return nil
+}
+
+// CheckSuccess returns the last successful check for bundleID, if any.
+func (s *Store) CheckSuccess(bundleID string) (CheckSuccess, bool, error) {
+	var c CheckSuccess
+	err := s.db.QueryRow(`
+SELECT bundle_id, checked_at, installed_version, latest_version, source, candidate_json
+FROM check_success WHERE bundle_id = ?`, bundleID).Scan(
+		&c.BundleID, &c.CheckedAt, &c.InstalledVersion, &c.LatestVersion, &c.Source, &c.CandidateJSON)
+	if err == sql.ErrNoRows {
+		return CheckSuccess{}, false, nil
+	}
+	if err != nil {
+		return CheckSuccess{}, false, fmt.Errorf("store: check success %s: %w", bundleID, err)
+	}
+	return c, true, nil
+}
+
 // SaveCheckError records a failed check for bundleID: any pending update is
 // cleared and the source/error/time are kept so the failure stays visible
-// after the app restarts.
+// after the app restarts. The last successful check cache is intentionally
+// left intact.
 func (s *Store) SaveCheckError(bundleID string, src model.SourceKind, errMsg string, at time.Time) error {
 	_, err := s.db.Exec(`
 UPDATE apps
@@ -466,23 +578,27 @@ func (s *Store) Override(bundleID string) (model.SourceOverride, bool, error) {
 
 // SetOverride records or replaces the source override for its bundle id.
 func (s *Store) SetOverride(o model.SourceOverride, at time.Time) error {
-	_, err := s.db.Exec(`
+	if _, err := s.db.Exec(`
 INSERT INTO source_overrides (bundle_id, kind, value, asset, updated_at)
 VALUES (?, ?, ?, ?, ?)
 ON CONFLICT(bundle_id) DO UPDATE SET
 	kind = excluded.kind, value = excluded.value, asset = excluded.asset, updated_at = excluded.updated_at`,
-		o.BundleID, string(o.Kind), o.Value, o.Asset, at.Unix())
-	if err != nil {
+		o.BundleID, string(o.Kind), o.Value, o.Asset, at.Unix()); err != nil {
 		return fmt.Errorf("store: set override %s: %w", o.BundleID, err)
+	}
+	if _, err := s.db.Exec(`DELETE FROM check_success WHERE bundle_id = ?`, o.BundleID); err != nil {
+		return fmt.Errorf("store: clear check cache %s: %w", o.BundleID, err)
 	}
 	return nil
 }
 
 // DeleteOverride removes the source override for bundleID.
 func (s *Store) DeleteOverride(bundleID string) error {
-	_, err := s.db.Exec(`DELETE FROM source_overrides WHERE bundle_id = ?`, bundleID)
-	if err != nil {
+	if _, err := s.db.Exec(`DELETE FROM source_overrides WHERE bundle_id = ?`, bundleID); err != nil {
 		return fmt.Errorf("store: delete override %s: %w", bundleID, err)
+	}
+	if _, err := s.db.Exec(`DELETE FROM check_success WHERE bundle_id = ?`, bundleID); err != nil {
+		return fmt.Errorf("store: clear check cache %s: %w", bundleID, err)
 	}
 	return nil
 }

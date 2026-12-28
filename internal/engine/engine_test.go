@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -217,5 +218,90 @@ func TestHistoryAndHistoryAll(t *testing.T) {
 	}
 	if len(all) != 1 || all[0].BundleID != "com.acme.other" || all[0].Status != "failed" {
 		t.Errorf("HistoryAll = %+v", all)
+	}
+}
+
+func TestCheckReusesFreshSuccessAndInvalidatesOnTTLOrVersion(t *testing.T) {
+	var hits int32
+	ts := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&hits, 1)
+		if r.URL.Path != "/repos/acme/tool/releases/latest" {
+			http.NotFound(w, r)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"tag_name": "v2.0.0",
+			"name":     "v2.0.0",
+			"body":     "notes",
+			"assets": []map[string]any{{
+				"name":                 "Tool_2.0.0_universal.dmg",
+				"size":                 1234,
+				"digest":               "sha256:" + strings.Repeat("ab", 32),
+				"browser_download_url": "https://example.com/Tool.dmg",
+			}},
+		})
+	}))
+	defer ts.Close()
+	e := newTestEngine(t, ts)
+	now := time.Unix(1_800_000_000, 0)
+	e.Now = func() time.Time { return now }
+	app := seedApp(t, e, "1.0")
+	ctx := context.Background()
+
+	res, err := e.Check(ctx)
+	if err != nil || len(res) != 1 || res[0].Status != check.StatusUpdateAvailable {
+		t.Fatalf("first Check = %+v, %v", res, err)
+	}
+	if n := atomic.LoadInt32(&hits); n != 1 {
+		t.Fatalf("first check hits = %d, want 1", n)
+	}
+	// A second check inside the freshness window reuses the saved success.
+	res, err = e.Check(ctx)
+	if err != nil || len(res) != 1 || res[0].Status != check.StatusUpdateAvailable || res[0].Latest != "2.0.0" {
+		t.Fatalf("cached Check = %+v, %v", res, err)
+	}
+	if n := atomic.LoadInt32(&hits); n != 1 {
+		t.Errorf("cached check hits = %d, want 1", n)
+	}
+	if res[0].Candidate == nil || res[0].Candidate.SHA256 != "sha256:"+strings.Repeat("ab", 32) {
+		t.Errorf("cached candidate lost digest: %+v", res[0].Candidate)
+	}
+	// A later failed attempt does not destroy the fresh success cache; the
+	// next Check restores it and still avoids the network.
+	if err := e.Store.SaveCheckError(app.BundleID, model.SourceGitHub, "rate limited", now.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(2 * time.Minute)
+	if res, err = e.Check(ctx); err != nil || len(res) != 1 || res[0].Status != check.StatusUpdateAvailable {
+		t.Fatalf("Check after failed attempt = %+v, %v", res, err)
+	}
+	if n := atomic.LoadInt32(&hits); n != 1 {
+		t.Errorf("check after failed attempt hits = %d, want 1", n)
+	}
+	if st, _ := e.Store.State(app.BundleID); st.LastError != "" || st.LatestVersion != "2.0.0" {
+		t.Errorf("state not restored from cache: %+v", st)
+	}
+	// Past the window the source is contacted again.
+	now = now.Add(9 * time.Minute)
+	if _, err = e.Check(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := atomic.LoadInt32(&hits); n != 2 {
+		t.Errorf("expired check hits = %d, want 2", n)
+	}
+	// A changed installed version makes the cached record stale.
+	seedApp(t, e, "2.0.0")
+	if res, err = e.Check(ctx); err != nil || len(res) != 1 || res[0].Status != check.StatusUpToDate {
+		t.Fatalf("Check after version change = %+v, %v", res, err)
+	}
+	if n := atomic.LoadInt32(&hits); n != 3 {
+		t.Errorf("version-change check hits = %d, want 3", n)
+	}
+	// Up-to-date results are cached too.
+	if _, err = e.Check(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := atomic.LoadInt32(&hits); n != 3 {
+		t.Errorf("cached up-to-date check hits = %d, want 3", n)
 	}
 }

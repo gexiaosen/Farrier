@@ -4,6 +4,7 @@ package store
 
 import (
 	"database/sql"
+	"encoding/json"
 	"path/filepath"
 	"testing"
 	"time"
@@ -374,5 +375,128 @@ func TestMigrateV3ToV4(t *testing.T) {
 	}
 	if st, err := s.State("com.example.a"); err != nil || st.LastError != "lookup failed" {
 		t.Errorf("state after v3→v4 migration = %+v, %v", st, err)
+	}
+}
+
+func TestCheckSuccessCache(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "farrier.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	at := time.Unix(1_800_000_000, 0)
+	app := model.InstalledApp{BundleID: "com.example.a", Name: "Alpha", Path: "/Applications/A.app", ShortVersion: "1.0", BuildVersion: "10"}
+	if err := s.SyncApps([]model.InstalledApp{app}, at); err != nil {
+		t.Fatal(err)
+	}
+	cand := &model.UpdateCandidate{
+		App: app, Version: "2.0", ShortVersion: "2.0", DownloadURL: "https://example.com/a.dmg",
+		Size: 4321, SHA256: "sha256:deadbeef", EdSignature: "edsig", ReleaseNotes: "notes", Source: model.SourceSparkle,
+	}
+	if err := s.SaveCheckSuccess(app.BundleID, "1.0|10", "2.0", model.SourceSparkle, cand, at); err != nil {
+		t.Fatal(err)
+	}
+	rec, ok, err := s.CheckSuccess(app.BundleID)
+	if err != nil || !ok {
+		t.Fatalf("CheckSuccess = %+v, %v, %v", rec, ok, err)
+	}
+	if rec.CheckedAt != at.Unix() || rec.InstalledVersion != "1.0|10" || rec.LatestVersion != "2.0" || rec.Source != "sparkle" {
+		t.Errorf("record = %+v", rec)
+	}
+	var got model.UpdateCandidate
+	if err := json.Unmarshal([]byte(rec.CandidateJSON), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.SHA256 != cand.SHA256 || got.EdSignature != cand.EdSignature || got.DownloadURL != cand.DownloadURL || got.Size != cand.Size {
+		t.Errorf("candidate round trip = %+v", got)
+	}
+	// A failed check clears the visible candidate/error row but keeps the
+	// last successful record for the freshness cache.
+	if err := s.SaveCheckError(app.BundleID, model.SourceSparkle, "rate limited", at.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	st, err := s.State(app.BundleID)
+	if err != nil || st.LastError != "rate limited" || st.LatestVersion != "" {
+		t.Fatalf("state after error = %+v, %v", st, err)
+	}
+	if rec2, ok, _ := s.CheckSuccess(app.BundleID); !ok || rec2.LatestVersion != "2.0" {
+		t.Errorf("success cache lost after error: %+v, %v", rec2, ok)
+	}
+	// Replacing the record with an up-to-date success drops the candidate.
+	if err := s.SaveCheckSuccess(app.BundleID, "2.0|20", "", model.SourceSparkle, nil, at.Add(2*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if rec3, ok, _ := s.CheckSuccess(app.BundleID); !ok || rec3.LatestVersion != "" || rec3.CandidateJSON != "" {
+		t.Errorf("up-to-date record = %+v, %v", rec3, ok)
+	}
+	// A source override invalidates the cached result.
+	if err := s.SetOverride(model.SourceOverride{BundleID: app.BundleID, Kind: model.SourceGitHub, Value: "acme/a"}, at); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, _ := s.CheckSuccess(app.BundleID); ok {
+		t.Error("SetOverride kept cached check success")
+	}
+}
+
+func TestCheckSuccessClearedOnClearLatestAndSyncRemoval(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "farrier.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	at := time.Unix(1_800_000_000, 0)
+	a := model.InstalledApp{BundleID: "com.example.a", Name: "Alpha", Path: "/Applications/A.app", ShortVersion: "1.0"}
+	b := model.InstalledApp{BundleID: "com.example.b", Name: "Beta", Path: "/Applications/B.app", ShortVersion: "1.0"}
+	if err := s.SyncApps([]model.InstalledApp{a, b}, at); err != nil {
+		t.Fatal(err)
+	}
+	for _, app := range []model.InstalledApp{a, b} {
+		if err := s.SaveCheckSuccess(app.BundleID, "1.0|", "2.0", model.SourceGitHub, &model.UpdateCandidate{Version: "2.0", DownloadURL: "https://example.com/x.dmg", Source: model.SourceGitHub}, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.ClearLatest(a.BundleID); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, _ := s.CheckSuccess(a.BundleID); ok {
+		t.Error("ClearLatest kept cached check success")
+	}
+	// Removing an app in SyncApps cascades to its cached success row.
+	if err := s.SyncApps([]model.InstalledApp{a}, at.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, _ := s.CheckSuccess(b.BundleID); ok {
+		t.Error("SyncApps kept cached check success for removed app")
+	}
+}
+
+func TestMigrateV4ToV5(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "farrier.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, stmt := range []string{schemaV1, schemaV2, schemaV3, schemaV4} {
+		if _, err := db.Exec(stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.Exec(`PRAGMA user_version = 4`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO apps (bundle_id, path, name, short_version) VALUES ('com.example.a', '/Applications/A.app', 'Alpha', '1.0')`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if err := s.SaveCheckSuccess("com.example.a", "1.0|", "2.0", model.SourceGitHub, &model.UpdateCandidate{Version: "2.0", DownloadURL: "https://example.com/a.dmg", Source: model.SourceGitHub}, time.Unix(1_800_000_000, 0)); err != nil {
+		t.Fatal(err)
+	}
+	if rec, ok, err := s.CheckSuccess("com.example.a"); err != nil || !ok || rec.LatestVersion != "2.0" {
+		t.Errorf("state after v4→v5 migration = %+v, %v, %v", rec, ok, err)
 	}
 }

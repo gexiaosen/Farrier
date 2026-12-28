@@ -243,10 +243,29 @@ func (e *Engine) Upgrade(ctx context.Context, app model.InstalledApp, opts Upgra
 		emit(Progress{Stage: StageFailed, Error: err.Error()})
 		return out, err
 	}
-	results := check.Run(ctx, []model.InstalledApp{app}, checkOpts)
-	if stage, cause, ok := upgradeInterrupted(ctx); ok {
-		emit(Progress{Stage: stage})
-		return out, cause
+	now := e.now()
+	var results []check.Result
+	if res, rec, ok := e.cachedCheck(app, now); ok {
+		if err := e.Store.SaveCheckSuccess(app.BundleID, appVersionKey(app), rec.LatestVersion,
+			model.SourceKind(rec.Source), res.Candidate, time.Unix(rec.CheckedAt, 0)); err != nil {
+			out.Error = err.Error()
+			emit(Progress{Stage: StageFailed, Error: err.Error()})
+			return out, err
+		}
+		results = []check.Result{res}
+	} else {
+		results = check.Run(ctx, []model.InstalledApp{app}, checkOpts)
+		if stage, cause, ok := upgradeInterrupted(ctx); ok {
+			emit(Progress{Stage: stage})
+			return out, cause
+		}
+		if len(results) > 0 {
+			if results[0].Status == check.StatusError {
+				_ = e.Store.SaveCheckError(results[0].App.BundleID, results[0].Source, results[0].Error, now)
+			} else {
+				_ = e.saveCheckSuccess(results[0], now)
+			}
+		}
 	}
 	if len(results) == 0 {
 		err := fmt.Errorf("%s has no update source", app.Name)
