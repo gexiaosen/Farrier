@@ -24,7 +24,7 @@
 ## 渠道说明
 
 - **优先级**：手动覆盖（`farrier source`）> App Store > Sparkle > 内置配方 > Electron `app-update.yml` 自动发现 > Homebrew Cask。
-- **内置配方**：支持 GitHub Releases（`github`）、Electron `latest-mac.yml`（`electron`）与 Tauri updater JSON（`tauri`）；Tauri 无 sha256 时由 HTTPS 传输 + 暂存 App 的 Apple 代码签名与团队 ID 连续性把关（Godwit、Evergarden 已实测 `farrier verify` 全项通过）。
+- **内置配方**：支持 GitHub Releases（`github`）、Electron `latest-mac.yml`（`electron`）、Tauri updater JSON（`tauri`）与通用 JSON Feed（`json`，字段路径可配置）；Electron 的 `sha512` 会进入校验链，Tauri/JSON 在配置了 `public_key` 时做 Ed25519 验签（Godwit、Evergarden 尚未配置公钥，仍由 HTTPS 传输 + 暂存 App 的 Apple 代码签名与团队 ID 连续性把关，已实测 `farrier verify` 全项通过）。
 - **Homebrew Cask**：读取 `https://formulae.brew.sh/api/cask.json`（12 小时本地缓存 + ETag）；同名 `.app` 有多个 cask 时按「已装版本精确匹配 → 唯一无 `@` 稳定通道 → token 与 .app 同名」消歧（Parallels Desktop、Xmind、Quiet、wpsoffice）。
 - **App Store**：通过 iTunes Lookup（`cn` 优先，回退 `us`）按 bundle id 查询；universal purchase 的 Mac 版本再从 `?platform=mac` 商店页读取，更新按钮直接打开 Mac App Store。
 

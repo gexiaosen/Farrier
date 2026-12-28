@@ -953,7 +953,7 @@ func TestSettingsAutoCheckOnLaunch(t *testing.T) {
 	}
 }
 
-const adhocRefusal = "ad-hoc app (no team id) without a verifiable source signature (EdDSA or sha256): refusing automatic install"
+const adhocRefusal = "ad-hoc app (no team id) without a verifiable source signature (EdDSA, Ed25519 or digest): refusing automatic install"
 
 func adhocReport() *verify.Report {
 	return &verify.Report{OK: false, Checks: []verify.Check{

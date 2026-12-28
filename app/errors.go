@@ -33,7 +33,7 @@ func friendlyError(raw string) string {
 			name = "App"
 		}
 		return name + " 仍在运行，请先退出后再重试。"
-	case strings.Contains(lower, "verification failed: ed_signature"):
+	case strings.Contains(lower, "verification failed: ed_signature") || strings.Contains(lower, "verification failed: source_signature"):
 		return "更新源的 Sparkle 签名校验未通过，安装包可能已被篡改。"
 	case strings.Contains(lower, "verification failed: identity") || strings.Contains(lower, "signature mismatch"):
 		return "App 的签名与已安装版本不一致，无法确认来自同一发布者。"
@@ -41,7 +41,7 @@ func friendlyError(raw string) string {
 		return "更新源请求过于频繁，请稍后再试。"
 	case strings.Contains(lower, "verification failed: signature"):
 		return "更新源签名验证失败，安装包可能已被篡改。"
-	case strings.Contains(lower, "verification failed: sha256") || strings.Contains(lower, "checksum mismatch") || strings.Contains(lower, "digest mismatch"):
+	case strings.Contains(lower, "verification failed: sha256") || strings.Contains(lower, "verification failed: digest") || strings.Contains(lower, "checksum mismatch") || strings.Contains(lower, "digest mismatch"):
 		return "安装包摘要与更新源提供的不一致，文件可能不完整。"
 	case strings.Contains(lower, "verification failed: codesign"):
 		return "新版本代码签名校验未通过。"

@@ -11,6 +11,8 @@ package recipes
 import (
 	"bytes"
 	"embed"
+	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -19,7 +21,9 @@ import (
 	"regexp"
 	"runtime"
 	"sort"
+	"strings"
 
+	"github.com/gexiaosen/farrier/internal/source"
 	"gopkg.in/yaml.v3"
 )
 
@@ -28,18 +32,51 @@ var builtin embed.FS
 
 // Recipe maps one app to an update source. GitHub recipes point at a
 // repository; electron recipes read the app's electron-updater
-// latest-mac.yml feed; tauri recipes read the Tauri updater JSON feed.
+// latest-mac.yml feed; tauri recipes read the Tauri updater JSON feed; json
+// recipes read a generic JSON document with configurable field paths.
 type Recipe struct {
 	ID         string `yaml:"id" json:"id"`
 	Name       string `yaml:"name,omitempty" json:"name,omitempty"`
 	BundleID   string `yaml:"bundle_id" json:"bundle_id"`
-	Source     string `yaml:"source,omitempty" json:"source,omitempty"` // "github" (default), "electron" or "tauri"
+	Source     string `yaml:"source,omitempty" json:"source,omitempty"` // "github" (default), "electron", "tauri" or "json"
 	Repo       string `yaml:"repo,omitempty" json:"repo,omitempty"`     // "owner/name" for github recipes
-	Feed       string `yaml:"feed,omitempty" json:"feed,omitempty"`     // latest-mac.yml URL for electron or JSON URL for tauri recipes
+	Feed       string `yaml:"feed,omitempty" json:"feed,omitempty"`     // feed URL for electron/tauri/json recipes
 	FeedAMD64  string `yaml:"feed_amd64,omitempty" json:"feed_amd64,omitempty"`
-	Asset      string `yaml:"asset" json:"asset"` // regexp on asset names: arm64 / universal
+	Asset      string `yaml:"asset" json:"asset"` // regexp on asset names or download URL path
 	AssetAMD64 string `yaml:"asset_amd64,omitempty" json:"asset_amd64,omitempty"`
 	Notes      string `yaml:"notes,omitempty" json:"notes,omitempty"`
+
+	// PublicKey is the trusted Ed25519 public key (base64 or hex) for
+	// tauri/json signatures over the archive bytes.
+	PublicKey string `yaml:"public_key,omitempty" json:"public_key,omitempty"`
+
+	// Field paths for generic JSON feeds (dot paths like "release.version" or
+	// "files[0].url"). Empty fields fall back to DefaultJSONPaths().
+	VersionPath   string `yaml:"version_path,omitempty" json:"version_path,omitempty"`
+	URLPath       string `yaml:"url_path,omitempty" json:"url_path,omitempty"`
+	SHA256Path    string `yaml:"sha256_path,omitempty" json:"sha256_path,omitempty"`
+	SHA512Path    string `yaml:"sha512_path,omitempty" json:"sha512_path,omitempty"`
+	SizePath      string `yaml:"size_path,omitempty" json:"size_path,omitempty"`
+	NotesPath     string `yaml:"notes_path,omitempty" json:"notes_path,omitempty"`
+	SignaturePath string `yaml:"signature_path,omitempty" json:"signature_path,omitempty"`
+}
+
+// JSONPaths returns the resolved field paths for a source: json recipe.
+func (r Recipe) JSONPaths() source.JSONPaths {
+	p := source.DefaultJSONPaths()
+	set := func(dst *string, v string) {
+		if v = strings.TrimSpace(v); v != "" {
+			*dst = v
+		}
+	}
+	set(&p.Version, r.VersionPath)
+	set(&p.URL, r.URLPath)
+	set(&p.SHA256, r.SHA256Path)
+	set(&p.SHA512, r.SHA512Path)
+	set(&p.Size, r.SizePath)
+	set(&p.Notes, r.NotesPath)
+	set(&p.Signature, r.SignaturePath)
+	return p
 }
 
 var (
@@ -55,15 +92,23 @@ func (r Recipe) Validate() error {
 	if r.BundleID == "" {
 		return errors.New("bundle_id is required")
 	}
+	hasJSONPaths := r.VersionPath != "" || r.URLPath != "" || r.SHA256Path != "" ||
+		r.SHA512Path != "" || r.SizePath != "" || r.NotesPath != "" || r.SignaturePath != ""
 	switch r.Source {
 	case "", "github":
 		if !repoRE.MatchString(r.Repo) {
 			return fmt.Errorf("repo %q: want owner/name", r.Repo)
 		}
 		if r.Feed != "" || r.FeedAMD64 != "" {
-			return errors.New("feed is only valid for source: electron")
+			return errors.New("feed is only valid for source: electron, tauri or json")
 		}
-	case "electron", "tauri":
+		if r.PublicKey != "" {
+			return errors.New("public_key is only valid for source: tauri or json")
+		}
+		if hasJSONPaths {
+			return errors.New("json field paths are only valid for source: json")
+		}
+	case "electron", "tauri", "json":
 		if r.Repo != "" {
 			return errors.New("repo is only valid for source: github")
 		}
@@ -75,8 +120,24 @@ func (r Recipe) Validate() error {
 				return fmt.Errorf("feed_amd64: %w", err)
 			}
 		}
+		if r.Source == "electron" {
+			if r.PublicKey != "" {
+				return errors.New("public_key is only valid for source: tauri or json")
+			}
+			if hasJSONPaths {
+				return errors.New("json field paths are only valid for source: json")
+			}
+		}
+		if r.Source == "tauri" && hasJSONPaths {
+			return errors.New("json field paths are only valid for source: json")
+		}
+		if r.PublicKey != "" {
+			if err := validateEd25519Key(r.PublicKey); err != nil {
+				return fmt.Errorf("public_key: %w", err)
+			}
+		}
 	default:
-		return fmt.Errorf("source %q: only github, electron and tauri are supported", r.Source)
+		return fmt.Errorf("source %q: only github, electron, tauri and json are supported", r.Source)
 	}
 	if r.Asset == "" {
 		return errors.New("asset is required")
@@ -90,6 +151,19 @@ func (r Recipe) Validate() error {
 		}
 	}
 	return nil
+}
+
+func validateEd25519Key(raw string) error {
+	raw = strings.TrimSpace(raw)
+	if b, err := hex.DecodeString(raw); err == nil && len(b) == 32 {
+		return nil
+	}
+	for _, enc := range []*base64.Encoding{base64.StdEncoding, base64.RawStdEncoding, base64.URLEncoding, base64.RawURLEncoding} {
+		if b, err := enc.DecodeString(raw); err == nil && len(b) == 32 {
+			return nil
+		}
+	}
+	return errors.New("want a 32-byte Ed25519 public key (base64 or 64-char hex)")
 }
 
 func validateHTTPS(raw string) error {

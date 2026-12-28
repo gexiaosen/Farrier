@@ -18,7 +18,7 @@ import (
 	"github.com/gexiaosen/farrier/internal/model"
 )
 
-const schemaVersion = 5
+const schemaVersion = 6
 
 const schemaV1 = `
 CREATE TABLE apps (
@@ -131,6 +131,10 @@ CREATE TABLE check_success (
 	candidate_json    TEXT NOT NULL DEFAULT ''
 );`
 
+// schemaV6 adds an optional trusted Ed25519 public key to source overrides
+// (used by Tauri / generic JSON feeds).
+const schemaV6 = `ALTER TABLE source_overrides ADD COLUMN public_key TEXT NOT NULL DEFAULT ''`
+
 func (s *Store) migrate() error {
 	var v int
 	if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
@@ -171,6 +175,12 @@ func (s *Store) migrate() error {
 			return fmt.Errorf("store: migrate to v5: %w", err)
 		}
 		v = 5
+	}
+	if v == 5 {
+		if _, err := s.db.Exec(schemaV6); err != nil {
+			return fmt.Errorf("store: migrate to v6: %w", err)
+		}
+		v = 6
 	}
 	if v > schemaVersion {
 		return fmt.Errorf("store: database version %d is newer than this Farrier knows (%d)", v, schemaVersion)
@@ -543,7 +553,7 @@ WHERE bundle_id = ?`,
 
 // Overrides returns every user-supplied source override, sorted by bundle id.
 func (s *Store) Overrides() ([]model.SourceOverride, error) {
-	rows, err := s.db.Query(`SELECT bundle_id, kind, value, asset FROM source_overrides ORDER BY bundle_id`)
+	rows, err := s.db.Query(`SELECT bundle_id, kind, value, asset, public_key FROM source_overrides ORDER BY bundle_id`)
 	if err != nil {
 		return nil, fmt.Errorf("store: overrides: %w", err)
 	}
@@ -551,7 +561,7 @@ func (s *Store) Overrides() ([]model.SourceOverride, error) {
 	var out []model.SourceOverride
 	for rows.Next() {
 		var o model.SourceOverride
-		if err := rows.Scan(&o.BundleID, &o.Kind, &o.Value, &o.Asset); err != nil {
+		if err := rows.Scan(&o.BundleID, &o.Kind, &o.Value, &o.Asset, &o.PublicKey); err != nil {
 			return nil, fmt.Errorf("store: scan override: %w", err)
 		}
 		out = append(out, o)
@@ -565,8 +575,8 @@ func (s *Store) Overrides() ([]model.SourceOverride, error) {
 // Override returns the user-supplied source override for bundleID, if any.
 func (s *Store) Override(bundleID string) (model.SourceOverride, bool, error) {
 	var o model.SourceOverride
-	err := s.db.QueryRow(`SELECT bundle_id, kind, value, asset FROM source_overrides WHERE bundle_id = ?`, bundleID).
-		Scan(&o.BundleID, &o.Kind, &o.Value, &o.Asset)
+	err := s.db.QueryRow(`SELECT bundle_id, kind, value, asset, public_key FROM source_overrides WHERE bundle_id = ?`, bundleID).
+		Scan(&o.BundleID, &o.Kind, &o.Value, &o.Asset, &o.PublicKey)
 	if err == sql.ErrNoRows {
 		return model.SourceOverride{}, false, nil
 	}
@@ -579,11 +589,12 @@ func (s *Store) Override(bundleID string) (model.SourceOverride, bool, error) {
 // SetOverride records or replaces the source override for its bundle id.
 func (s *Store) SetOverride(o model.SourceOverride, at time.Time) error {
 	if _, err := s.db.Exec(`
-INSERT INTO source_overrides (bundle_id, kind, value, asset, updated_at)
-VALUES (?, ?, ?, ?, ?)
+INSERT INTO source_overrides (bundle_id, kind, value, asset, public_key, updated_at)
+VALUES (?, ?, ?, ?, ?, ?)
 ON CONFLICT(bundle_id) DO UPDATE SET
-	kind = excluded.kind, value = excluded.value, asset = excluded.asset, updated_at = excluded.updated_at`,
-		o.BundleID, string(o.Kind), o.Value, o.Asset, at.Unix()); err != nil {
+	kind = excluded.kind, value = excluded.value, asset = excluded.asset,
+	public_key = excluded.public_key, updated_at = excluded.updated_at`,
+		o.BundleID, string(o.Kind), o.Value, o.Asset, o.PublicKey, at.Unix()); err != nil {
 		return fmt.Errorf("store: set override %s: %w", o.BundleID, err)
 	}
 	if _, err := s.db.Exec(`DELETE FROM check_success WHERE bundle_id = ?`, o.BundleID); err != nil {

@@ -18,6 +18,9 @@ const (
 	SourceElectron SourceKind = "electron"
 	// SourceTauri is a Tauri updater JSON feed configured by a recipe.
 	SourceTauri SourceKind = "tauri"
+	// SourceJSON is a generic JSON update feed configured by a recipe or
+	// override with configurable field paths.
+	SourceJSON SourceKind = "json"
 	// SourceAppStore is an app installed from the Mac App Store. Updates are
 	// checked through iTunes lookup and handed off to the App Store.
 	SourceAppStore SourceKind = "appstore"
@@ -38,6 +41,8 @@ func (k SourceKind) Label() string {
 		return "Electron"
 	case SourceTauri:
 		return "Tauri"
+	case SourceJSON:
+		return "JSON"
 	case SourceAppStore:
 		return "App Store"
 	case SourceHomebrew:
@@ -52,10 +57,11 @@ func (k SourceKind) Label() string {
 // SourceOverride is a user-supplied update source for one app. It takes
 // precedence over every automatic source and is kept in the store.
 type SourceOverride struct {
-	BundleID string     `json:"bundle_id"`
-	Kind     SourceKind `json:"kind"`            // sparkle, github, electron, appstore
-	Value    string     `json:"value,omitempty"` // feed URL, owner/repo, or empty for appstore
-	Asset    string     `json:"asset,omitempty"` // optional regexp for github/electron asset picking
+	BundleID  string     `json:"bundle_id"`
+	Kind      SourceKind `json:"kind"`                 // sparkle, github, electron, tauri, json, appstore, homebrew
+	Value     string     `json:"value,omitempty"`      // feed URL, owner/repo, or empty for appstore
+	Asset     string     `json:"asset,omitempty"`      // optional regexp for asset picking
+	PublicKey string     `json:"public_key,omitempty"` // Ed25519 public key for tauri/json
 }
 
 // InstalledApp is an application bundle found on disk, with the signature
@@ -91,7 +97,13 @@ type UpdateCandidate struct {
 	DownloadURL  string       `json:"download_url"`
 	Size         int64        `json:"size,omitempty"`
 	SHA256       string       `json:"sha256,omitempty"`
+	SHA512       string       `json:"sha512,omitempty"` // hex or base64 (electron-updater feed)
 	EdSignature  string       `json:"ed_signature,omitempty"`
-	ReleaseNotes string       `json:"release_notes,omitempty"`
-	Source       SourceKind   `json:"source"`
+	// Ed25519Signature / Ed25519PublicKey carry Tauri / generic JSON
+	// Ed25519 signatures (base64, over the archive bytes) and the trusted
+	// public key configured by the recipe or override.
+	Ed25519Signature string     `json:"ed25519_signature,omitempty"`
+	Ed25519PublicKey string     `json:"ed25519_public_key,omitempty"`
+	ReleaseNotes     string     `json:"release_notes,omitempty"`
+	Source           SourceKind `json:"source"`
 }

@@ -23,10 +23,10 @@ func TestAll(t *testing.T) {
 			t.Errorf("duplicate recipe id %q", r.ID)
 		}
 		ids[r.ID] = true
-		if r.Source != "" && r.Source != "github" && r.Source != "electron" && r.Source != "tauri" {
+		if r.Source != "" && r.Source != "github" && r.Source != "electron" && r.Source != "tauri" && r.Source != "json" {
 			t.Errorf("recipe %s: source = %q", r.ID, r.Source)
 		}
-		if (r.Source == "electron" || r.Source == "tauri") && r.FeedURL() == "" {
+		if (r.Source == "electron" || r.Source == "tauri" || r.Source == "json") && r.FeedURL() == "" {
 			t.Errorf("%s recipe %s has no feed", r.Source, r.ID)
 		}
 	}
@@ -64,6 +64,39 @@ func TestElectronRecipeValidates(t *testing.T) {
 	}
 	if r.FeedURL() != r.Feed {
 		t.Errorf("FeedURL() = %q on %s, want %q", r.FeedURL(), runtime.GOARCH, r.Feed)
+	}
+}
+
+func TestJSONRecipeValidatesAndPaths(t *testing.T) {
+	r := Recipe{
+		ID: "demo-json", BundleID: "com.example.json", Source: "json",
+		Feed: "https://example.com/latest.json", Asset: `\.dmg$`,
+		VersionPath: "release.version", URLPath: "release.files[0].url",
+		PublicKey: "3d4017c3c843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c",
+	}
+	if err := r.Validate(); err != nil {
+		t.Fatalf("json recipe with hex key: %v", err)
+	}
+	r.PublicKey = "not-a-key"
+	if err := r.Validate(); err == nil || !strings.Contains(err.Error(), "public_key") {
+		t.Errorf("bad public key error = %v", err)
+	}
+	r.PublicKey = "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c"
+	if err := r.Validate(); err != nil {
+		t.Fatalf("json recipe: %v", err)
+	}
+	p := r.JSONPaths()
+	if p.Version != "release.version" || p.URL != "release.files[0].url" || p.SHA256 != "sha256" || p.Signature != "signature" {
+		t.Errorf("JSONPaths = %+v", p)
+	}
+	r2 := Recipe{ID: "tauri-key", BundleID: "com.example.tauri", Source: "tauri", Feed: "https://example.com/u.json", Asset: `\.zip$`,
+		PublicKey: "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c"}
+	if err := r2.Validate(); err != nil {
+		t.Errorf("tauri recipe with public key: %v", err)
+	}
+	r2.VersionPath = "version"
+	if err := r2.Validate(); err == nil || !strings.Contains(err.Error(), "json field paths") {
+		t.Errorf("tauri with json paths error = %v", err)
 	}
 }
 

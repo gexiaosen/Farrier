@@ -3,6 +3,8 @@
 package main
 
 import (
+	"encoding/base64"
+	"encoding/hex"
 	"fmt"
 	"net/url"
 	"regexp"
@@ -22,8 +24,8 @@ var (
 
 func newSource(jsonOut *bool) *cobra.Command {
 	var (
-		sparkleURL, githubRepo, electronURL, caskToken, asset string
-		appstore, clear                                       bool
+		sparkleURL, githubRepo, electronURL, tauriURL, jsonURL, caskToken, asset, publicKey string
+		appstore, clear                                                                     bool
 	)
 	cmd := &cobra.Command{
 		Use:   "source <app>",
@@ -36,6 +38,8 @@ Examples:
   farrier source Foo --sparkle https://example.com/appcast.xml
   farrier source Foo --github owner/repo --asset '.*arm64\.dmg$'
   farrier source Foo --electron https://example.com/latest-mac.yml
+  farrier source Foo --tauri https://example.com/update.json --public-key <base64>
+  farrier source Foo --json https://example.com/latest.json --asset '\.dmg$'
   farrier source Foo --cask some-token
   farrier source Foo --appstore
   farrier source Foo --clear`,
@@ -58,13 +62,13 @@ Examples:
 				return err
 			}
 			n := 0
-			for _, on := range []bool{clear, appstore, sparkleURL != "", githubRepo != "", electronURL != "", caskToken != ""} {
+			for _, on := range []bool{clear, appstore, sparkleURL != "", githubRepo != "", electronURL != "", tauriURL != "", jsonURL != "", caskToken != ""} {
 				if on {
 					n++
 				}
 			}
 			if n != 1 {
-				return fmt.Errorf("give exactly one of --clear, --appstore, --sparkle, --github, --electron, --cask")
+				return fmt.Errorf("give exactly one of --clear, --appstore, --sparkle, --github, --electron, --tauri, --json, --cask")
 			}
 			w := cmd.OutOrStdout()
 			if clear {
@@ -77,12 +81,26 @@ Examples:
 				fmt.Fprintf(w, "cleared source override for %s\n", app.Name)
 				return nil
 			}
-			o := model.SourceOverride{BundleID: app.BundleID, Asset: strings.TrimSpace(asset)}
+			o := model.SourceOverride{
+				BundleID:  app.BundleID,
+				Asset:     strings.TrimSpace(asset),
+				PublicKey: strings.TrimSpace(publicKey),
+			}
+			assetKind := githubRepo != "" || electronURL != "" || tauriURL != "" || jsonURL != ""
+			keyKind := tauriURL != "" || jsonURL != ""
+			if o.Asset != "" && !assetKind {
+				return fmt.Errorf("--asset is only valid with --github, --electron, --tauri or --json")
+			}
+			if o.PublicKey != "" && !keyKind {
+				return fmt.Errorf("--public-key is only valid with --tauri or --json")
+			}
+			if o.PublicKey != "" {
+				if err := validateEd25519PublicKey(o.PublicKey); err != nil {
+					return err
+				}
+			}
 			switch {
 			case appstore:
-				if asset != "" {
-					return fmt.Errorf("--asset is only valid with --github or --electron")
-				}
 				o.Kind = model.SourceAppStore
 			case sparkleURL != "":
 				if err := requireHTTPS(sparkleURL, "sparkle"); err != nil {
@@ -110,13 +128,30 @@ Examples:
 					}
 				}
 				o.Kind, o.Value = model.SourceElectron, strings.TrimSpace(electronURL)
+			case tauriURL != "":
+				if err := requireHTTPS(tauriURL, "tauri"); err != nil {
+					return err
+				}
+				if o.Asset != "" {
+					if _, err := regexp.Compile(o.Asset); err != nil {
+						return fmt.Errorf("asset regexp: %w", err)
+					}
+				}
+				o.Kind, o.Value = model.SourceTauri, strings.TrimSpace(tauriURL)
+			case jsonURL != "":
+				if err := requireHTTPS(jsonURL, "json"); err != nil {
+					return err
+				}
+				if o.Asset != "" {
+					if _, err := regexp.Compile(o.Asset); err != nil {
+						return fmt.Errorf("asset regexp: %w", err)
+					}
+				}
+				o.Kind, o.Value = model.SourceJSON, strings.TrimSpace(jsonURL)
 			case caskToken != "":
 				tok := strings.TrimSpace(caskToken)
 				if !caskTokenRE.MatchString(tok) {
 					return fmt.Errorf("cask token %q: want lowercase letters, digits and dashes", tok)
-				}
-				if o.Asset != "" {
-					return fmt.Errorf("--asset is only valid with --github or --electron")
 				}
 				o.Kind, o.Value = model.SourceHomebrew, tok
 			}
@@ -139,8 +174,11 @@ Examples:
 	cmd.Flags().StringVar(&sparkleURL, "sparkle", "", "Sparkle appcast URL")
 	cmd.Flags().StringVar(&githubRepo, "github", "", "GitHub repository owner/name")
 	cmd.Flags().StringVar(&electronURL, "electron", "", "electron-updater latest-mac.yml URL")
+	cmd.Flags().StringVar(&tauriURL, "tauri", "", "Tauri updater JSON URL")
+	cmd.Flags().StringVar(&jsonURL, "json", "", "generic JSON update feed URL (top-level version/url/sha256/notes fields)")
 	cmd.Flags().StringVar(&caskToken, "cask", "", "Homebrew Cask token")
-	cmd.Flags().StringVar(&asset, "asset", "", "asset regexp for --github / --electron")
+	cmd.Flags().StringVar(&asset, "asset", "", "asset regexp for --github / --electron / --tauri / --json")
+	cmd.Flags().StringVar(&publicKey, "public-key", "", "Ed25519 public key (base64 or 64-char hex) for --tauri / --json")
 	return cmd
 }
 
@@ -150,4 +188,17 @@ func requireHTTPS(raw, flag string) error {
 		return fmt.Errorf("--%s %q: want an https URL", flag, raw)
 	}
 	return nil
+}
+
+func validateEd25519PublicKey(raw string) error {
+	raw = strings.TrimSpace(raw)
+	if b, err := hex.DecodeString(raw); err == nil && len(b) == 32 {
+		return nil
+	}
+	for _, enc := range []*base64.Encoding{base64.StdEncoding, base64.RawStdEncoding, base64.URLEncoding, base64.RawURLEncoding} {
+		if b, err := enc.DecodeString(raw); err == nil && len(b) == 32 {
+			return nil
+		}
+	}
+	return fmt.Errorf("--public-key: want a 32-byte Ed25519 public key (base64 or 64-char hex)")
 }

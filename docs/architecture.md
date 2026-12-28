@@ -29,7 +29,7 @@
 | D5 | 并发 / 网络 | **goroutines + net/http（stdlib）** | — | 并发检查、下载不需要第三方库 |
 | D6 | 存储 | **modernc.org/sqlite**（纯 Go） | mattn/go-sqlite3（cgo） | 保持 `CGO_ENABLED=0`，交叉编译零障碍 |
 | D7 | XML / plist | **encoding/xml + howett.net/plist** | — | 标准库 + 成熟的 plist 库 |
-| D8 | 验签 / 哈希 | **crypto/ed25519 + crypto/sha256（stdlib）** | — | Sparkle EdDSA 直接用标准库，零依赖 |
+| D8 | 验签 / 哈希 | **crypto/ed25519 + crypto/sha256 + crypto/sha512（stdlib）** | — | Sparkle EdDSA、Tauri/JSON Ed25519 与 sha256/sha512 直接用标准库，零依赖 |
 | D9 | 系统能力 | **os/exec 调系统工具**：codesign / spctl / ditto / hdiutil / open | cgo + Security.framework | 不用 cgo；输出透明可复现 |
 | D10 | 替换执行 | **独立 `farrier-helper` 可执行文件** + JSON job | 同二进制隐藏子命令 | 替换运行中的 App 必须外部进程 |
 | D11 | 配方 | YAML + JSON Schema，`go:embed` 内置；P1 远程 `farrier-recipes` | — | 离线可用 |
@@ -129,11 +129,11 @@ type UpdateCandidate struct {
 	SHA256       string
 	EdSignature  string
 	ReleaseNotes string
-	Source       SourceKind // Sparkle | GitHub | Electron | Tauri | AppStore | Homebrew | Recipe
+	Source       SourceKind // Sparkle | GitHub | Electron | Tauri | JSON | AppStore | Homebrew | Recipe
 }
 ```
 
-SQLite `schema v5`（v2 加 `apps.latest_size`；v3 加 `app_store` / `managed_by` 与 `source_overrides`；v4 加 `apps.last_error`；v5 加 `check_success` 成功检查缓存；`store.migrate` 支持 v0–v4 → v5 并拒绝更新版本）：
+SQLite `schema v6`（v2 加 `apps.latest_size`；v3 加 `app_store` / `managed_by` 与 `source_overrides`；v4 加 `apps.last_error`；v5 加 `check_success` 成功检查缓存；v6 加 `source_overrides.public_key` 用于 Tauri/JSON 源 Ed25519 验签；`store.migrate` 支持 v0–v5 → v6 并拒绝更新版本）：
 
 ```sql
 CREATE TABLE apps (
@@ -199,9 +199,9 @@ Helper 结果（原子写入 `result_path`）：
 
 **检查（check）**
 1. `scan`：发现 App → 读 plist / 签名信息 → 入库
-2. 匹配源（只取最高优先源）：`source_overrides` 手动覆盖 → 带 Mac App Store 收据 → `SUFeedURL` Sparkle appcast（自家 App 即 GitHub Releases 托管的 appcast，走这条；若 releaseNotesLink 指向 GitHub Release 标签页，再抓取 Release 正文替换链接）→ 内置配方（`github` 走 `/releases/latest`，`electron` 读 `latest-mac.yml`，`tauri` 读 Tauri updater JSON）→ bundle 内 `app-update.yml` 自动发现（generic/s3/github）→ Homebrew Cask 目录（仅当还有未覆盖、未托管 App 时拉取 `formulae.brew.sh/api/cask.json`，按 `.app` artifact 名匹配（多个同名 cask 时按已装版本精确匹配、唯一稳定通道、token 同名消歧），`url + sha256` 进校验链）。Setapp / Adobe Creative Cloud / Microsoft AutoUpdate 标记为「外部管理」，不直接替换也不参与批量更新；都没有 → 无源/未覆盖（不报错、不猜）
+2. 匹配源（只取最高优先源）：`source_overrides` 手动覆盖 → 带 Mac App Store 收据 → `SUFeedURL` Sparkle appcast（自家 App 即 GitHub Releases 托管的 appcast，走这条；若 releaseNotesLink 指向 GitHub Release 标签页，再抓取 Release 正文替换链接）→ 内置配方（`github` 走 `/releases/latest`，`electron` 读 `latest-mac.yml`，`tauri` 读 Tauri updater JSON，`json` 读通用 JSON Feed 并支持 `version_path` / `url_path` / `sha256_path` / `sha512_path` / `size_path` / `notes_path` / `signature_path` 自定义字段路径，缺省用顶层 `version/url/sha256/sha512/size/notes/signature`）→ bundle 内 `app-update.yml` 自动发现（generic/s3/github）→ Homebrew Cask 目录（仅当还有未覆盖、未托管 App 时拉取 `formulae.brew.sh/api/cask.json`，按 `.app` artifact 名匹配（多个同名 cask 时按已装版本精确匹配、唯一稳定通道、token 同名消歧），`url + sha256` 进校验链）。Setapp / Adobe Creative Cloud / Microsoft AutoUpdate 标记为「外部管理」，不直接替换也不参与批量更新；都没有 → 无源/未覆盖（不报错、不猜）
 3. 各源并发（≤8）拉取 → 选最高兼容版本 → 与已装版本比较；App Store 只查询版本并给出 store URL，检查错误会持久化到 `apps.last_error`，下一次成功检查或清空最新版本时清除
-4. 每次成功检查写入 `check_success`（含完整 candidate JSON：下载地址、sha256、EdDSA 签名、说明等）；10 分钟内同一已装版本（`short|build`）再次检查直接复用成功结果，不发起网络请求且不刷新时间戳；安装版本变化、清空最新版本、修改/删除覆盖源或重新扫描移除 App 时缓存失效；失败记录不覆盖上次成功记录，错误不缓存
+4. 每次成功检查写入 `check_success`（含完整 candidate JSON：下载地址、sha256/sha512、EdDSA/Ed25519 签名与公钥、说明等）；10 分钟内同一已装版本（`short|build`）再次检查直接复用成功结果，不发起网络请求且不刷新时间戳；安装版本变化、清空最新版本、修改/删除覆盖源或重新扫描移除 App 时缓存失效；失败记录不覆盖上次成功记录，错误不缓存
 4. 写回 `apps.latest_*` / `last_error`，输出候选列表
 
 **升级（upgrade）**
@@ -229,14 +229,14 @@ Idle → Checking → UpdateAvailable → Downloading → Verifying → Ready
   2. 版本严格大于已装（防降级）
   3. `LSMinimumSystemVersion` ≤ 当前系统
   4. 全架构代码签名有效（`codesign --verify --deep --strict`）
-  5. 源侧完整性：Sparkle 源用已装 App 的 `SUPublicEDKey` 验 `edSignature`（Sparkle 源缺失即失败）；GitHub / Homebrew 用 `digest`(sha256)（有则必验）。走 Homebrew 更新但带 `SUPublicEDKey` 的 App（OrbStack、WeChat 等）不被误判为缺少 EdDSA，由 cask sha256 认证来源
+  5. 源侧完整性：Sparkle 源用已装 App 的 `SUPublicEDKey` 验 `edSignature`（Sparkle 源缺失即失败）；Tauri / 通用 JSON 源在配方或手动覆盖配置了 `public_key` 时对归档字节验 Ed25519 `signature`（配了公钥就必验：缺签名或不匹配即失败；未配公钥则 `source_signature` 记 skip，由 HTTPS 与 Apple 代码签名延续兜底）；sha256 与 sha512（GitHub / Homebrew / Electron `latest-mac.yml` / JSON）有则必验，sha512 接受 hex 或 base64，失配属硬失败。走 Homebrew 更新但带 `SUPublicEDKey` 的 App（OrbStack、WeChat 等）不被误判为缺少 EdDSA，由 cask sha256 认证来源
 - 再按**已装 App 自己的签名形态**决定身份连续性：
 
 | 已装 App 的情况 | 候选包额外要求 |
 |---|---|
 | 有 team id（Developer ID / Apple Development） | 候选 team id 必须相同 |
 | 有 team id 且公证过（`spctl` → Notarized Developer ID） | 候选也必须公证 |
-| ad-hoc（无 team id，如 Downie / Selected） | 没有签名延续可验 → 默认必须过源侧签名（EdDSA 或 digest），否则拒绝自动安装；该 identity 拒绝是唯一可被用户显式确认放行的检查（UI 弹窗「仍然继续安装」/ CLI `--allow-unverified-identity`），放行后 identity 记为 warn，其余硬门槛仍须通过 |
+| ad-hoc（无 team id，如 Downie / Selected） | 没有签名延续可验 → 默认必须过源侧签名（EdDSA、Ed25519 或 digest），否则拒绝自动安装；该 identity 拒绝是唯一可被用户显式确认放行的检查（UI 弹窗「仍然继续安装」/ CLI `--allow-unverified-identity`），放行后 identity 记为 warn，其余硬门槛仍须通过 |
 
   > 免费分发的 App（比如 MiscKit：Apple Development 证书、未公证）落在第二档：只校验同 team id，不要求公证。
 - **下载**：仅 HTTPS；重定向后 scheme 仍须为 https；最大大小限制。

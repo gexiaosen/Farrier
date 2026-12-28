@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/gexiaosen/Farrier/recipes/schema.json",
   "title": "Farrier update recipe",
-  "description": "Maps an installed macOS app to an update source (GitHub Releases, an Electron latest-mac.yml feed, or a Tauri updater JSON feed). One recipe per *.yaml file in this directory.",
+  "description": "Maps an installed macOS app to an update source (GitHub Releases, an Electron latest-mac.yml feed, a Tauri updater JSON feed, or a generic JSON feed). One recipe per *.yaml file in this directory.",
   "type": "object",
   "additionalProperties": false,
   "required": ["id", "bundle_id", "asset"],
@@ -22,9 +22,9 @@
       "description": "CFBundleIdentifier of the installed app to match."
     },
     "source": {
-      "enum": ["github", "electron", "tauri"],
+      "enum": ["github", "electron", "tauri", "json"],
       "default": "github",
-      "description": "Update source kind: github (default), electron (latest-mac.yml feed), or tauri (Tauri updater JSON feed)."
+      "description": "Update source kind: github (default), electron (latest-mac.yml feed), tauri (Tauri updater JSON feed), or json (generic JSON feed with configurable field paths)."
     },
     "repo": {
       "type": "string",
@@ -34,17 +34,17 @@
     "feed": {
       "type": "string",
       "pattern": "^https://",
-      "description": "electron-updater latest-mac.yml URL (source: electron) or Tauri updater JSON URL (source: tauri), for arm64/universal."
+      "description": "electron-updater latest-mac.yml URL (electron), Tauri updater JSON URL (tauri) or generic JSON feed URL (json), for arm64/universal."
     },
     "feed_amd64": {
       "type": "string",
       "pattern": "^https://",
-      "description": "Optional Intel latest-mac.yml (electron) or Tauri JSON (tauri) URL."
+      "description": "Optional Intel feed URL (electron/tauri/json)."
     },
     "asset": {
       "type": "string",
       "minLength": 1,
-      "description": "RE2 regular expression matched (unanchored unless you anchor it) against release asset names (GitHub) or the download URL path (tauri). Should select the arm64 or universal macOS package."
+      "description": "RE2 regular expression matched (unanchored unless you anchor it) against release asset names (GitHub) or the download URL path (tauri/json). Should select the arm64 or universal macOS package."
     },
     "asset_amd64": {
       "type": "string",
@@ -53,6 +53,38 @@
     "notes": {
       "type": "string",
       "description": "Free-form maintainer notes."
+    },
+    "public_key": {
+      "type": "string",
+      "description": "Trusted 32-byte Ed25519 public key (base64 or 64-char hex) for tauri/json archive signatures."
+    },
+    "version_path": {
+      "type": "string",
+      "description": "Generic JSON dot path for version (default: version)."
+    },
+    "url_path": {
+      "type": "string",
+      "description": "Generic JSON dot path for the download URL (default: url)."
+    },
+    "sha256_path": {
+      "type": "string",
+      "description": "Generic JSON dot path for sha256 (default: sha256)."
+    },
+    "sha512_path": {
+      "type": "string",
+      "description": "Generic JSON dot path for sha512 (default: sha512)."
+    },
+    "size_path": {
+      "type": "string",
+      "description": "Generic JSON dot path for size in bytes (default: size)."
+    },
+    "notes_path": {
+      "type": "string",
+      "description": "Generic JSON dot path for release notes (default: notes)."
+    },
+    "signature_path": {
+      "type": "string",
+      "description": "Generic JSON dot path for the base64 Ed25519 signature (default: signature)."
     }
   }
 }

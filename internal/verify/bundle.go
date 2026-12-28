@@ -3,7 +3,12 @@
 package verify
 
 import (
+	"bytes"
+	"crypto/sha512"
+	"encoding/base64"
+	"encoding/hex"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 
@@ -55,7 +60,7 @@ type BundleOptions struct {
 // ad-hoc app without an EdDSA signature or sha256 digest. Its wording is
 // matched by AdHocIdentityRefusal so the UI and CLI can offer an explicit
 // override for this single case.
-const adhocIdentityRefusal = "ad-hoc app (no team id) without a verifiable source signature (EdDSA or sha256): refusing automatic install"
+const adhocIdentityRefusal = "ad-hoc app (no team id) without a verifiable source signature (EdDSA, Ed25519 or digest): refusing automatic install"
 
 // Package variables are seams so tests can swap out macOS tools.
 var (
@@ -169,18 +174,71 @@ func Bundle(o BundleOptions) *Report {
 		add("ed_signature", StatusPass, "EdDSA signature matches SUPublicEDKey")
 	}
 
-	// 5b. sha256 digest (GitHub releases, recipes)
+	// 5b. archive digests: sha256 (GitHub / Homebrew / JSON) and sha512
+	// (electron-updater latest-mac.yml, generic JSON). Verify whichever the
+	// source provides; a mismatch is always fatal.
 	digestOK := false
-	switch want := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(o.Candidate.SHA256), "sha256:")); {
-	case want == "":
-		add("digest", StatusSkip, "the update source gives no sha256 digest")
-	case o.ArchiveSHA256 == "":
-		add("digest", StatusFail, "a digest is given but the archive was not hashed")
-	case strings.ToLower(o.ArchiveSHA256) == want:
-		digestOK = true
-		add("digest", StatusPass, "sha256 "+want)
-	default:
-		add("digest", StatusFail, fmt.Sprintf("archive sha256 %s, update source says %s", o.ArchiveSHA256, want))
+	sha256Want := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(o.Candidate.SHA256), "sha256:"))
+	sha512Want := strings.TrimSpace(o.Candidate.SHA512)
+	if sha256Want != "" {
+		switch {
+		case o.ArchiveSHA256 == "":
+			add("digest", StatusFail, "a sha256 digest is given but the archive was not hashed")
+		case strings.ToLower(o.ArchiveSHA256) == sha256Want:
+			digestOK = true
+			add("digest", StatusPass, "sha256 "+sha256Want)
+		default:
+			add("digest", StatusFail, fmt.Sprintf("archive sha256 %s, update source says %s", o.ArchiveSHA256, sha256Want))
+		}
+	}
+	if sha512Want != "" {
+		name := "digest_sha512"
+		if sha256Want == "" {
+			name = "digest"
+		}
+		want, err := decodeSHA512(sha512Want)
+		if err != nil {
+			add(name, StatusFail, "update source sha512: "+err.Error())
+		} else if o.ArchivePath == "" {
+			add(name, StatusFail, "a sha512 digest is given but the archive was not hashed")
+		} else if got, err := fileSHA512(o.ArchivePath); err != nil {
+			add(name, StatusFail, "cannot read archive for sha512: "+err.Error())
+		} else if bytes.Equal(got, want) {
+			digestOK = true
+			add(name, StatusPass, "sha512 "+hex.EncodeToString(want))
+		} else {
+			add(name, StatusFail, fmt.Sprintf("archive sha512 %s, update source says %s", hex.EncodeToString(got), hex.EncodeToString(want)))
+		}
+	}
+	if sha256Want == "" && sha512Want == "" {
+		add("digest", StatusSkip, "the update source gives no sha256/sha512 digest")
+	}
+
+	// 5c. Tauri / generic JSON Ed25519 signature over the archive bytes,
+	// verified when the recipe or override configures a trusted public key.
+	sourceSigOK := false
+	if o.Candidate.Source == model.SourceTauri || o.Candidate.Source == model.SourceJSON ||
+		o.Candidate.Ed25519Signature != "" || o.Candidate.Ed25519PublicKey != "" {
+		switch {
+		case o.Candidate.Ed25519PublicKey == "":
+			add("source_signature", StatusSkip, "no Ed25519 public key configured for this update source")
+		case o.Candidate.Ed25519Signature == "":
+			add("source_signature", StatusFail, "the update source publishes an Ed25519 public key but the update carries no signature")
+		case o.ArchivePath == "":
+			add("source_signature", StatusFail, "the update carries an Ed25519 signature but the archive is not on disk")
+		default:
+			data, err := os.ReadFile(o.ArchivePath)
+			if err != nil {
+				add("source_signature", StatusFail, "cannot read archive: "+err.Error())
+				break
+			}
+			if err := VerifyEd25519(o.Candidate.Ed25519PublicKey, o.Candidate.Ed25519Signature, data); err != nil {
+				add("source_signature", StatusFail, err.Error())
+				break
+			}
+			sourceSigOK = true
+			add("source_signature", StatusPass, "Ed25519 signature matches source public key")
+		}
 	}
 
 	// 6. identity continuity, following the installed app's signing form
@@ -202,10 +260,12 @@ func Bundle(o BundleOptions) *Report {
 		switch {
 		case edOK:
 			add("identity", StatusPass, "ad-hoc app: EdDSA source signature verified")
+		case sourceSigOK:
+			add("identity", StatusPass, "ad-hoc app: Ed25519 source signature verified")
 		case digestOK:
-			add("identity", StatusPass, "ad-hoc app: sha256 digest verified")
+			add("identity", StatusPass, "ad-hoc app: source digest verified")
 		case o.AllowUnverifiedIdentity:
-			add("identity", StatusWarn, "ad-hoc app (no team id) without a verifiable source signature (EdDSA or sha256): allowed by explicit user confirmation")
+			add("identity", StatusWarn, "ad-hoc app (no team id) without a verifiable source signature (EdDSA, Ed25519 or digest): allowed by explicit user confirmation")
 		default:
 			add("identity", StatusFail, adhocIdentityRefusal)
 		}
@@ -266,4 +326,39 @@ func teamOrNone(teamID string) string {
 		return "none (unsigned or ad-hoc)"
 	}
 	return teamID
+}
+
+func decodeSHA512(raw string) ([]byte, error) {
+	s := strings.TrimSpace(raw)
+	lower := strings.ToLower(s)
+	for _, prefix := range []string{"sha512:", "sha512-"} {
+		if strings.HasPrefix(lower, prefix) {
+			s = s[len(prefix):]
+			break
+		}
+	}
+	if len(s) == 128 {
+		if b, err := hex.DecodeString(s); err == nil {
+			return b, nil
+		}
+	}
+	for _, enc := range []*base64.Encoding{base64.StdEncoding, base64.RawStdEncoding, base64.URLEncoding, base64.RawURLEncoding} {
+		if b, err := enc.DecodeString(s); err == nil && len(b) == sha512.Size {
+			return b, nil
+		}
+	}
+	return nil, fmt.Errorf("want hex or base64 sha512 digest")
+}
+
+func fileSHA512(path string) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	h := sha512.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return nil, err
+	}
+	return h.Sum(nil), nil
 }

@@ -14,7 +14,7 @@ import (
 	"github.com/gexiaosen/farrier/internal/verify"
 )
 
-const testAdhocRefusal = "ad-hoc app (no team id) without a verifiable source signature (EdDSA or sha256): refusing automatic install"
+const testAdhocRefusal = "ad-hoc app (no team id) without a verifiable source signature (EdDSA, Ed25519 or digest): refusing automatic install"
 
 func TestContinueAfterAdhocReusesPreparedWithoutDownloading(t *testing.T) {
 	ts := releaseServer(t, "v2.0.0")

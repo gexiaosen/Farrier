@@ -316,7 +316,7 @@ func TestOverridesRoundTrip(t *testing.T) {
 	}
 	defer s.Close()
 	at := time.Unix(1_800_000_000, 0)
-	o := model.SourceOverride{BundleID: "com.example.a", Kind: model.SourceGitHub, Value: "acme/app", Asset: `\.dmg$`}
+	o := model.SourceOverride{BundleID: "com.example.a", Kind: model.SourceGitHub, Value: "acme/app", Asset: `\.dmg$`, PublicKey: "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c"}
 	if err := s.SetOverride(o, at); err != nil {
 		t.Fatal(err)
 	}
@@ -324,7 +324,7 @@ func TestOverridesRoundTrip(t *testing.T) {
 	if err != nil || !ok || got != o {
 		t.Fatalf("Override = %+v, %v, %v", got, ok, err)
 	}
-	o2 := model.SourceOverride{BundleID: "com.example.b", Kind: model.SourceHomebrew, Value: "demo"}
+	o2 := model.SourceOverride{BundleID: "com.example.b", Kind: model.SourceJSON, Value: "https://example.com/latest.json", PublicKey: "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c"}
 	if err := s.SetOverride(o2, at); err != nil {
 		t.Fatal(err)
 	}
@@ -498,5 +498,44 @@ func TestMigrateV4ToV5(t *testing.T) {
 	}
 	if rec, ok, err := s.CheckSuccess("com.example.a"); err != nil || !ok || rec.LatestVersion != "2.0" {
 		t.Errorf("state after v4→v5 migration = %+v, %v, %v", rec, ok, err)
+	}
+}
+
+func TestMigrateV5ToV6(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "farrier.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, stmt := range []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5} {
+		if _, err := db.Exec(stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.Exec(`PRAGMA user_version = 5`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO apps (bundle_id, path, name, short_version) VALUES ('com.example.a', '/Applications/A.app', 'Alpha', '1.0')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO source_overrides (bundle_id, kind, value, asset, updated_at) VALUES ('com.example.a', 'json', 'https://example.com/latest.json', '', 1)`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	got, ok, err := s.Override("com.example.a")
+	if err != nil || !ok || got.Kind != model.SourceJSON || got.PublicKey != "" {
+		t.Fatalf("override after v5→v6 = %+v, %v, %v", got, ok, err)
+	}
+	got.PublicKey = "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c"
+	if err := s.SetOverride(got, time.Unix(1_800_000_000, 0)); err != nil {
+		t.Fatal(err)
+	}
+	if again, _, _ := s.Override("com.example.a"); again.PublicKey != got.PublicKey {
+		t.Errorf("public_key round trip = %+v", again)
 	}
 }

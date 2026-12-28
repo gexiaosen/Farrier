@@ -41,6 +41,9 @@ func TestVerifyEd25519(t *testing.T) {
 	if err := VerifyEd25519(pub, sig, msg); err != nil {
 		t.Fatalf("RFC 8032 vector rejected: %v", err)
 	}
+	if err := VerifyEd25519(rfcPublicKey, sig, msg); err != nil {
+		t.Fatalf("hex public key rejected: %v", err)
+	}
 	// Wrapped in whitespace, as XML text or a plist value may be.
 	if err := VerifyEd25519(" "+pub+"\n", "\t"+sig+" ", msg); err != nil {
 		t.Errorf("padded base64 rejected: %v", err)
