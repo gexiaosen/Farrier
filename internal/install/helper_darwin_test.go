@@ -298,7 +298,9 @@ func TestExecuteInvalidJobs(t *testing.T) {
 func TestExecuteWaitsForRunningApp(t *testing.T) {
 	l := newLayout(t, "old", "new")
 	exe := withSleepExe(t, l.target)
-	proc := exec.Command(exe, "600ms")
+	const sleepFor = 2 * time.Second
+	spawned := time.Now()
+	proc := exec.Command(exe, sleepFor.String())
 	if err := proc.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -317,13 +319,12 @@ func TestExecuteWaitsForRunningApp(t *testing.T) {
 	job := l.job()
 	job.WaitPID = proc.Process.Pid
 	job.WaitTimeout = 10
-	start := time.Now()
 	res := Execute(job)
 	if res.Status != model.JobOK {
 		t.Fatalf("status = %q, err = %q", res.Status, res.Error)
 	}
-	if elapsed := time.Since(start); elapsed < 300*time.Millisecond {
-		t.Errorf("returned after %s: did not wait for the app to quit", elapsed)
+	if elapsed := time.Since(spawned); elapsed < 1200*time.Millisecond {
+		t.Errorf("returned after %s from spawn: did not wait for the app to quit", elapsed)
 	}
 	<-waited
 	if got := RunningPID(l.target); got != 0 {
