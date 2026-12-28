@@ -69,10 +69,16 @@ func (a *app) detailHero(r row) {
 			ui.Spacer()
 		})
 
+		// Source labels are implementation detail: keep the meta row to the
+		// package size and last check in normal states, and only name the
+		// source when it is an explicit override or explains a failed check.
 		ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
-			if r.ManagedBy != "" {
+			switch {
+			case r.ManagedBy != "":
 				a.metaChip(icoSource, "由 "+r.ManagedBy+" 管理")
-			} else {
+			case r.Overridden && r.Source != "":
+				a.metaChip(icoSource, "手动指定 · "+r.Source)
+			case r.Err != "" && r.Source != "":
 				a.metaChip(icoSource, sourceText(r.Source))
 			}
 			if sz := sizeLabel(r.Size); sz != "" {

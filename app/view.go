@@ -438,9 +438,9 @@ func (a *app) rowTrailLabel(r row) string {
 	return a.badgeGlyph(r) + " " + trail
 }
 
-// rowMeta is the second line's secondary text. An updatable row already
-// shows its size in the details pane and the source chip, so the narrow list
-// keeps only the download size there and lets version + size fit on one line.
+// rowMeta is the second line's secondary text. Keep it quiet: only the
+// action-relevant "App Store" tag, the package size, and the reason an app
+// has no source at all; technical channel names are not repeated in the list.
 func rowMeta(r row) string {
 	if r.ManagedBy != "" {
 		return "由 " + r.ManagedBy + " 管理"
@@ -448,8 +448,8 @@ func rowMeta(r row) string {
 	var parts []string
 	if r.Status == statusUpdate && r.Kind == model.SourceAppStore {
 		parts = append(parts, "App Store")
-	} else if r.Status != statusUpdate && r.Status != statusSkipped {
-		parts = append(parts, sourceText(r.Source))
+	} else if r.Source == "" && r.Status != statusUpdate && r.Status != statusSkipped {
+		parts = append(parts, "没有更新源")
 	}
 	if sz := sizeLabel(r.Size); sz != "" {
 		parts = append(parts, sz)

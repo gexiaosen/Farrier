@@ -36,20 +36,21 @@ const (
 
 // row is one app as the window shows it.
 type row struct {
-	BundleID  string
-	Name      string
-	Path      string // installed .app bundle, for its icon
-	Installed string
-	Latest    string
-	LatestURL string // release / store handoff URL of the pending update
-	Size      int64
-	Kind      model.SourceKind // effective source kind, "" when none
-	Source    string           // display name: "Sparkle", "GitHub", "App Store", ...
-	ManagedBy string           // "Setapp", "Adobe Creative Cloud", ... when externally updated
-	Notes     string
-	Status    status
-	Err       string
-	CheckedAt int64 // unix seconds of the app's last check, 0 if never
+	BundleID   string
+	Name       string
+	Path       string // installed .app bundle, for its icon
+	Installed  string
+	Latest     string
+	LatestURL  string // release / store handoff URL of the pending update
+	Size       int64
+	Kind       model.SourceKind // effective source kind, "" when none
+	Source     string           // display name: "Sparkle", "GitHub", "App Store", ...
+	Overridden bool             // a manual source override wins for this app
+	ManagedBy  string           // "Setapp", "Adobe Creative Cloud", ... when externally updated
+	Notes      string
+	Status     status
+	Err        string
+	CheckedAt  int64 // unix seconds of the app's last check, 0 if never
 }
 
 // activity is what an upgrade of one app is doing right now.
@@ -247,6 +248,10 @@ func newApp(b backend) *app {
 // buildRows joins the scanned apps, their stored state, the recipes and
 // the errors of the last check into the rows the window shows.
 func buildRows(apps []model.InstalledApp, states map[string]store.AppState, list []recipes.Recipe, errs map[string]string, overrides []model.SourceOverride) []row {
+	overridden := make(map[string]bool, len(overrides))
+	for _, o := range overrides {
+		overridden[o.BundleID] = true
+	}
 	rows := make([]row, 0, len(apps))
 	for _, a := range apps {
 		r := row{
@@ -276,6 +281,7 @@ func buildRows(apps []model.InstalledApp, states map[string]store.AppState, list
 		}
 		r.Kind = kind
 		r.Source = sourceName(kind)
+		r.Overridden = overridden[a.BundleID] && a.ManagedBy == ""
 		r.Latest = st.LatestVersion
 		r.LatestURL = st.LatestURL
 		r.Notes = st.LatestNotes

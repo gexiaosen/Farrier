@@ -25,11 +25,12 @@ import (
 
 // fakeBackend is an in-memory backend for view tests.
 type fakeBackend struct {
-	apps    []model.InstalledApp
-	states  map[string]store.AppState
-	recipes []recipes.Recipe
-	doctor  []engine.DoctorCheck
-	history []store.HistoryEntry
+	apps      []model.InstalledApp
+	states    map[string]store.AppState
+	recipes   []recipes.Recipe
+	overrides []model.SourceOverride
+	doctor    []engine.DoctorCheck
+	history   []store.HistoryEntry
 
 	// Check replaces states with newStates and returns checkResults.
 	newStates    map[string]store.AppState
@@ -135,7 +136,7 @@ func (f *fakeBackend) CleanBackups() (int64, error) {
 
 func (f *fakeBackend) Apps() ([]model.InstalledApp, error) { return f.apps, nil }
 
-func (f *fakeBackend) Overrides() ([]model.SourceOverride, error) { return nil, nil }
+func (f *fakeBackend) Overrides() ([]model.SourceOverride, error) { return f.overrides, nil }
 
 func (f *fakeBackend) States() (map[string]store.AppState, error) {
 	out := make(map[string]store.AppState, len(f.states))
@@ -290,9 +291,14 @@ func mustClick(t *testing.T, tt *ui.Tester, label string) {
 func TestViewShowsUpdates(t *testing.T) {
 	a := newApp(fixture())
 	tt := newTestTester(a)
-	for _, want := range []string{"更新中心", "Tingo", "FlClash", "0.6.1 → 0.8.1", "0.9.6 → 0.9.7", "2 个更新可用", "全部更新 (2)", "GitHub Releases", "14.6 MB", "修复了若干问题", "更新说明", "更新记录", "0.6.0 → 0.6.1"} {
+	for _, want := range []string{"更新中心", "Tingo", "FlClash", "0.6.1 → 0.8.1", "0.9.6 → 0.9.7", "2 个更新可用", "全部更新 (2)", "14.6 MB", "修复了若干问题", "更新说明", "更新记录", "0.6.0 → 0.6.1"} {
 		if !tt.HasText(want) {
 			t.Errorf("window does not show %q: %q", want, tt.Texts())
+		}
+	}
+	for _, gone := range []string{"GitHub Releases", "Sparkle 更新源", "Electron 更新源", "Tauri 更新源", "JSON 更新源"} {
+		if tt.HasText(gone) {
+			t.Errorf("normal detail still shows technical source label %q: %q", gone, tt.Texts())
 		}
 	}
 	// The sidebar brand header (name, tagline, version pill) was removed;
@@ -1672,8 +1678,11 @@ func TestAppStoreAndManagedRows(t *testing.T) {
 	if r := byID["com.example.homebrew"]; r.Kind != model.SourceHomebrew || r.Source != "Homebrew" || r.Status != statusUpdate {
 		t.Errorf("homebrew fallback row = %+v", r)
 	}
-	if r := byID["com.example.override"]; r.Kind != model.SourceGitHub || r.Source != "GitHub" || r.Status != statusUnchecked {
+	if r := byID["com.example.override"]; r.Kind != model.SourceGitHub || r.Source != "GitHub" || r.Status != statusUnchecked || !r.Overridden {
 		t.Errorf("override row = %+v", r)
+	}
+	if r := byID["com.example.homebrew"]; r.Overridden {
+		t.Errorf("non-overridden row marked overridden: %+v", r)
 	}
 	// A failed check saved in the store stays an error after a reload instead
 	// of being mistaken for up to date.
@@ -1715,4 +1724,45 @@ func TestAppStoreAndManagedRows(t *testing.T) {
 	if !tt.HasText("由 Setapp 管理") || !tt.HasText("外部管理") {
 		t.Errorf("managed status missing: %q", tt.Texts())
 	}
+}
+
+func TestSourceLabelOnlyWhenRelevant(t *testing.T) {
+	t.Run("manual override names the source", func(t *testing.T) {
+		fb := &fakeBackend{
+			prefs: settings.Default(),
+			apps: []model.InstalledApp{
+				{BundleID: "com.example.override", Name: "Override App", Path: "/Applications/Override App.app", ShortVersion: "1.0"},
+			},
+			overrides: []model.SourceOverride{{BundleID: "com.example.override", Kind: model.SourceGitHub, Value: "acme/app", Asset: `\.dmg$`}},
+		}
+		a := newApp(fb)
+		tt := newTestTester(a)
+		mustClick(t, tt, "全部")
+		mustClick(t, tt, "Override App")
+		if !tt.HasText("手动指定 · GitHub") {
+			t.Errorf("override source chip missing: %q", tt.Texts())
+		}
+		if tt.HasText("GitHub Releases") {
+			t.Errorf("override still shows technical source label: %q", tt.Texts())
+		}
+	})
+
+	t.Run("failed check shows the source that failed", func(t *testing.T) {
+		fb := &fakeBackend{
+			prefs: settings.Default(),
+			apps: []model.InstalledApp{
+				{BundleID: "com.example.fail", Name: "Fail App", Path: "/Applications/Fail App.app", ShortVersion: "1.0"},
+			},
+			states: map[string]store.AppState{
+				"com.example.fail": {Source: "sparkle", LastError: "the feed is unreachable", LastCheckedAt: testCheckedAt},
+			},
+		}
+		a := newApp(fb)
+		tt := newTestTester(a)
+		mustClick(t, tt, "全部")
+		mustClick(t, tt, "Fail App")
+		if !tt.HasText("检查失败") || !tt.HasText("Sparkle 更新源") {
+			t.Errorf("failed check source chip missing: %q", tt.Texts())
+		}
+	})
 }
