@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -308,12 +309,12 @@ func selfInstalledAppFrom(exe, goos, current, appImage string) (model.InstalledA
 // darwinBundlePath walks up from a Mach-O executable path to the enclosing
 // .app directory (Contents/MacOS/Farrier -> .../Farrier.app).
 func darwinBundlePath(exe string) string {
-	dir := filepath.Clean(filepath.Dir(exe))
+	dir := path.Dir(path.Clean(exe))
 	for {
 		if strings.HasSuffix(dir, ".app") {
 			return dir
 		}
-		parent := filepath.Dir(dir)
+		parent := path.Dir(dir)
 		if parent == dir {
 			return ""
 		}
