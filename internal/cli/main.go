@@ -27,8 +27,8 @@ import (
 )
 
 // version is stamped at build time:
-// -ldflags "-X github.com/gexiaosen/farrier/internal/cli.version=0.1.0".
-var version = "0.1.0-dev"
+// -ldflags "-X github.com/gexiaosen/farrier/internal/cli.version=0.0.1".
+var version = "0.0.1-dev"
 
 // SetVersion overrides the version reported by --version and the user agent.
 // The desktop app passes MyGo's packaged version before dispatching CLI

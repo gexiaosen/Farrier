@@ -2,7 +2,7 @@
 
 Farrier（蹄铁匠）是一个开源的跨平台本机软件更新器：扫描本机已安装的 App，从多个更新渠道检查新版本，校验签名后完成下载与替换；App Store 应用交回 App Store 更新。
 
-当前版本：**0.2.0** · [Releases](https://github.com/gexiaosen/Farrier/releases) · [更新说明](docs/releases/v0.2.0.md)
+当前版本：**0.0.1** · [Releases](https://github.com/gexiaosen/Farrier/releases) · [更新说明](docs/releases/v0.0.1.md)
 
 ## 功能
 
@@ -24,7 +24,7 @@ Farrier（蹄铁匠）是一个开源的跨平台本机软件更新器：扫描�
 
 ### macOS
 
-从 [Releases](https://github.com/gexiaosen/Farrier/releases) 下载 `farrier-<version>.dmg`，打开后把 Farrier 拖进「应用程序」。
+从 [Releases](https://github.com/gexiaosen/Farrier/releases) 下载 `farrier-<version>.dmg`（universal，同时支持 Apple Silicon 与 Intel），打开后把 Farrier 拖进「应用程序」。也可以按架构下载 `farrier-<version>-arm64.dmg` 或 `farrier-<version>-amd64.dmg`。
 
 > 安装包使用免费的 Apple Development 证书签名，**未公证**；首次打开请在「应用程序」里右键 Farrier → 打开。
 > 替换其他 App 需要「App 管理」权限（系统设置 → 隐私与安全性 → App 管理），应用内会引导。
@@ -37,7 +37,7 @@ brew trust gexiaosen/tap
 brew install --cask gexiaosen/tap/farrier
 ```
 
-命令行版下载 `farrier-<version>-macos-universal.tar.gz`，解压后把 `farrier` 与 `farrier-helper` 放在同一目录（或加入 `PATH`）：
+命令行版下载 `farrier-<version>-macos-universal.tar.gz`（或按架构选择 `farrier-<version>-macos-arm64.tar.gz` / `farrier-<version>-macos-amd64.tar.gz`），解压后把 `farrier` 与 `farrier-helper` 放在同一目录（或加入 `PATH`）：
 
 ```sh
 ./farrier doctor

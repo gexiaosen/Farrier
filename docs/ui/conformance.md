@@ -1,6 +1,6 @@
 # Farrier UI — Lucent UI Conformance Record
 
-> 状态日期：2026-12-26 · core `0.3.0-draft` · resolved token sha256 `8cd21c20725b48360e727a369511e334ccb586796ab8028f1a46e1381a6e4cb9`
+> 状态日期：2026-12-28 · core `0.3.0-draft` · resolved token sha256 `f9c25c5b88486f9e2febcd591898efe2cbffaf866c8ef2d33e248b73d7f5ab28`
 > 契约原文：[`app/DESIGN.md`](../../app/DESIGN.md) · 令牌源：[`app/lucent.overrides.json`](../../app/lucent.overrides.json) → [`app/tokens.resolved.json`](../../app/tokens.resolved.json) → [`app/lucent_tokens_gen.go`](../../app/lucent_tokens_gen.go)
 > 证据状态只用 `pass` / `fail` / `unverified`；静态检查不等于视觉、无障碍或 120fps 认证。
 
@@ -53,13 +53,13 @@ GOOS=darwin|windows|linux GOARCH=amd64 go build ./...
 
 - **读屏**：控件有可读标签（按钮 `Label`、列表 `RowLabel`、搜索框 `Label`、popover 菜单项文本），但未做 VoiceOver 实机朗读与焦点顺序录音。
 - **RTL / 200% 缩放 / 长英文**：本轮未测；`s.SingleLine(true)` 的文案在极窄宽度下会省略，但没有实机证据。
-- **选中行配色**：列表/分段选中透镜统一使用品牌角色 `brand.fill/onFill`（浅色靛蓝 `#4640B8`/`#FFFFFF`，深色淡紫 `#BDB8FF`/`#17181D`），由对比度审计保护；hover 是未选中时才显示的绝对定位半透明层，避免选中行叠灰。
-- **侧栏筛选与列表对齐**：三段顺序为 全部 / 已跳过 / 可更新，筛选控件无左右 padding，滑动透镜宽 271/3 DIP；选中行/悬浮层与筛选控件、搜索框共用 271 DIP 侧栏内容宽（左右边对齐），由 `TestFilterOrderAndRowAlignment` 几何断言覆盖。
-- **设置页重做**：响应式双列卡片（通用 + 存储与清理并排，权限与助手/关于通栏）；无横贯细线，改用留白 + 4 DIP 间距 + `surface.soft` 圆角分组块；权限与助手状态磁贴图标/名称/徽章垂直居中；旧版本备份独立软色块（标题+开关、份数/体积+清理备份）；正常态隐藏技术路径，仅异常展示详情与单行引导；移除完整自检明细，仅保留待处理问题块。
+- **选中行配色**：列表选中行、筛选/外观分段透镜与侧栏当前页入口使用白色/浅白选中透镜 `cSelFill/cSelOnFill`（浅色 `#FFFFFF` / 深色 `#F2F4F8`，文字 `#17181D`）并加 `cSelRim` 细边与轻投影；主操作按钮与状态徽章仍用墨黑 `brand.fill/onFill`；正向/错误仅用玉青/朱橙系语义色；hover 是未选中时才显示的绝对定位半透明层，避免选中行叠灰。
+- **侧栏筛选与列表对齐**：三段顺序为 全部 / 已跳过 / 可更新，筛选轨道为胶囊，滑动透镜宽 `271/3-4` DIP 并在轨道内缩 2 DIP；选中行/悬浮层与筛选控件、搜索框共用 271 DIP 侧栏内容宽（左右边对齐），由 `TestFilterOrderAndRowAlignment` 几何断言覆盖。
+- **设置页重做**：响应式双列卡片（通用 + 存储与清理并排，权限与助手/关于通栏），20 DIP 内边距、26 DIP 圆角、14 DIP 间距；外观分段胶囊化并使用墨黑胶囊透镜；权限与助手状态磁贴用 32 DIP/10 圆角图标块，图标/名称/徽章垂直居中；正常态隐藏技术路径，仅异常展示详情与单行引导；移除完整自检明细，仅保留待处理问题块。
 - **设置页精简**：移除页面副标题、外观/开关/临时目录说明文案；旧版本备份数量与体积内联在标题后（`3 份 · 356.0 MB`，无备份为 `暂无备份`）。
-- **侧栏待更新卡与版本箭头**：待更新卡使用整卡通铺的 `heroWash` + `heroHalo`（品牌色 alpha 渐变，层内收敛到透明、按卡圆角裁切），无独立矩形渐变块；详情版本区左右各 120 DIP 定宽居中、中间 24 DIP 箭头容器居中放置 18 DIP 自绘 `icoArrow`，箭头位于两个版本块中心的中点。
+- **侧栏待更新卡与版本箭头**：待更新卡为 26 DIP 圆角白卡（`surface @ 0.90` + hairline + 6% 轻投影），已移除 `heroWash`/`heroHalo` 淡染光晕与 `ui.Loop` 呼吸动画；浅色侧栏底 `surface.overlay #EDF0F5`；详情版本区左右各 120 DIP 定宽居中、中间 24 DIP 箭头容器居中放置 18 DIP 自绘 `icoArrow`，箭头位于两个版本块中心的中点。
 - **系统代理**：macOS 读取 `scutil --proxy` 的 HTTP/HTTPS/SOCKS 配置并每 2 秒短缓存；PAC 自动配置（ProxyAutoConfigEnable）不解析，仅 PAC 时直连；非 macOS 平台回退标准 `HTTP_PROXY`/`HTTPS_PROXY` 环境变量。
 - **外观模式**：设置内提供跟随系统/白天/黑夜，`mygo.Theme.SetSource` 同步原生窗口外观，`ui.Context.SetTheme(s)` 切换视图主题；已保存偏好下次启动首帧生效。
 - **像素 golden**：仓库不保存界面截图；若要升级为 CI 视觉回归，需要固定字体渲染环境再录基线。
 - **指针 hover 态**：无窗口测试不模拟鼠标 hover，选中行不叠灰由「条件渲染 hover 层 + 选中行结构测试」覆盖，真实指针目检 unverified。
-- **发布状态**：相关 UI 改动已包含在 0.2.0 发布中。
+- **发布状态**：UI 改版与白底选中态包含在 0.0.1 构建中。

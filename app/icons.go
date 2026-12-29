@@ -11,7 +11,10 @@ func svgIcon(paths string) *ui.SVG {
 }
 
 var (
-	icoMark     = svgIcon(`<path d="M6 4h3.2v6.5a2.8 2.8 0 0 0 5.6 0V4H18v6.8a6 6 0 0 1-12 0V4z"/>`)
+	// icoMark is the app icon's U horseshoe (horseshoe + Update) on its original
+	// 24 grid: solid ink shape with four punched nail holes that read white
+	// against the light emblem tile.
+	icoMark     = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="M6 4h3.2v6.5a2.8 2.8 0 0 0 5.6 0V4H18v6.8a6 6 0 0 1-12 0V4z"/><g fill="#FFFFFF"><circle cx="7.6" cy="5.93" r="0.42"/><circle cx="7.6" cy="8.6" r="0.42"/><circle cx="16.4" cy="5.93" r="0.42"/><circle cx="16.4" cy="8.6" r="0.42"/></g></svg>`))
 	icoRefresh  = svgIcon(`<path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v4h-4"/>`)
 	icoShield   = svgIcon(`<path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6l7-3z"/><path d="M9 12l2.2 2.2L15.5 10"/>`)
 	icoClock    = svgIcon(`<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>`)

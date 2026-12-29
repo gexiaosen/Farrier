@@ -31,8 +31,8 @@ func (a *app) detailBody(r row) {
 
 func (a *app) detailHero(r row) {
 	ui.Column().Style(styleCard, s.Radius(lucentRadius.Hero), s.Padding(20, 20, 18, 20), s.Gap(14)).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Gap(12), s.Align(s.Center)).Children(func() {
-			a.heroTile(r, 54)
+		ui.Row().Style(s.Width(s.Fill), s.Gap(14), s.Align(s.Center)).Children(func() {
+			a.heroTile(r, 64)
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
 				// Hero continuity: the title keeps one Match identity across
 				// selection changes and morphs its characters into the next
@@ -174,7 +174,7 @@ func (a *app) detailHero(r row) {
 
 // heroTile shows the app's own icon in the inspector hero, exactly as the
 // bundle provides it (no extra plate, frame or drop shadow), falling back to
-// the brand-gradient monogram tile only when the bundle has no readable icon.
+// the ink monogram tile only when the bundle has no readable icon.
 func (a *app) heroTile(r row, size float32) {
 	if ic := a.appIcon(r); ic != nil {
 		ui.Image(ic).Fit(ui.FillBox).Style(s.Width(size), s.Height(size))

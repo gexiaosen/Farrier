@@ -37,12 +37,12 @@ func (a *app) settingsPage() {
 
 var settingsCardStyle = s.Of(
 	s.Width(s.Fill),
-	s.Padding(lucentDensity.CardPadding),
-	s.Gap(lucentDensity.ContentGap),
+	s.Padding(20),
+	s.Gap(14),
 	s.Radius(lucentRadius.Card),
-	s.Background(cSurface.Alpha(0.94)),
+	s.Background(cSurface.Alpha(0.90)),
 	s.BorderWidth(1), s.BorderColor(cHairline),
-	s.Shadow(s.BoxShadow{Y: lucentElevation.ContentShadowY, Blur: lucentElevation.ContentShadowBlur, Color: cShadow.Alpha(lucentOpacity.ShadowContent)}),
+	s.Shadow(s.BoxShadow{Y: lucentElevation.ContentShadowY, Blur: lucentElevation.ContentShadowBlur, Color: cShadow.Alpha(0.06)}),
 	s.Overflow(s.Clip),
 )
 
@@ -75,8 +75,8 @@ func (a *app) settingsGeneralCard() {
 }
 
 // settingsAppearanceRow chooses light, dark or follow-system appearance.
-// The segmented control uses a sliding brand lens like the sidebar filter,
-// so selection reads the same across the app.
+// The segmented control uses the same capsule track and sliding ink lens as
+// the sidebar filter, so selection reads the same across the app.
 func (a *app) settingsAppearanceRow() {
 	ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(lucentDensity.ControlRow), s.Gap(lucentDensity.ControlGap), s.Align(s.Center))).Children(func() {
 		ui.Text("外观").Style(s.Of(s.Grow(1), settingsRowLabel))
@@ -87,13 +87,13 @@ func (a *app) settingsAppearanceRow() {
 		seg := ui.SegmentedBase(a.appearance)
 		seg.Group.Style(s.Of(
 			s.Direction(s.Horizontal), s.Width(3*segW+6), s.Height(34), s.Padding(3), s.Gap(0), s.Align(s.Center),
-			s.Radius(lucentRadius.Tile), s.Background(cSurfaceSoft), s.BorderWidth(1), s.BorderColor(cHairline),
+			s.Radius(999), s.Background(cSurfaceSoft), s.BorderWidth(1), s.BorderColor(cHairline),
 		)).Label("外观").OnChange(a.onAppearanceChange)
 		seg.Group.Children(func() {
 			ui.Box().Style(s.Of(
-				s.Position(s.Absolute), s.Top(3), s.Left(0), s.Width(segW), s.Height(28), s.Radius(lucentRadius.Small),
-				s.Background(cSelFill),
-				s.Shadow(s.BoxShadow{Y: 1, Blur: 3, Color: cShadow.Alpha(0.16)}),
+				s.Position(s.Absolute), s.Top(3), s.Left(0), s.Width(segW), s.Height(28), s.Radius(999),
+				s.Background(cSelFill), s.BorderWidth(1), s.BorderColor(cSelRim),
+				s.Shadow(s.BoxShadow{Y: 2, Blur: 8, Color: cShadow.Alpha(0.12)}),
 			), ui.LivePose(ui.AnimatedPose{X: lensX}))
 			for i := range appearanceLabels {
 				idx := i
@@ -236,10 +236,10 @@ func (a *app) settingsStatusItem(ic *ui.SVG, title string, detail func() string,
 		s.Radius(lucentRadius.Tile), s.Background(cSurfaceSoft),
 	)).Children(func() {
 		ui.Box().Style(s.Of(
-			s.Width(28), s.Height(28), s.Radius(lucentRadius.Small), s.Align(s.Center), s.Justify(s.Center),
+			s.Width(32), s.Height(32), s.Radius(10), s.Align(s.Center), s.Justify(s.Center),
 			s.Background(func() s.Color { return checkTone(status.Get()).fill() }),
 		)).Children(func() {
-			ui.Icon(ic).Style(s.Width(16), s.Height(16), s.TextColor(func() s.Color { return checkTone(status.Get()).onFill() }))
+			ui.Icon(ic).Style(s.Width(17), s.Height(17), s.TextColor(func() s.Color { return checkTone(status.Get()).onFill() }))
 		})
 		ui.Column().Style(s.Of(s.Grow(1), s.MinWidth(0), s.Gap(4))).Children(func() {
 			ui.Row().Style(s.Of(s.Width(s.Fill), s.MinHeight(28), s.Gap(8), s.Align(s.Center))).Children(func() {
@@ -272,24 +272,21 @@ func (a *app) settingsAboutCard() {
 				a.emblem(34)
 				ui.Column().Style(s.Of(s.Grow(1), s.MinWidth(0), s.Gap(2))).Children(func() {
 					ui.Text(a.aboutTitle()).Style(s.Of(s.FontSize(lucentType.Body), s.FontWeight(s.Semibold), s.TextColor(cInkPrimary)))
-					ui.Text("GPL-3.0-or-later · 本机软件更新器 · 开源在 GitHub").Style(styleCaption)
+					ui.Text("GPL-3.0-or-later").Style(styleCaption)
 				})
-				ui.Column().Style(s.Of(s.Gap(5), s.Align(s.End))).Children(func() {
-					ui.Row().Style(s.Of(s.Gap(6), s.Align(s.Center))).Children(func() {
-						ui.Button("").Label("复制诊断信息").Style(btnSecondary, s.Height(30)).OnClick(a.copyDiagnostics).Children(func() {
-							ui.Icon(icoCopy).Style(s.Width(13), s.Height(13))
-							ui.Text("复制诊断信息").Style(s.NoWrap(true))
-						})
-						ui.Button("").Label("GitHub 仓库").Style(btnSecondary, s.Height(30)).OnClick(func() {
-							if a.ctx != nil {
-								a.ctx.OpenURL(repoURL)
-							}
-						}).Children(func() {
-							ui.Icon(icoExternal).Style(s.Width(13), s.Height(13))
-							ui.Text("GitHub 仓库").Style(s.NoWrap(true))
-						})
+				ui.Row().Style(s.Of(s.Gap(6), s.Align(s.Center))).Children(func() {
+					ui.Button("").Label("复制诊断信息").Style(btnSecondary, s.Height(30)).OnClick(a.copyDiagnostics).Children(func() {
+						ui.Icon(icoCopy).Style(s.Width(13), s.Height(13))
+						ui.Text("复制诊断信息").Style(s.NoWrap(true))
 					})
-					ui.Text("Lucent UI tokens " + shortToken()).Style(styleMeta)
+					ui.Button("").Label("GitHub 仓库").Style(btnSecondary, s.Height(30)).OnClick(func() {
+						if a.ctx != nil {
+							a.ctx.OpenURL(repoURL)
+						}
+					}).Children(func() {
+						ui.Icon(icoExternal).Style(s.Width(13), s.Height(13))
+						ui.Text("GitHub 仓库").Style(s.NoWrap(true))
+					})
 				})
 			})
 			ui.Show(func() bool { return len(a.settingsIssues()) > 0 }, func() {
@@ -348,13 +345,6 @@ func (a *app) aboutTitle() string {
 		return "Farrier 开发构建"
 	}
 	return "Farrier " + a.version
-}
-
-func shortToken() string {
-	if len(lucentTokensSHA256) > 12 {
-		return lucentTokensSHA256[:12]
-	}
-	return lucentTokensSHA256
 }
 
 func (a *app) openSettings() {

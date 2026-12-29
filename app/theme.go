@@ -3,7 +3,6 @@
 package main
 
 import (
-	"math"
 	"time"
 
 	s "github.com/egoist/mygo/style"
@@ -30,12 +29,14 @@ var (
 	cBrandText    = s.LightDark(lucentLight.BrandText, lucentDark.BrandText)
 	cBrandFill    = s.LightDark(lucentLight.BrandFill, lucentDark.BrandFill)
 	cBrandOnFill  = s.LightDark(lucentLight.BrandOnFill, lucentDark.BrandOnFill)
-	// The selection lens uses the brand roles (iris in light, lavender in
-	// dark) instead of the core near-black selection fill, so a selected row
-	// reads as part of Farrier's identity; brand.fill/onFill is
-	// contrast-audited in both themes.
-	cSelFill      = s.LightDark(lucentLight.BrandFill, lucentDark.BrandFill)
-	cSelOnFill    = s.LightDark(lucentLight.BrandOnFill, lucentDark.BrandOnFill)
+	// Selection lenses are light/white surfaces with ink text, independent
+	// of the near-black brand fill used by primary action buttons and status
+	// badges. Light: pure white lens on the deeper cool-grey sidebar; dark:
+	// soft white lens with the same dark text. A subtle rim keeps the white
+	// lens legible on light tracks without drawing a heavy outline.
+	cSelFill      = s.LightDark(s.Hex("#FFFFFF"), s.Hex("#F2F4F8"))
+	cSelOnFill    = s.LightDark(s.Hex("#17181D"), s.Hex("#17181D"))
+	cSelRim       = s.LightDark(s.Hex("#D8DDE6"), s.Hex("#FFFFFF").Alpha(0))
 	cHover        = s.LightDark(lucentLight.ControlHover, lucentDark.ControlHover)
 	cPressed      = s.LightDark(lucentLight.ControlPressed, lucentDark.ControlPressed)
 	cDisabledFill = s.LightDark(lucentLight.ControlDisabledFill, lucentDark.ControlDisabledFill)
@@ -134,8 +135,7 @@ var (
 )
 
 // Air layer: a soft multi-stop background with three bounded glows. Painted
-// once; nothing in the Air layer animates continuously except the hero
-// metric's local ambience.
+// once; nothing in the Air layer animates.
 var (
 	airGradient = ui.LinearGradient{Angle: 135, Oklab: true, Stops: []ui.GradientStop{
 		{Color: cAirBase, At: 0},
@@ -154,23 +154,13 @@ var (
 		{Color: cAirMint.Alpha(0.85), At: 0},
 		{Color: cAirMint.Alpha(0), At: 1},
 	}}
-	// The hero card is painted edge to edge with two full-bleed washes: a
-	// horizontal brand tint and a radial halo anchored near the top-right.
-	// Both fade to zero before reaching their layer bounds, so there is no
-	// visible rectangular seam in either theme.
-	heroWash = ui.LinearGradient{Angle: 90, Oklab: true, Stops: []ui.GradientStop{
-		{Color: cBrandFill.Alpha(0), At: 0.28},
-		{Color: cBrandFill.Alpha(0.035), At: 0.68},
-		{Color: cBrandFill.Alpha(0.07), At: 1},
-	}}
-	heroHalo = ui.RadialGradient{Center: ui.Point{X: 0.86, Y: 0.18}, Radius: 215, Oklab: true, Stops: []ui.GradientStop{
-		{Color: cBrandFill.Alpha(0.12), At: 0},
-		{Color: cBrandFill.Alpha(0.045), At: 0.45},
-		{Color: cBrandFill.Alpha(0), At: 1},
-	}}
+	// The emblem tile matches the app icon in both themes: the pure-white
+	// tile with an ink-black U horseshoe from AppIcon.icon. Interactive brand
+	// roles keep their own tokens.
 	emblemGradient = ui.LinearGradient{Angle: 140, Oklab: true, Stops: []ui.GradientStop{
-		{Color: cBrandFill, At: 0},
-		{Color: cBrandFill.Mix(cInkPrimary, 0.26), At: 1},
+		{Color: s.Hex("#FFFFFF"), At: 0},
+		{Color: s.Hex("#FBFBFD"), At: 0.55},
+		{Color: s.Hex("#EDEFF2"), At: 1},
 	}}
 	tileUpdateGradient = ui.LinearGradient{Angle: 140, Oklab: true, Stops: []ui.GradientStop{
 		{Color: cBrandFill, At: 0},
@@ -219,23 +209,27 @@ var (
 	styleCaption   = s.Of(s.FontSize(lucentType.Caption), s.TextColor(cInkSecondary))
 	styleMeta      = s.Of(s.FontSize(lucentType.DenseMetadata), s.TextColor(cInkTertiary))
 
+	// Content layer: near-opaque white cards on the air mesh with concentric
+	// 26 pt continuous corners, a 1 pt hairline rim and a soft lift shadow
+	// (black 6%, r 20, y 8). Glass is never used on cards.
 	styleCard = s.Of(
 		s.Width(s.Fill),
 		s.Padding(lucentDensity.CardPadding),
 		s.Gap(lucentDensity.ContentGap),
 		s.Radius(lucentRadius.Card),
-		s.Background(cSurface.Alpha(0.94)),
+		s.Background(cSurface.Alpha(0.90)),
 		s.BorderWidth(1), s.BorderColor(cHairline),
-		s.Shadow(s.BoxShadow{Y: lucentElevation.ContentShadowY, Blur: lucentElevation.ContentShadowBlur, Color: cShadow.Alpha(0.08)}),
+		s.Shadow(s.BoxShadow{Y: lucentElevation.ContentShadowY, Blur: lucentElevation.ContentShadowBlur, Color: cShadow.Alpha(0.06)}),
 		s.Overflow(s.Clip),
 	)
 	styleCardQuiet = s.Of(
 		s.Width(s.Fill),
 		s.Padding(lucentDensity.CardPadding),
 		s.Gap(lucentDensity.ContentGap),
-		s.Radius(lucentRadius.Panel),
-		s.Background(cSurface.Alpha(0.94)),
+		s.Radius(lucentRadius.Card),
+		s.Background(cSurface.Alpha(0.90)),
 		s.BorderWidth(1), s.BorderColor(cHairline),
+		s.Shadow(s.BoxShadow{Y: lucentElevation.ContentShadowY, Blur: lucentElevation.ContentShadowBlur, Color: cShadow.Alpha(0.06)}),
 		s.Overflow(s.Clip),
 	)
 )
@@ -274,11 +268,10 @@ var (
 	)
 	btnNavStyle = s.Of(
 		btnBase,
-		s.Grow(1), s.Height(34), s.Padding(0, 8), s.Radius(10), s.Gap(6),
-		s.FontSize(12), s.TextColor(cInkSecondary),
+		s.Grow(1), s.Height(36), s.Padding(0, 8), s.Radius(999), s.Gap(6),
+		s.FontSize(lucentType.Caption), s.TextColor(cInkSecondary),
 		s.Background(s.Transparent), s.BorderWidth(1), s.BorderColor(s.Transparent),
-		s.Hover(s.Background(cHover), s.TextColor(cInkPrimary)),
-		s.Pressed(s.Background(cPressed), s.Y(0), s.Scale(0.98)),
+		s.Pressed(s.Y(0), s.Scale(0.98)),
 	)
 	btnChipStyle = s.Of(
 		btnBase,
@@ -299,7 +292,7 @@ var (
 		s.NoWrap(true),
 	)
 	chipBase = s.Of(
-		s.Height(26), s.Padding(0, 9), s.Radius(lucentRadius.Small), s.Gap(5),
+		s.Height(26), s.Padding(0, 10), s.Radius(999), s.Gap(5),
 		s.BorderWidth(1), s.BorderColor(cHairline), s.Background(cSurfaceSoft),
 	)
 )
@@ -386,13 +379,3 @@ func (a *app) material(solid, translucent s.Color) func() s.Color {
 }
 
 func seconds(ms int) time.Duration { return time.Duration(ms) * time.Millisecond }
-
-// ambientPulse returns the breathing opacity of the bounded hero glow, from
-// 0.55 to 1 and back over the ambient motion period. Under Reduce Motion the
-// loop rests at its end value, so the glow stays at its base opacity.
-func ambientPulse(loop *ui.Animated) func() float32 {
-	return func() float32 {
-		t := float64(loop.Get())
-		return float32(0.55 + 0.45*(0.5-0.5*math.Cos(2*math.Pi*t)))
-	}
-}

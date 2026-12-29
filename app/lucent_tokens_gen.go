@@ -6,7 +6,7 @@ package main
 import s "github.com/egoist/mygo/style"
 
 // lucentTokensSHA256 pins the resolved Lucent UI token document this file came from.
-const lucentTokensSHA256 = "8cd21c20725b48360e727a369511e334ccb586796ab8028f1a46e1381a6e4cb9"
+const lucentTokensSHA256 = "f9c25c5b88486f9e2febcd591898efe2cbffaf866c8ef2d33e248b73d7f5ab28"
 
 type lucentColorSet struct {
 	AirBase             s.Color
@@ -57,20 +57,20 @@ type lucentColorSet struct {
 
 var (
 	lucentLight = lucentColorSet{
-		AirBase:             s.Hex("#F3F4F7"),
-		AirIce:              s.Hex("#E8F0F7"),
-		AirWarm:             s.Hex("#F1EEFA"),
-		AirMint:             s.Hex("#E9F2F1"),
+		AirBase:             s.Hex("#F3F4F6"),
+		AirIce:              s.Hex("#E4ECF4"),
+		AirWarm:             s.Hex("#F1EEEA"),
+		AirMint:             s.Hex("#E3F0EA"),
 		SurfaceContent:      s.Hex("#FFFFFF"),
 		SurfaceRaised:       s.Hex("#F5F6F8"),
-		SurfaceOverlay:      s.Hex("#F8F9FB"),
+		SurfaceOverlay:      s.Hex("#EDF0F5"),
 		InkPrimary:          s.Hex("#17181D"),
 		InkSecondary:        s.Hex("#5E626D"),
 		InkTertiary:         s.Hex("#656A76"),
 		LineHairline:        s.Hex("#E4E6EB"),
 		LineStroke:          s.Hex("#C9CED8"),
-		BrandText:           s.Hex("#4640B8"),
-		BrandFill:           s.Hex("#4640B8"),
+		BrandText:           s.Hex("#111114"),
+		BrandFill:           s.Hex("#111114"),
 		BrandOnFill:         s.Hex("#FFFFFF"),
 		SelectionFill:       s.Hex("#24262D"),
 		SelectionOnFill:     s.Hex("#FFFFFF"),
@@ -103,10 +103,10 @@ var (
 		ChartSeries5:        s.Hex("#8C5C83"),
 	}
 	lucentDark = lucentColorSet{
-		AirBase:             s.Hex("#0E1017"),
-		AirIce:              s.Hex("#131C2E"),
-		AirWarm:             s.Hex("#181727"),
-		AirMint:             s.Hex("#111F27"),
+		AirBase:             s.Hex("#0E1014"),
+		AirIce:              s.Hex("#131A22"),
+		AirWarm:             s.Hex("#191816"),
+		AirMint:             s.Hex("#10201A"),
 		SurfaceContent:      s.Hex("#1B1D23"),
 		SurfaceRaised:       s.Hex("#24272E"),
 		SurfaceOverlay:      s.Hex("#20232A"),
@@ -115,9 +115,9 @@ var (
 		InkTertiary:         s.Hex("#8F95A3"),
 		LineHairline:        s.Hex("#30343D"),
 		LineStroke:          s.Hex("#454B58"),
-		BrandText:           s.Hex("#BDB8FF"),
-		BrandFill:           s.Hex("#BDB8FF"),
-		BrandOnFill:         s.Hex("#17181D"),
+		BrandText:           s.Hex("#F4F4F5"),
+		BrandFill:           s.Hex("#F4F4F5"),
+		BrandOnFill:         s.Hex("#111114"),
 		SelectionFill:       s.Hex("#E8EBF2"),
 		SelectionOnFill:     s.Hex("#17181D"),
 		FocusRing:           s.Hex("#A5BDE8"),
@@ -161,13 +161,13 @@ var lucentType = struct {
 	Metric        float32
 }{
 	Display:       40,
-	ScreenTitle:   24,
-	Section:       16,
-	CardTitle:     14,
-	Body:          13,
-	Caption:       11,
-	DenseMetadata: 10,
-	Metric:        32,
+	ScreenTitle:   26,
+	Section:       18,
+	CardTitle:     15,
+	Body:          14,
+	Caption:       12,
+	DenseMetadata: 11,
+	Metric:        40,
 }
 
 var lucentWeight = struct {
@@ -235,8 +235,8 @@ var lucentRadius = struct {
 	Tile  float32
 	Small float32
 }{
-	Hero:  24,
-	Card:  20,
+	Hero:  26,
+	Card:  26,
 	Panel: 16,
 	Tile:  12,
 	Small: 8,

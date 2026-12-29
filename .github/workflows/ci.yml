@@ -40,12 +40,12 @@ jobs:
         run: go build ./...
 
       # Prove the app still packages: universal helper into resources, then
-      # mygo build an ad-hoc universal app (no DMG on every push).
-      - name: Package app (universal, ad-hoc)
+      # mygo build ad-hoc arm64, amd64 and universal apps (no DMG on every push).
+      - name: Package app (arm64 + amd64 + universal, ad-hoc)
         run: |
           ./scripts/build-helper.sh darwin
           cd app
-          go tool mygo build -platform darwin/universal -skip-dmg
+          go tool mygo build -platform darwin/arm64,darwin/amd64,darwin/universal -skip-dmg
       - name: Check macOS minimum system version
         run: |
           want="$(jq -r '.macos.minimumSystemVersion' app/mygo.json)"

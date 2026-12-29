@@ -1,0 +1,80 @@
+{
+  "fill": {
+    "solid": "extended-srgb:1.00000,1.00000,1.00000,1.00000"
+  },
+  "fill-specializations": [
+    {
+      "appearance": "dark",
+      "value": {
+        "solid": "extended-srgb:0.106,0.110,0.125,1.00000"
+      }
+    }
+  ],
+  "groups": [
+    {
+      "name": "Horseshoe",
+      "opacity": 1,
+      "blend-mode": "normal",
+      "position": {
+        "scale": 1,
+        "translation-in-points": [
+          0,
+          0
+        ]
+      },
+      "layers": [
+        {
+          "name": "01 Horseshoe",
+          "image-name": "01-horseshoe.svg",
+          "glass": true,
+          "hidden": false,
+          "opacity": 1,
+          "blend-mode": "normal",
+          "position": {
+            "scale": 1,
+            "translation-in-points": [
+              0,
+              0
+            ]
+          },
+          "fill-specializations": [
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "extended-srgb:0.965,0.945,0.910,1.00000"
+              }
+            },
+            {
+              "value": {
+                "solid": "extended-srgb:0.043,0.047,0.063,1.00000"
+              }
+            }
+          ]
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.75
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0.0
+      },
+      "specular": "inside",
+      "refractivity": {
+        "enabled": true,
+        "strength": 0.35,
+        "depth": 0.3
+      }
+    }
+  ],
+  "features": [
+    "refractivity",
+    "specular-location"
+  ],
+  "supported-platforms": {
+    "squares": [
+      "macOS"
+    ]
+  }
+}

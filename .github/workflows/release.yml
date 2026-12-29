@@ -1,12 +1,12 @@
 name: Release
 
 # Pushing a version tag (matching app/mygo.json) builds Farrier for:
-#   - macOS 15+ universal (arm64 + x86_64), signed when the signing
-#     certificate secrets are configured
+#   - macOS 15+ arm64, amd64 and universal (arm64 + x86_64) DMGs, signed
+#     when the signing certificate secrets are configured
 #   - Windows 10 1809+ (arm64 + amd64), NSIS installers + portable ZIPs
 #   - Linux with GTK 4.14+ (arm64 + amd64), tar.gz + deb + rpm
 # All files are uploaded to a draft GitHub Release for review.
-#   git tag v0.2.0 && git push origin v0.2.0
+#   git tag v0.0.1 && git push origin v0.0.1
 on:
   push:
     tags: ['v*.*.*']
@@ -50,7 +50,7 @@ jobs:
           echo "Building Farrier ${version} (macOS ${minimum}+)"
 
   macos:
-    name: macOS universal (arm64 + x86_64)
+    name: macOS (arm64 + amd64 + universal)
     needs: prepare
     runs-on: macos-15-intel
     timeout-minutes: 30
@@ -104,57 +104,81 @@ jobs:
           echo "Signing identity: $identity"
           echo "identity=$identity" >> "$GITHUB_OUTPUT"
 
-      - name: Build Farrier.app and DMG (universal)
+      - name: Build Farrier.app and DMGs (arm64 + amd64 + universal)
         env:
           IDENTITY: ${{ steps.signing.outputs.identity }}
         run: |
           cd app
           if [ -n "$IDENTITY" ]; then
-            go tool mygo build -platform darwin/universal -sign "$IDENTITY"
+            go tool mygo build -platform darwin/arm64,darwin/amd64,darwin/universal -sign "$IDENTITY"
           else
-            go tool mygo build -platform darwin/universal
+            go tool mygo build -platform darwin/arm64,darwin/amd64,darwin/universal
           fi
 
-      - name: Verify the bundle
+      - name: Verify the bundles
         env:
           IDENTITY: ${{ steps.signing.outputs.identity }}
         run: |
           set -euo pipefail
-          app="app/build/darwin-universal/Farrier.app"
-          dmg="app/build/darwin-universal/farrier-${VERSION}.dmg"
-          [ -d "$app" ] || { echo "missing $app"; exit 1; }
-          [ -f "$dmg" ] || { echo "missing $dmg"; exit 1; }
-          for bin in "$app/Contents/MacOS/Farrier" "$app/Contents/Resources/bin/farrier-helper"; do
-            [ -x "$bin" ] || { echo "missing $bin"; exit 1; }
-            archs=" $(lipo -archs "$bin") "
-            for want in arm64 x86_64; do
-              case "$archs" in *" $want "*) ;; *) echo "$bin lacks $want:$archs"; exit 1 ;; esac
+          dmg_for() {
+            case "$1" in
+              darwin-arm64) echo "app/build/darwin-arm64/farrier-${VERSION}-arm64.dmg" ;;
+              darwin-amd64) echo "app/build/darwin-amd64/farrier-${VERSION}-amd64.dmg" ;;
+              darwin-universal) echo "app/build/darwin-universal/farrier-${VERSION}.dmg" ;;
+            esac
+          }
+          for dir in darwin-arm64 darwin-amd64 darwin-universal; do
+            app="app/build/$dir/Farrier.app"
+            dmg="$(dmg_for "$dir")"
+            [ -d "$app" ] || { echo "missing $app"; exit 1; }
+            [ -f "$dmg" ] || { echo "missing $dmg"; exit 1; }
+            for bin in "$app/Contents/MacOS/Farrier" "$app/Contents/Resources/bin/farrier-helper"; do
+              [ -x "$bin" ] || { echo "missing $bin"; exit 1; }
             done
+            app_archs="$(lipo -archs "$app/Contents/MacOS/Farrier")"
+            helper_archs=" $(lipo -archs "$app/Contents/Resources/bin/farrier-helper") "
+            case "$dir" in
+              darwin-arm64) [ "$app_archs" = "arm64" ] || { echo "$app app lacks arm64-only slice: $app_archs"; exit 1; } ;;
+              darwin-amd64) [ "$app_archs" = "x86_64" ] || { echo "$app app lacks x86_64-only slice: $app_archs"; exit 1; } ;;
+              darwin-universal)
+                for want in arm64 x86_64; do
+                  case " $app_archs " in *" $want "*) ;; *) echo "$app app lacks $want: $app_archs"; exit 1 ;; esac
+                done
+                ;;
+            esac
+            for want in arm64 x86_64; do
+              case "$helper_archs" in *" $want "*) ;; *) echo "$app helper lacks $want:$helper_archs"; exit 1 ;; esac
+            done
+            version="$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")"
+            [ "$version" = "$VERSION" ] || { echo "$app Info.plist version $version != $VERSION"; exit 1; }
+            minimum="$(plutil -extract LSMinimumSystemVersion raw "$app/Contents/Info.plist")"
+            [ "$minimum" = "$MACOS_MINIMUM" ] || { echo "$app LSMinimumSystemVersion $minimum != $MACOS_MINIMUM"; exit 1; }
+            codesign --verify --deep --strict --verbose=2 "$app"
           done
-          version="$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")"
-          [ "$version" = "$VERSION" ] || { echo "Info.plist version $version != $VERSION"; exit 1; }
-          minimum="$(plutil -extract LSMinimumSystemVersion raw "$app/Contents/Info.plist")"
-          [ "$minimum" = "$MACOS_MINIMUM" ] || { echo "LSMinimumSystemVersion $minimum != $MACOS_MINIMUM"; exit 1; }
-          got="$("$app/Contents/MacOS/Farrier" --version)"
+          got="$("app/build/darwin-universal/Farrier.app/Contents/MacOS/Farrier" --version)"
           echo "$got"
           case "$got" in *"$VERSION"*) ;; *) echo "Farrier --version did not report $VERSION"; exit 1 ;; esac
-          codesign --verify --deep --strict --verbose=2 "$app"
-          req="$(codesign -d -r- "$app" 2>&1)"
-          echo "designated requirement:"
-          echo "$req"
           if [ -n "$IDENTITY" ]; then
-            # A certificate signature names "anchor apple generic" in the DR;
-            # an ad-hoc signature leaves only cdhash entries, which would make
-            # every new version ask for App Management again. Fail loudly.
-            case "$req" in
-              *"anchor apple generic"*) ;;
-              *) echo "signed ad-hoc: designated requirement has no anchor apple generic"; exit 1 ;;
-            esac
-            codesign -dvv "$app" 2>&1 | grep -Fqx "Authority=${IDENTITY}" \
-              || { echo "app is not signed by ${IDENTITY}"; codesign -dvv "$app" 2>&1; exit 1; }
-            codesign -dvv "$app/Contents/Resources/bin/farrier-helper" 2>&1 | grep -Fqx "Authority=${IDENTITY}" \
-              || { echo "farrier-helper is not signed by ${IDENTITY}"; codesign -dvv "$app/Contents/Resources/bin/farrier-helper" 2>&1; exit 1; }
-            codesign --verify --verbose=2 "$dmg"
+            for dir in darwin-arm64 darwin-amd64 darwin-universal; do
+              app="app/build/$dir/Farrier.app"
+              # A certificate signature names "anchor apple generic" in the DR;
+              # an ad-hoc signature leaves only cdhash entries, which would make
+              # every new version ask for App Management again. Fail loudly.
+              req="$(codesign -d -r- "$app" 2>&1)"
+              echo "$dir designated requirement:"
+              echo "$req"
+              case "$req" in
+                *"anchor apple generic"*) ;;
+                *) echo "$dir signed ad-hoc: designated requirement has no anchor apple generic"; exit 1 ;;
+              esac
+              codesign -dvv "$app" 2>&1 | grep -Fqx "Authority=${IDENTITY}" \
+                || { echo "$dir app is not signed by ${IDENTITY}"; codesign -dvv "$app" 2>&1; exit 1; }
+              codesign -dvv "$app/Contents/Resources/bin/farrier-helper" 2>&1 | grep -Fqx "Authority=${IDENTITY}" \
+                || { echo "$dir farrier-helper is not signed by ${IDENTITY}"; exit 1; }
+            done
+            for dir in darwin-arm64 darwin-amd64 darwin-universal; do
+              codesign --verify --verbose=2 "$(dmg_for "$dir")"
+            done
           else
             echo "::warning::ad-hoc build; Gatekeeper will block this app on other Macs"
           fi
@@ -164,7 +188,23 @@ jobs:
           set -euo pipefail
           mkdir -p "$DIST"
           cp "app/build/darwin-universal/farrier-${VERSION}.dmg" "$DIST/"
+          cp "app/build/darwin-arm64/farrier-${VERSION}-arm64.dmg" "$DIST/"
+          cp "app/build/darwin-amd64/farrier-${VERSION}-amd64.dmg" "$DIST/"
           ./scripts/package-cli.sh "$VERSION" "$DIST"
+          for spec in "arm64:arm64" "amd64:x86_64" "universal:arm64 x86_64"; do
+            arch="${spec%%:*}"
+            want="${spec#*:}"
+            archive="$DIST/farrier-${VERSION}-macos-${arch}.tar.gz"
+            [ -f "$archive" ] || { echo "missing $archive"; exit 1; }
+            work="$(mktemp -d)"
+            tar -xzf "$archive" -C "$work"
+            got="$(lipo -archs "$work/farrier" | tr '\n' ' ' | sed 's/ $//')"
+            case "$arch" in
+              universal) [ "$got" = "arm64 x86_64" ] || [ "$got" = "x86_64 arm64" ] || { echo "$archive archs: $got"; exit 1; } ;;
+              *) [ "$got" = "$want" ] || { echo "$archive archs: $got, want $want"; exit 1; } ;;
+            esac
+            rm -rf "$work"
+          done
           ./scripts/render-cask.sh "$VERSION" "$DIST/farrier-${VERSION}.dmg" > "$DIST/farrier.rb"
           ls -lh "$DIST"
 
@@ -394,6 +434,10 @@ jobs:
           set -euo pipefail
           files=(
             "farrier-${VERSION}.dmg"
+            "farrier-${VERSION}-arm64.dmg"
+            "farrier-${VERSION}-amd64.dmg"
+            "farrier-${VERSION}-macos-arm64.tar.gz"
+            "farrier-${VERSION}-macos-amd64.tar.gz"
             "farrier-${VERSION}-macos-universal.tar.gz"
             "farrier.rb"
             "farrier-setup-${VERSION}-arm64.exe"

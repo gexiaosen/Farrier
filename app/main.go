@@ -10,14 +10,8 @@
 package main
 
 import (
-	"bytes"
-	"image"
-	"image/color"
-	"image/png"
 	"log"
-	"math"
 	"os"
-	"runtime"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -32,10 +26,11 @@ import (
 // corner. MyGo positions the close button's top-left corner here.
 const trafficLightInset = 16
 
-// setupWindow installs the menu bar icon and opens the main window. It
-// runs once the app is up.
+// setupWindow opens the main window. It runs once the app is up. Farrier
+// lives only in the Dock: there is no menu bar item, and closing the last
+// window quits the app (MyGo's default when no OnWindowAllClosed listener
+// keeps it running).
 func (a *app) setupWindow() {
-	a.setupTray()
 	a.syncLaunchAtLogin()
 	win := mygo.NewWindow(mygo.WindowOptions{
 		Title:     "Farrier",
@@ -54,59 +49,6 @@ func (a *app) setupWindow() {
 	a.mygoWin = win
 	a.win = win
 	a.scheduleAutoCheck()
-}
-
-func (a *app) showWindow() {
-	if a.win == nil {
-		return
-	}
-	a.win.Show()
-	a.win.Focus()
-}
-
-func (a *app) setupTray() {
-	tray, err := mygo.NewTray(mygo.TrayOptions{
-		ID:             "farrier",
-		Icon:           trayIcon(),
-		IconIsTemplate: true,
-		ToolTip:        "Farrier",
-	})
-	if err != nil {
-		log.Printf("farrier: tray unavailable: %v", err)
-		return
-	}
-	tray.SetMenu(mygo.NewMenu([]*mygo.MenuItem{
-		{Label: "Open Farrier", Click: func(*mygo.MenuItem, *mygo.Window) { a.showWindow() }},
-		{Label: "Check for Updates", Click: func(*mygo.MenuItem, *mygo.Window) { a.post(a.startCheck) }},
-		mygo.Separator(),
-		{Role: mygo.RoleQuit},
-	}))
-	if runtime.GOOS != "linux" {
-		// On Linux (AppIndicator) the menu is all a tray icon has.
-		tray.OnClick(a.showWindow)
-		tray.OnRightClick(func() { tray.PopUpMenu() })
-	}
-}
-
-// trayIcon draws a 32x32 template icon: a plain ring, opaque where the icon
-// is. macOS tints template icons itself.
-func trayIcon() []byte {
-	const size = 32
-	img := image.NewNRGBA(image.Rect(0, 0, size, size))
-	c := float64(size) / 2
-	for y := range size {
-		for x := range size {
-			d := math.Hypot(float64(x)+0.5-c, float64(y)+0.5-c)
-			if d >= 9 && d <= 12.5 {
-				img.SetNRGBA(x, y, color.NRGBA{A: 255})
-			}
-		}
-	}
-	var buf bytes.Buffer
-	if err := png.Encode(&buf, img); err != nil {
-		panic(err)
-	}
-	return buf.Bytes()
 }
 
 func main() {

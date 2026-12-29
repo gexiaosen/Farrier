@@ -837,8 +837,13 @@ func TestDiagnosticsCopyAndRepo(t *testing.T) {
 	tt := newTestTester(a)
 
 	mustClick(t, tt, "设置")
-	if !tt.HasText("Farrier 9.9.9") || !tt.HasText("Lucent UI tokens "+shortToken()) {
-		t.Errorf("about block missing version/token: %q", tt.Texts())
+	if !tt.HasText("Farrier 9.9.9") || !tt.HasText("GPL-3.0-or-later") {
+		t.Errorf("about block missing version/license: %q", tt.Texts())
+	}
+	for _, gone := range []string{"Lucent UI tokens", "本机软件更新器", "开源在 GitHub"} {
+		if tt.HasText(gone) {
+			t.Errorf("about block still shows %q: %q", gone, tt.Texts())
+		}
 	}
 	tt.Scroll(ui.Point{X: 650, Y: 480}, 0, 2000)
 	tt.Frame()

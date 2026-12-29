@@ -189,7 +189,7 @@ func TestGallery(t *testing.T) {
 		snap(tt, "16-notes-plain-text")
 	}
 	// 17. Settings in dark appearance: the appearance picker, the proxy
-	// switch, and the dark sidebar hero with the iris brand glow.
+	// switch, and the dark sidebar hero card in the ink/jade theme.
 	{
 		a := newApp(fixture())
 		tt := ui.NewTesterWith(a.view, 1060, 700, ui.TesterOptions{Dark: true})

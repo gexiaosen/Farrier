@@ -25,7 +25,7 @@ import (
 
 // UserAgent identifies Farrier to download servers. The CLI overrides it
 // with its own version at startup.
-var UserAgent = "Farrier/0.1.0-dev (+https://github.com/gexiaosen/Farrier)"
+var UserAgent = "Farrier/0.0.1-dev (+https://github.com/gexiaosen/Farrier)"
 
 // ErrInsecureURL is returned for anything but https, redirects included.
 var ErrInsecureURL = errors.New("only https URLs are allowed")

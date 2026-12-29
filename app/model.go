@@ -601,8 +601,7 @@ func (a *app) updateAct(fn func(m map[string]activity)) {
 	a.act.Set(m)
 }
 
-// post runs fn on the window's main thread from a goroutine or a tray
-// click.
+// post runs fn on the window's main thread from a goroutine.
 func (a *app) post(fn func()) {
 	if a.ctx != nil {
 		a.ctx.Post(fn)
@@ -818,7 +817,7 @@ func (a *app) rowTone(r row) tone {
 	}
 	switch r.Status {
 	case statusUpdate:
-		return toneInfo
+		return toneBrand
 	case statusSkipped:
 		return toneWarning
 	case statusError:

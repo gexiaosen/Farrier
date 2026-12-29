@@ -43,7 +43,7 @@
 ```
 ┌──────────────────────────────────────────────────────┐
 │ MyGo 应用（三端同一个 Go 程序）                           │
-│  macOS / Windows / Linux：托盘 + 主窗口 + 通知            │
+│  macOS / Windows / Linux：主窗口 + 通知（macOS 仅 Dock）  │
 │  app/：mygo/ui 原生组件（ui.View + signal 绑定）         │
 └──────────────┬────────────────────────────────────────┘
                │ 直接 import internal/engine（同进程）
@@ -88,7 +88,7 @@ Farrier/
 │  ├─ store/                    # SQLite + migrations
 │  ├─ config/                   # 目录约定、设置
 │  └─ recipes/                  # go:embed 内置配方
-├─ app/                         # MyGo 桌面 UI（main.go 入口/托盘 · model.go 状态 · actions.go 动作 · view.go 界面）
+├─ app/                         # MyGo 桌面 UI（main.go 入口 · model.go 状态 · actions.go 动作 · view.go 界面）
 ├─ recipes/                     # 内置配方（Go 包：YAML + schema.json 一起 go:embed；社区可 PR）
 ├─ scripts/                     # upload-signing-cert.sh · export-identity-p12.py
 ├─ docs/
@@ -259,7 +259,7 @@ Idle → Checking → UpdateAvailable → Downloading → Verifying → Ready
 - 交叉编译：`GOOS=darwin|windows|linux GOARCH=arm64|amd64 go build`；macOS universal 用两份产物 `lipo -create`
 - 打包（macOS）：`scripts/build-helper.sh` 把 `farrier-helper` lipo 成 universal 放进 `app/resources/darwin/bin/`，同时交叉编译 Linux arm64/amd64 静态 helper 到 `app/resources/linux-*/bin/` → `cd app && go tool mygo build -platform darwin/universal` 出 `Farrier.app`（含 `Contents/Resources/bin/farrier-helper`，一并用证书签）与 `farrier-<version>.dmg`；`scripts/package-cli.sh` 出 CLI universal tar.gz（`farrier` + `farrier-helper`）；`scripts/render-cask.sh` 生成 cask
 - CI：`ci.yml`（gofmt / go mod tidy / go vet / `mygo vet` / `go test ./...` / 三端六架构交叉编译 / macOS universal 打包冒烟并校验 `LSMinimumSystemVersion`）；`release.yml` 在 push `v*.*.*` 时校验 tag == `app/mygo.json` version → 并行构建 macOS（导入证书、`mygo build -sign`、核对双架构/版本/最低系统版本/`codesign`/DR）、Windows（arm64/amd64 PE 架构与 subsystem 10.0 校验、NSIS 安装器 + 便携 ZIP）、Linux（arm64/amd64 GTK 4.14 依赖校验、tar.gz + deb + rpm、amd64 Xvfb 冒烟）→ 汇总 `SHA256SUMS` 上传 draft Release
-- 发布说明：`docs/releases/v<version>.md`（首个版本 `v0.1.0.md`，含「未公证，首次打开需右键 → 打开」）；Release 发布前人工检查 draft
+- 发布说明：`docs/releases/v<version>.md`（当前版本 `v0.0.1.md`，含「未公证，首次打开需右键 → 打开」）；Release 发布前人工检查 draft
 - 版本：SemVer；0.x 阶段每 minor 约两周
 - 仓库 `farrier`，LICENSE = GPL-3.0，源文件头 `SPDX-License-Identifier: GPL-3.0-or-later`
 

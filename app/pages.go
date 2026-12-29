@@ -13,9 +13,10 @@ import (
 func (a *app) bigEmptyCard(title, hint string) {
 	ui.Column().Style(s.Of(
 		s.Width(s.Fill), s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Padding(32), s.Gap(10),
-		s.Radius(lucentRadius.Hero), s.Background(cSurface.Alpha(0.94)), s.BorderWidth(1), s.BorderColor(cHairline),
+		s.Radius(lucentRadius.Hero), s.Background(cSurface.Alpha(0.90)), s.BorderWidth(1), s.BorderColor(cHairline),
+		s.Shadow(s.BoxShadow{Y: lucentElevation.ContentShadowY, Blur: lucentElevation.ContentShadowBlur, Color: cShadow.Alpha(0.06)}),
 	)).Children(func() {
-		ui.Box().Style(s.Of(s.Width(56), s.Height(56), s.Radius(18), s.Background(cSurfaceSoft), s.Align(s.Center), s.Justify(s.Center))).Children(func() {
+		ui.Box().Style(s.Of(s.Width(56), s.Height(56), s.Radius(lucentRadius.Panel), s.Background(cSurfaceSoft), s.Align(s.Center), s.Justify(s.Center))).Children(func() {
 			ui.Icon(icoHistory).Style(s.Width(26), s.Height(26), s.TextColor(cInkTertiary))
 		})
 		ui.Text(title).Style(styleSection)
@@ -59,10 +60,10 @@ func (a *app) historyPage() {
 func (a *app) historyPageRow(h store.HistoryEntry) {
 	t, glyph := historyTone(h.Status)
 	ui.Row().Style(s.Of(
-		s.Width(s.Fill), s.Padding(10), s.Gap(10), s.Align(s.Center), s.Radius(lucentRadius.Tile),
+		s.Width(s.Fill), s.MinHeight(56), s.Padding(12), s.Gap(12), s.Align(s.Center), s.Radius(lucentRadius.Tile),
 	)).Children(func() {
 		ui.Box().Style(s.Of(
-			s.Width(24), s.Height(24), s.Radius(999), s.Align(s.Center), s.Justify(s.Center),
+			s.Width(26), s.Height(26), s.Radius(999), s.Align(s.Center), s.Justify(s.Center),
 			s.Background(t.fill()),
 		)).Children(func() {
 			ui.Text(glyph).Style(s.Of(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(t.onFill())))

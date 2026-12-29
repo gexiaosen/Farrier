@@ -1,6 +1,7 @@
 # Farrier 开发计划
 
-> 2026-12-26 · 技术栈 Go + MyGo · P0 = macOS 0.1.0，4 周（12/28 – 1/24）
+> 2026-12-29 · 技术栈 Go + MyGo · 当前发版基线：0.0.1（三平台统一构建）
+> 注：此前的 0.1.0 / 0.2.0 发布记录、tag 与旧版发版说明已清除，下文历史条目中的旧版本号仅作开发过程记录。
 > 仓库 github.com/gexiaosen/Farrier（GPL-3.0）· 本机 go1.27.5 ✓ · 签名复用 MiscKit 的 Apple Development 证书（已写入 Farrier Secrets）
 > 之后：P1 增强（0.2–0.3）→ P2 Windows → P3 Linux
 
@@ -81,8 +82,8 @@
 ### M7 打包发布（W3 末–W4）
 - [x] `mygo build` 出 .app / .dmg；macOS universal（arm64 + amd64 由 MyGo 合并）：`app/mygo.json` 补 `slug: farrier` / `copyright` / `license: GPL-3.0-or-later`；`scripts/build-helper.sh` 把 `farrier-helper` 编成 arm64+amd64 再 `lipo` 成 universal，放进 `app/resources/darwin/bin/`，`mygo build` 自动带进 `Contents/Resources/bin/` 并随 app 一起签；`install.FindHelper` 增加 bundle 内 `Resources/bin/farrier-helper` 查找（单测 `TestHelperCandidates`）
 - [x] `scripts/package-cli.sh`：universal 的 `farrier`（`-X main.version` 写入版本）+ `farrier-helper` 打成 `farrier-<version>-macos-universal.tar.gz`；`scripts/render-cask.sh` 生成带 sha256 的 Homebrew cask
-- [x] `.github/workflows/release.yml`：push `v*.*.*` 触发；先校验 tag == `app/mygo.json` 的 version；`go test ./...`；导入 `FARRIER_SIGNING_CERT_P12` / `FARRIER_SIGNING_CERT_PASSWORD` 到临时 keychain → `cd app && go tool mygo build -platform darwin/universal -sign <身份>`；校验步骤：双架构（Farrier 与 helper）、Info.plist 版本、`codesign --verify --deep --strict`、DR 含 `anchor apple generic` 且 app 与 helper 的 Authority 都是导入的证书（签成 ad-hoc 直接失败）、DMG 签名；无 Secret 时 `::warning::` 回退 ad-hoc；产物（DMG / CLI tar.gz / `SHA256SUMS` / `farrier.rb`）上传到 **draft** Release（已发布则拒绝覆盖）；无 `docs/releases/v<version>.md` 时兜底说明也带「未公证」提示
-- [x] 未公证：`docs/releases/v0.1.0.md` 写明「未公证，首次打开请右键 → 打开」、下载文件说明、权限引导、CLI 命令、已知限制；cask 的 `caveats` 同样写明
+- [x] `.github/workflows/release.yml`：push `v*.*.*` 触发；先校验 tag == `app/mygo.json` 的 version；`go test ./...`；导入 `FARRIER_SIGNING_CERT_P12` / `FARRIER_SIGNING_CERT_PASSWORD` 到临时 keychain → `cd app && go tool mygo build -platform darwin/arm64,darwin/amd64,darwin/universal -sign <身份>`；校验步骤：双架构（Farrier 与 helper）、Info.plist 版本、`codesign --verify --deep --strict`、DR 含 `anchor apple generic` 且 app 与 helper 的 Authority 都是导入的证书（签成 ad-hoc 直接失败）、DMG 签名；无 Secret 时 `::warning::` 回退 ad-hoc；产物（DMG / CLI tar.gz / `SHA256SUMS` / `farrier.rb`）上传到 **draft** Release（已发布则拒绝覆盖）；无 `docs/releases/v<version>.md` 时兜底说明也带「未公证」提示
+- [x] 未公证：`docs/releases/v0.0.1.md` 写明「未公证，首次打开请右键 → 打开」、下载文件说明、权限引导、CLI 命令、已知限制；cask 的 `caveats` 同样写明
 - [x] 本地验证（2026-12-26）：`./scripts/build-helper.sh` → `x86_64 arm64`；`cd app && go tool mygo build -platform darwin/universal` 16.6s → `Farrier.app`（44.6 MB，含 `Contents/Resources/bin/farrier-helper`）与 `farrier-0.1.0.dmg`（14.9 MB）；`codesign --verify --deep --strict` 通过（本地 ad-hoc，DR 是 cdhash，符合预期）；`package-cli.sh` → 解压 `farrier --version` = `farrier version 0.1.0`、两二进制均 universal、`doctor` 找到同目录 helper；`render-cask.sh` 输出 cask 文本。带证书签名 + DR 校验路径待在 CI 首跑验证；CI `test` job 增加 universal 打包冒烟（`-skip-dmg`）
 - [x] GitHub Release 0.1.0（2026-12-26：`git tag v0.1.0` 触发 `release.yml`，1m45s 成功；draft 产物下载核对：`SHA256SUMS` OK、DMG 签名 `Authority=Apple Development: gexiaosen@outlook.com (AK52JP2G5T)`、app 的 DR 为 `identifier "app.farrier.desktop" and anchor apple generic and certificate leaf[subject.CN] = "Apple Development: …"`（固定证书身份，不是 cdhash）、`Contents/Resources/bin/farrier-helper` 同身份签名且 universal、CLI 包里 `farrier --version` = 0.1.0；已发布 https://github.com/gexiaosen/Farrier/releases/tag/v0.1.0 ）
 - [x] Homebrew cask 进自建 tap（2026-12-26：新建 `gexiaosen/homebrew-tap`（public），`Casks/farrier.rb` 用发布 DMG 的 sha256；`brew tap gexiaosen/tap` → `brew trust gexiaosen/tap` → `brew info --cask gexiaosen/tap/farrier` 显示 0.1.0 与 caveats ✓）
@@ -106,7 +107,7 @@
 
 ### M10 反馈修订（2026-12-26，未发版）
 - [x] 窗口通铺：`app/main.go` 使用 `TitleBarHidden`，去掉系统标题栏长条；Air 根层铺满整个窗口到顶部；侧栏与各页头部通过 `c.TitleBar()` 动态避让红绿灯（全屏/测试回退）；侧栏与标题块 `DragWindow()` 支持拖窗
-- [x] 自有品牌应用图标：`app/resources/icon.png`（1024，透明圆角网格）替换 MyGo 默认占位图，暖棕渐变 + 奶油马蹄铁 + 钉孔；矢量源保留在 `app/resources/icon.svg`，构建自动生成 `.icns`
+- [x] 自有品牌应用图标：定稿为 macOS 27 Icon Composer 模板的白底黑 U 马蹄铁（`app/resources/AppIcon.icon`，Liquid Glass 内侧高光/折射/投影，深色自动切石墨底象牙白 U，4 个钉孔居中镂空）；`app/mygo.json` 配置 `macos.icon` 指向 `.icon`，构建经 `actool` 产出 `Assets.car` + `AppIcon.icns`；`app/resources/icon.png` 为 1024 回退图；窗口 `icoMark`/`emblem` 同步白底黑 U
 - [x] ad-hoc 身份拒绝可确认继续：`verify.BundleOptions.AllowUnverifiedIdentity` + `Report.AdHocIdentityRefusal()`（仅当唯一失败是 `identity` 的 ad-hoc 无源签名拒绝时为真）→ `update.Options` → `engine.UpgradeOptions` → CLI `--allow-unverified-identity`；UI 失败进度卡显示「继续安装…」→ `ui.AlertDialog` 风险说明与「仍然继续安装」破坏性确认 → 带放行标志重试；其他硬校验失败不提供入口
 - [x] 「设置」页替代「权限与自检」：新增 `internal/settings`（`settings.json`：`auto_check_on_launch` / `relaunch_after_upgrade` / `cache_dir`，原子写入、默认值、校验）与 `engine.Settings/SaveSettings/CacheUsage/CleanCache/DoctorAt`；设置页四张卡：通用（登录时启动、启动后自动检查更新、更新完成后重新打开 App）、临时文件（显示/更改/恢复默认/打开/清理与占用）、权限与助手（仅保留 App 管理权限与安装助手，失败才展开提示与按钮）、关于与诊断（版本/GPL/复制诊断信息/GitHub 仓库，完整 8 项自检默认折叠为「展开/收起」）；`app/system.go` 抽象登录项/目录选择/打开目录，测试注入 fake；侧栏入口改「设置」，仅在权限或助手异常时显示状态圆点
 - [x] 测试与图库：`internal/settings` 单测、`verify` 放行/不放行单测、`engine` 设置与缓存清理单测；`app/view_test.go` 扩展到 23 个无窗口测试（设置页引导/折叠/通用开关/登录项/临时目录/自启动检查/继续安装确认/硬失败不放行）；图库更新为 13 张（新增设置页、通铺顶部、ad-hoc 继续安装与确认弹窗、自定义临时目录）

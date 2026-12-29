@@ -2,11 +2,12 @@
   "name": "Farrier",
   "slug": "farrier",
   "identifier": "app.farrier.desktop",
-  "version": "0.2.0",
+  "version": "0.0.1",
   "copyright": "© 2026 Farrier contributors",
   "license": "GPL-3.0-or-later",
   "out": "build",
   "macos": {
+    "icon": "resources/AppIcon.icon",
     "minimumSystemVersion": "15.0"
   },
   "linux": {

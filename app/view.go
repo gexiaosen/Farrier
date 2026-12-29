@@ -120,46 +120,33 @@ func (a *app) sidebar() {
 	})
 }
 
-// emblem is Farrier's mark: a horseshoe drawn for this app on an iris brand
-// tile.
+// emblem is Farrier's mark: the white tile and ink-black U horseshoe shared
+// with the app icon.
 func (a *app) emblem(size float32) {
 	ui.Box().Style(s.Of(
 		s.Width(size), s.Height(size), s.Radius(lucentRadius.Tile),
 		s.Align(s.Center), s.Justify(s.Center),
 		ui.GradientFill(emblemGradient),
-		s.Shadow(s.BoxShadow{Y: 2, Blur: 6, Color: cShadow.Alpha(0.18)}),
+		s.BorderWidth(1), s.BorderColor(s.Hex("#0B0D12").Alpha(0.10)),
+		s.Shadow(s.BoxShadow{Y: 2, Blur: 6, Color: cShadow.Alpha(0.16)}),
 	)).Children(func() {
-		ui.Icon(icoMark).Style(s.Width(size*0.56), s.Height(size*0.56), s.TextColor(cBrandOnFill))
+		ui.Icon(icoMark).Style(s.Width(size*0.56), s.Height(size*0.56), s.TextColor(s.Hex("#0B0C10")))
 	})
 }
 
-// heroCard is the summary metric card at the top of the sidebar. Its surface
-// carries a full-bleed two-layer wash (horizontal tint + radial halo) clipped
-// to the card shape, so the brand light blends into the card instead of
-// sitting on it as a separate patch. Only the halo's opacity breathes
-// (paint-only, bounded, resting under Reduce Motion).
+// heroCard is the summary metric card at the top of the sidebar. It is a
+// plain content card on the glass sidebar: white surface, 26 pt corners,
+// hairline rim and soft lift shadow. No tinted wash or breathing halo.
 func (a *app) heroCard() {
-	loop := ui.Loop(seconds(lucentMotionMs.AmbientMs), ui.EaseInOut)
 	ui.Box().Style(s.Of(
 		s.Width(s.Fill),
-		s.Padding(14, 14, 12, 14),
-		s.Radius(lucentRadius.Panel),
-		s.Background(cSurface.Alpha(0.94)),
+		s.Padding(16, 16, 14, 16),
+		s.Radius(lucentRadius.Card),
+		s.Background(cSurface.Alpha(0.90)),
 		s.BorderWidth(1), s.BorderColor(cHairline),
-		s.Shadow(s.BoxShadow{Y: lucentElevation.ContentShadowY, Blur: lucentElevation.ContentShadowBlur, Color: cShadow.Alpha(0.08)}),
+		s.Shadow(s.BoxShadow{Y: lucentElevation.ContentShadowY, Blur: lucentElevation.ContentShadowBlur, Color: cShadow.Alpha(0.06)}),
 		s.Overflow(s.Clip),
 	)).Children(func() {
-		ui.Box().Style(s.Of(
-			s.Position(s.Absolute), s.Left(0), s.Top(0), s.Width(s.Fill), s.Height(s.Fill),
-			s.Radius(lucentRadius.Panel), ui.GradientFill(heroWash),
-		))
-		ui.Box().Style(
-			s.Of(
-				s.Position(s.Absolute), s.Left(0), s.Top(0), s.Width(s.Fill), s.Height(s.Fill),
-				s.Radius(lucentRadius.Panel), ui.GradientFill(heroHalo),
-			),
-			ui.LiveOpacity(ambientPulse(loop)),
-		)
 		ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
 			ui.Text("待更新").Style(s.Of(s.FontSize(lucentType.Caption), s.FontWeight(s.Medium), s.TextColor(cInkSecondary)))
 			ui.Row().Style(s.Gap(6), s.Align(s.Baseline)).Children(func() {
@@ -195,7 +182,7 @@ func (a *app) searchField() {
 		Placeholder("搜索 App、Bundle ID 或来源").
 		Label("搜索 App").
 		Style(s.Of(
-			s.Width(s.Fill), s.Height(36), s.Radius(10),
+			s.Width(s.Fill), s.Height(38), s.Radius(999),
 			s.Background(cSurfaceSoft), s.BorderWidth(1), s.BorderColor(cHairline),
 		))
 }
@@ -205,24 +192,24 @@ func (a *app) searchField() {
 // the three segments (Selection lens), instead of three separate highlights.
 func (a *app) filterTabs() {
 	lensX := ui.AnimateTo(func() float32 {
-		return float32(a.tab.Get()) * filterSegmentWidth
+		return 2 + float32(a.tab.Get())*filterSegmentWidth
 	}, transLens)
 
 	seg := ui.SegmentedBase(a.tab)
 	seg.Group.Style(s.Of(
 		s.Direction(s.Horizontal), s.Width(s.Fill), s.Height(38), s.Padding(4, 0), s.Gap(0),
-		s.Radius(lucentRadius.Tile), s.Background(cSurfaceSoft),
+		s.Radius(999), s.Background(cSurfaceSoft), s.BorderWidth(1), s.BorderColor(cHairline),
 	)).Label("列表筛选")
 
 	seg.Group.Children(func() {
-		// The lens paints under the segments and spans the full sidebar content
-		// width at the two extremes (no horizontal inset), so the three-button
-		// control's outer edges line up with the search field, cards and the
-		// list's selected/hover rows to the pixel.
+		// Capsule track with an inset light lens: the lens keeps a 2 pt margin
+		// from the track ends, and the three-button control's outer edges
+		// still line up with the search field, cards and list rows.
 		ui.Box().Style(s.Of(
-			s.Position(s.Absolute), s.Top(4), s.Left(0), s.Width(filterSegmentWidth), s.Height(30),
-			s.Radius(lucentRadius.Small), s.Background(cSelFill),
-			s.Shadow(s.BoxShadow{Y: 1, Blur: 3, Color: cShadow.Alpha(0.16)}),
+			s.Position(s.Absolute), s.Top(4), s.Left(0), s.Width(filterSegmentWidth-4), s.Height(30),
+			s.Radius(999), s.Background(cSelFill),
+			s.BorderWidth(1), s.BorderColor(cSelRim),
+			s.Shadow(s.BoxShadow{Y: 2, Blur: 8, Color: cShadow.Alpha(0.12)}),
 		), ui.LivePose(ui.AnimatedPose{X: lensX}))
 		for i := range filterLabels {
 			idx := i
@@ -404,9 +391,6 @@ func (a *app) appRow(r row, lr ui.ListRow) {
 						if lr.Selected() {
 							return cSelOnFill
 						}
-						if r.Status == statusUpdate || r.Status == statusSkipped {
-							return cBrandText
-						}
 						return cInkSecondary
 					}),
 				))
@@ -462,8 +446,7 @@ func rowMeta(r row) string {
 }
 
 func (a *app) sidebarFooter() {
-	ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
-		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(cHairline))
+	ui.Column().Style(s.Width(s.Fill), s.Padding(4, 0, 0, 0), s.Gap(6)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
 			a.navButton(pageHistory, "更新记录", icoHistory)
 			a.navButton(pageSettings, "设置", icoGear)
@@ -476,19 +459,19 @@ func (a *app) navButton(p page, label string, ic *ui.SVG) {
 		btnNavStyle,
 		s.Background(func() s.Color {
 			if a.page.Get() == p {
-				return cSurfaceSoft
+				return cSelFill
 			}
 			return s.Transparent
 		}),
 		s.TextColor(func() s.Color {
 			if a.page.Get() == p {
-				return cInkPrimary
+				return cSelOnFill
 			}
 			return cInkSecondary
 		}),
 		s.BorderColor(func() s.Color {
 			if a.page.Get() == p {
-				return cHairline
+				return cSelRim
 			}
 			return s.Transparent
 		}),
@@ -603,8 +586,8 @@ func (a *app) mainHeader() {
 			})
 		}, func() {
 			ui.PrimaryButton("").Label("全部更新").
-				Tooltip("更新全部可由 Farrier 安装的 App，App Store 应用请在详情中更新（"+ui.ShortcutText(ui.Cmd|ui.Shift, ui.KeyU)+"）").
-				Style(btnPrimaryStyle, s.Width(134)).
+				Tooltip("更新全部可由 Farrier 安装的 App，App Store 应用请在详情中更新（" + ui.ShortcutText(ui.Cmd|ui.Shift, ui.KeyU) + "）").
+				Style(btnPrimaryStyle).
 				Disabled(func() bool { return a.upgradableCount() == 0 || a.busy.Get() || a.checking.Get() }).
 				OnClick(a.startUpgradeAll).
 				Children(func() {
