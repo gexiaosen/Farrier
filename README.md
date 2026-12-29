@@ -8,7 +8,7 @@ Farrier（蹄铁匠）是一个开源的跨平台本机软件更新器：扫描�
 
 - **多渠道检查更新**：支持 Mac App Store、Sparkle、GitHub Releases、Electron（`latest-mac.yml` / `app-update.yml`）、Homebrew Cask 与内置更新源；手动可覆盖单个 App 的更新源，外部管理的应用只读展示。
 - **校验与安全替换**：检查 Bundle ID、版本、最低系统版本与代码签名；无法确认发布者身份的更新默认拒绝，确认后才继续。由独立 helper 等待应用退出后原子替换，失败自动回滚。
-- **三端支持**：macOS 完整更新链；Windows 支持便携 EXE、MSI、NSIS 更新与 winget 兜底检查；Linux 支持 AppImage 自更新，并提供 deb、rpm 与通用压缩包。
+- **三端支持**：macOS 完整更新链；Windows 支持便携 EXE、MSI、NSIS 更新与 winget 兜底检查；Linux 支持 AppImage 自更新，并可检测 dpkg、rpm、Flatpak、Snap 管理状态。
 - **桌面界面**：明暗主题、搜索与排序、下载与安装进度（支持暂停、继续、取消）、更新记录、更新说明渲染、设置与诊断。
 - **CLI**：`list`、`check`、`verify`、`upgrade`、`skip`、`source`、`info`、`doctor`，全部支持 `--json`。
 
@@ -16,7 +16,7 @@ Farrier（蹄铁匠）是一个开源的跨平台本机软件更新器：扫描�
 
 | 平台 | 最低支持版本 | 架构 | 运行依赖 |
 | --- | --- | --- | --- |
-| macOS | macOS 15.0+ | arm64 + x86_64（universal） | 无 |
+| macOS | macOS 15.0+ | arm64 / x86_64（分别提供安装包） | 无 |
 | Windows | Windows 10 1809（OS build 17763）+ | arm64 + x86_64 | 无（winget 兜底需系统带 App Installer / winget） |
 | Linux | Ubuntu 24.04 LTS / Debian 13 / Fedora 40+ | arm64 + x86_64 | GTK 4.14+（不需要 WebKitGTK） |
 
@@ -24,43 +24,23 @@ Farrier（蹄铁匠）是一个开源的跨平台本机软件更新器：扫描�
 
 ### macOS
 
-从 [Releases](https://github.com/gexiaosen/Farrier/releases) 下载 `farrier-<version>.dmg`（universal，同时支持 Apple Silicon 与 Intel），打开后把 Farrier 拖进「应用程序」。也可以按架构下载 `farrier-<version>-arm64.dmg` 或 `farrier-<version>-amd64.dmg`。
+从 [Releases](https://github.com/gexiaosen/Farrier/releases) 下载对应架构的安装包：Apple Silicon 用 `farrier-<version>-macos-arm64.dmg`，Intel 用 `farrier-<version>-macos-x86_64.dmg`，打开后把 Farrier 拖进「应用程序」。
 
 > 安装包使用免费的 Apple Development 证书签名，**未公证**；首次打开请在「应用程序」里右键 Farrier → 打开。
 > 替换其他 App 需要「App 管理」权限（系统设置 → 隐私与安全性 → App 管理），应用内会引导。
 
-也可以用 Homebrew 安装（第三方 tap 需要显式信任）：
-
-```sh
-brew tap gexiaosen/tap
-brew trust gexiaosen/tap
-brew install --cask gexiaosen/tap/farrier
-```
-
-命令行版下载 `farrier-<version>-macos-universal.tar.gz`（或按架构选择 `farrier-<version>-macos-arm64.tar.gz` / `farrier-<version>-macos-amd64.tar.gz`），解压后把 `farrier` 与 `farrier-helper` 放在同一目录（或加入 `PATH`）：
-
-```sh
-./farrier doctor
-./farrier check
-./farrier upgrade --all
-./farrier upgrade <app> --allow-unverified-identity   # 确认信任 ad-hoc 更新来源时才使用
-```
-
-下载文件可用 `SHA256SUMS` 校验。
-
 ### Windows
 
-- 安装版：运行 `farrier-setup-<version>-arm64.exe` 或 `farrier-setup-<version>-amd64.exe`（x86_64），默认安装到 `%LOCALAPPDATA%\Programs\Farrier`。
-- 便携版：解压 `farrier-<version>-windows-<arch>-portable.zip` 后运行 `Farrier.exe`。
+- 安装版：ARM64 用 `farrier-<version>-windows-arm64.exe`，x86_64 用 `farrier-<version>-windows-x86_64.exe`，默认安装到 `%LOCALAPPDATA%\Programs\Farrier`。
 - 命令行用法与 macOS 一致（如 `Farrier.exe doctor`）；`winget` 仅作为检查兜底，不自动安装。
 
 ### Linux
 
-- Debian / Ubuntu：安装 `farrier_<version>_<arch>.deb`（依赖 `libgtk-4-1 >= 4.14`）。
-- Fedora / RHEL 系：安装 `farrier-<version>-1.<arch>.rpm`。
-- 通用压缩包：下载 `farrier-<version>-linux-<arch>.tar.gz`，与 `install.sh` 放在同一目录后执行 `sh install.sh farrier-<version>-linux-<arch>.tar.gz`（安装到 `~/.local/farrier.app`，无需 root）。
+- 单文件 AppImage：`farrier-<version>-linux-arm64.AppImage` 或 `farrier-<version>-linux-x86_64.AppImage`，`chmod +x` 后直接运行；依赖 GTK 4.14+。
 
 ## CLI 快速使用
+
+命令行入口就是应用可执行文件（macOS 为 `/Applications/Farrier.app/Contents/MacOS/Farrier`，Windows / Linux 同理）。
 
 ```sh
 farrier list                  # 列出本机 App

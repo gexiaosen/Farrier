@@ -39,17 +39,17 @@ jobs:
       - name: Build
         run: go build ./...
 
-      # Prove the app still packages: universal helper into resources, then
-      # mygo build ad-hoc arm64, amd64 and universal apps (no DMG on every push).
-      - name: Package app (arm64 + amd64 + universal, ad-hoc)
+      # Prove the app still packages: per-arch helpers into resources, then
+      # mygo build ad-hoc arm64 and amd64 apps (no DMG on every push).
+      - name: Package app (arm64 + amd64, ad-hoc)
         run: |
           ./scripts/build-helper.sh darwin
           cd app
-          go tool mygo build -platform darwin/arm64,darwin/amd64,darwin/universal -skip-dmg
+          go tool mygo build -platform darwin/arm64,darwin/amd64 -skip-dmg
       - name: Check macOS minimum system version
         run: |
           want="$(jq -r '.macos.minimumSystemVersion' app/mygo.json)"
-          got="$(plutil -extract LSMinimumSystemVersion raw app/build/darwin-universal/Farrier.app/Contents/Info.plist)"
+          got="$(plutil -extract LSMinimumSystemVersion raw app/build/darwin-arm64/Farrier.app/Contents/Info.plist)"
           [ "$want" = "$got" ] || { echo "LSMinimumSystemVersion $got != $want"; exit 1; }
           echo "LSMinimumSystemVersion=$got"
 

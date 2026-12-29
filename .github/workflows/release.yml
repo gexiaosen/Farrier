@@ -1,11 +1,11 @@
 name: Release
 
 # Pushing a version tag (matching app/mygo.json) builds Farrier for:
-#   - macOS 15+ arm64, amd64 and universal (arm64 + x86_64) DMGs, signed
-#     when the signing certificate secrets are configured
-#   - Windows 10 1809+ (arm64 + amd64), NSIS installers + portable ZIPs
-#   - Linux with GTK 4.14+ (arm64 + amd64), tar.gz + deb + rpm
-# All files are uploaded to a draft GitHub Release for review.
+#   - macOS 15+ arm64 and x86_64 DMGs, signed when the signing certificate
+#     secrets are configured
+#   - Windows 10 1809+ arm64 and x86_64 NSIS installers
+#   - Linux with GTK 4.14+ arm64 and x86_64 AppImages
+# Six single-file packages are uploaded to a draft GitHub Release for review.
 #   git tag v0.0.1 && git push origin v0.0.1
 on:
   push:
@@ -50,7 +50,7 @@ jobs:
           echo "Building Farrier ${version} (macOS ${minimum}+)"
 
   macos:
-    name: macOS (arm64 + amd64 + universal)
+    name: macOS (arm64 + x86_64)
     needs: prepare
     runs-on: macos-15-intel
     timeout-minutes: 30
@@ -68,10 +68,10 @@ jobs:
       - name: Test
         run: go test ./...
 
-      # farrier-helper is a separate binary: build arm64 + amd64, lipo them
-      # into one universal file under app/resources/darwin/bin/, and mygo
-      # build copies it to Contents/Resources/bin/ and signs it with the app.
-      - name: Build farrier-helper (universal)
+      # farrier-helper is a separate binary shipped per architecture under
+      # app/resources/darwin-<arch>/bin/; mygo build copies it to
+      # Contents/Resources/bin/ and signs it with the app.
+      - name: Build farrier-helper (arm64 + amd64)
         run: ./scripts/build-helper.sh darwin
 
       - name: Import the signing certificate
@@ -104,15 +104,15 @@ jobs:
           echo "Signing identity: $identity"
           echo "identity=$identity" >> "$GITHUB_OUTPUT"
 
-      - name: Build Farrier.app and DMGs (arm64 + amd64 + universal)
+      - name: Build Farrier.app and DMGs (arm64 + amd64)
         env:
           IDENTITY: ${{ steps.signing.outputs.identity }}
         run: |
           cd app
           if [ -n "$IDENTITY" ]; then
-            go tool mygo build -platform darwin/arm64,darwin/amd64,darwin/universal -sign "$IDENTITY"
+            go tool mygo build -platform darwin/arm64,darwin/amd64 -sign "$IDENTITY"
           else
-            go tool mygo build -platform darwin/arm64,darwin/amd64,darwin/universal
+            go tool mygo build -platform darwin/arm64,darwin/amd64
           fi
 
       - name: Verify the bundles
@@ -124,30 +124,24 @@ jobs:
             case "$1" in
               darwin-arm64) echo "app/build/darwin-arm64/farrier-${VERSION}-arm64.dmg" ;;
               darwin-amd64) echo "app/build/darwin-amd64/farrier-${VERSION}-amd64.dmg" ;;
-              darwin-universal) echo "app/build/darwin-universal/farrier-${VERSION}.dmg" ;;
             esac
           }
-          for dir in darwin-arm64 darwin-amd64 darwin-universal; do
+          arch_for() {
+            case "$1" in
+              darwin-arm64) echo "arm64" ;;
+              darwin-amd64) echo "x86_64" ;;
+            esac
+          }
+          for dir in darwin-arm64 darwin-amd64; do
             app="app/build/$dir/Farrier.app"
             dmg="$(dmg_for "$dir")"
+            want="$(arch_for "$dir")"
             [ -d "$app" ] || { echo "missing $app"; exit 1; }
             [ -f "$dmg" ] || { echo "missing $dmg"; exit 1; }
             for bin in "$app/Contents/MacOS/Farrier" "$app/Contents/Resources/bin/farrier-helper"; do
               [ -x "$bin" ] || { echo "missing $bin"; exit 1; }
-            done
-            app_archs="$(lipo -archs "$app/Contents/MacOS/Farrier")"
-            helper_archs=" $(lipo -archs "$app/Contents/Resources/bin/farrier-helper") "
-            case "$dir" in
-              darwin-arm64) [ "$app_archs" = "arm64" ] || { echo "$app app lacks arm64-only slice: $app_archs"; exit 1; } ;;
-              darwin-amd64) [ "$app_archs" = "x86_64" ] || { echo "$app app lacks x86_64-only slice: $app_archs"; exit 1; } ;;
-              darwin-universal)
-                for want in arm64 x86_64; do
-                  case " $app_archs " in *" $want "*) ;; *) echo "$app app lacks $want: $app_archs"; exit 1 ;; esac
-                done
-                ;;
-            esac
-            for want in arm64 x86_64; do
-              case "$helper_archs" in *" $want "*) ;; *) echo "$app helper lacks $want:$helper_archs"; exit 1 ;; esac
+              got="$(lipo -archs "$bin")"
+              [ "$got" = "$want" ] || { echo "$bin archs: $got, want $want"; exit 1; }
             done
             version="$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")"
             [ "$version" = "$VERSION" ] || { echo "$app Info.plist version $version != $VERSION"; exit 1; }
@@ -155,11 +149,11 @@ jobs:
             [ "$minimum" = "$MACOS_MINIMUM" ] || { echo "$app LSMinimumSystemVersion $minimum != $MACOS_MINIMUM"; exit 1; }
             codesign --verify --deep --strict --verbose=2 "$app"
           done
-          got="$("app/build/darwin-universal/Farrier.app/Contents/MacOS/Farrier" --version)"
+          got="$("app/build/darwin-amd64/Farrier.app/Contents/MacOS/Farrier" --version)"
           echo "$got"
           case "$got" in *"$VERSION"*) ;; *) echo "Farrier --version did not report $VERSION"; exit 1 ;; esac
           if [ -n "$IDENTITY" ]; then
-            for dir in darwin-arm64 darwin-amd64 darwin-universal; do
+            for dir in darwin-arm64 darwin-amd64; do
               app="app/build/$dir/Farrier.app"
               # A certificate signature names "anchor apple generic" in the DR;
               # an ad-hoc signature leaves only cdhash entries, which would make
@@ -176,7 +170,7 @@ jobs:
               codesign -dvv "$app/Contents/Resources/bin/farrier-helper" 2>&1 | grep -Fqx "Authority=${IDENTITY}" \
                 || { echo "$dir farrier-helper is not signed by ${IDENTITY}"; exit 1; }
             done
-            for dir in darwin-arm64 darwin-amd64 darwin-universal; do
+            for dir in darwin-arm64 darwin-amd64; do
               codesign --verify --verbose=2 "$(dmg_for "$dir")"
             done
           else
@@ -187,25 +181,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$DIST"
-          cp "app/build/darwin-universal/farrier-${VERSION}.dmg" "$DIST/"
-          cp "app/build/darwin-arm64/farrier-${VERSION}-arm64.dmg" "$DIST/"
-          cp "app/build/darwin-amd64/farrier-${VERSION}-amd64.dmg" "$DIST/"
-          ./scripts/package-cli.sh "$VERSION" "$DIST"
-          for spec in "arm64:arm64" "amd64:x86_64" "universal:arm64 x86_64"; do
-            arch="${spec%%:*}"
-            want="${spec#*:}"
-            archive="$DIST/farrier-${VERSION}-macos-${arch}.tar.gz"
-            [ -f "$archive" ] || { echo "missing $archive"; exit 1; }
-            work="$(mktemp -d)"
-            tar -xzf "$archive" -C "$work"
-            got="$(lipo -archs "$work/farrier" | tr '\n' ' ' | sed 's/ $//')"
-            case "$arch" in
-              universal) [ "$got" = "arm64 x86_64" ] || [ "$got" = "x86_64 arm64" ] || { echo "$archive archs: $got"; exit 1; } ;;
-              *) [ "$got" = "$want" ] || { echo "$archive archs: $got, want $want"; exit 1; } ;;
-            esac
-            rm -rf "$work"
-          done
-          ./scripts/render-cask.sh "$VERSION" "$DIST/farrier-${VERSION}.dmg" > "$DIST/farrier.rb"
+          cp "app/build/darwin-arm64/farrier-${VERSION}-arm64.dmg" "$DIST/farrier-${VERSION}-macos-arm64.dmg"
+          cp "app/build/darwin-amd64/farrier-${VERSION}-amd64.dmg" "$DIST/farrier-${VERSION}-macos-x86_64.dmg"
           ls -lh "$DIST"
 
       - name: Upload macOS package
@@ -254,7 +231,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "mygo build failed" }
           Pop-Location
 
-      - name: Verify outputs and collect the Windows package
+      - name: Verify outputs and collect the Windows packages
         shell: pwsh
         run: |
           function Get-PeMachine([string]$Path) {
@@ -303,10 +280,9 @@ jobs:
             } else {
               $versionOut = "runtime check skipped on $hostArch runner (PE format verified)"
             }
-            Copy-Item $setup (Join-Path $env:DIST (Split-Path $setup -Leaf))
-            $zip = Join-Path $env:DIST "farrier-$env:VERSION-windows-$arch-portable.zip"
-            Compress-Archive -Path "$dir/*" -DestinationPath $zip -Force
-            Write-Host "packaged windows/$arch ($versionOut)"
+            $label = if ($arch -eq "arm64") { "arm64" } else { "x86_64" }
+            Copy-Item $setup (Join-Path $env:DIST "farrier-$env:VERSION-windows-$label.exe")
+            Write-Host "packaged windows/$label ($versionOut)"
           }
           Get-ChildItem -File $env:DIST | Format-Table Name, Length
 
@@ -319,7 +295,7 @@ jobs:
           retention-days: 7
 
   linux:
-    name: Linux (arm64 + amd64)
+    name: Linux (arm64 + x86_64)
     needs: prepare
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -346,38 +322,32 @@ jobs:
           cd app
           go tool mygo build -platform linux/arm64,linux/amd64 -version "$VERSION"
 
-      - name: Verify outputs and collect the Linux package
+      - name: Verify outputs and collect the Linux packages
         run: |
           set -euo pipefail
           mkdir -p "$DIST"
-          declare -A deb_arch=([arm64]=arm64 [amd64]=amd64)
-          declare -A rpm_arch=([arm64]=aarch64 [amd64]=x86_64)
-          declare -A elf_arch=([arm64]="ARM aarch64" [amd64]="x86-64")
           for arch in arm64 amd64; do
             dir="app/build/linux-$arch"
             bin="$dir/farrier"
-            tar="$dir/farrier-${VERSION}-linux-${arch}.tar.gz"
-            deb="$dir/farrier_${VERSION}_${deb_arch[$arch]}.deb"
-            rpm="$dir/farrier-${VERSION}-1.${rpm_arch[$arch]}.rpm"
-            for f in "$bin" "$tar" "$deb" "$rpm" "$dir/install.sh"; do
-              [ -f "$f" ] || { echo "missing $f"; exit 1; }
-            done
-            file "$bin" | grep -Fq "${elf_arch[$arch]}" || { echo "unexpected ELF architecture: $(file "$bin")"; exit 1; }
-            tar_list="$(mktemp)"
-            tar tzf "$tar" > "$tar_list"
-            for entry in farrier bin/farrier-helper; do
-              grep -qx "$entry" "$tar_list" || { echo "$tar lacks $entry"; exit 1; }
-            done
-            rm -f "$tar_list"
-            deps="$(dpkg-deb -I "$deb" | sed -n 's/^ Depends: //p')"
-            echo "$deb depends: $deps"
-            case "$deps" in *"libgtk-4-1 (>= 4.14)"*) ;; *) echo "$deb lacks the GTK 4.14 dependency"; exit 1 ;; esac
-            case "$deps" in *webkit*) echo "$deb unexpectedly depends on WebKitGTK"; exit 1 ;; esac
-            cp "$tar" "$deb" "$rpm" "$DIST/"
-            echo "verified linux/$arch"
+            [ -x "$bin" ] || { echo "missing $bin"; exit 1; }
+            case "$arch" in
+              arm64)
+                want="ARM aarch64"
+                label="arm64"
+                image="$dir/farrier-${VERSION}-linux-arm64.AppImage"
+                ;;
+              amd64)
+                want="x86-64"
+                label="x86_64"
+                image="$dir/farrier-${VERSION}-linux-x86_64.AppImage"
+                ;;
+            esac
+            [ -x "$image" ] || { echo "missing $image"; exit 1; }
+            file "$bin" | grep -Fq "$want" || { echo "unexpected ELF architecture: $(file "$bin")"; exit 1; }
+            file "$image" | grep -Fq "$want" || { echo "unexpected AppImage architecture: $(file "$image")"; exit 1; }
+            cp "$image" "$DIST/farrier-${VERSION}-linux-${label}.AppImage"
+            echo "verified linux/$label"
           done
-          cp app/build/linux-amd64/install.sh "$DIST/install.sh"
-          chmod 755 "$DIST/install.sh"
           ls -lh "$DIST"
 
       - name: Smoke-test Linux amd64 binary and GUI
@@ -427,35 +397,25 @@ jobs:
           pattern: farrier-release-*
           merge-multiple: true
 
-      - name: Verify assets and write SHA256SUMS
+      - name: Verify the six release packages
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           set -euo pipefail
           files=(
-            "farrier-${VERSION}.dmg"
-            "farrier-${VERSION}-arm64.dmg"
-            "farrier-${VERSION}-amd64.dmg"
-            "farrier-${VERSION}-macos-arm64.tar.gz"
-            "farrier-${VERSION}-macos-amd64.tar.gz"
-            "farrier-${VERSION}-macos-universal.tar.gz"
-            "farrier.rb"
-            "farrier-setup-${VERSION}-arm64.exe"
-            "farrier-setup-${VERSION}-amd64.exe"
-            "farrier-${VERSION}-windows-arm64-portable.zip"
-            "farrier-${VERSION}-windows-amd64-portable.zip"
-            "farrier-${VERSION}-linux-arm64.tar.gz"
-            "farrier-${VERSION}-linux-amd64.tar.gz"
-            "farrier_${VERSION}_arm64.deb"
-            "farrier_${VERSION}_amd64.deb"
-            "farrier-${VERSION}-1.aarch64.rpm"
-            "farrier-${VERSION}-1.x86_64.rpm"
-            "install.sh"
+            "farrier-${VERSION}-macos-arm64.dmg"
+            "farrier-${VERSION}-macos-x86_64.dmg"
+            "farrier-${VERSION}-windows-arm64.exe"
+            "farrier-${VERSION}-windows-x86_64.exe"
+            "farrier-${VERSION}-linux-arm64.AppImage"
+            "farrier-${VERSION}-linux-x86_64.AppImage"
           )
           for f in "${files[@]}"; do
             [ -f "dist/$f" ] || { echo "missing dist/$f"; ls -la dist; exit 1; }
           done
-          (cd dist && sha256sum "${files[@]}" > SHA256SUMS && cat SHA256SUMS)
+          count="$(find dist -maxdepth 1 -type f | wc -l | tr -d ' ')"
+          [ "$count" -eq 6 ] || { echo "expected 6 release files, found $count"; find dist -maxdepth 1 -type f; exit 1; }
+          ls -lh dist
 
       - name: Create the draft release
         env:

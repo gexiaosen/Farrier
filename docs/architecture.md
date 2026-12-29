@@ -34,7 +34,7 @@
 | D10 | 替换执行 | **独立 `farrier-helper` 可执行文件** + JSON job | 同二进制隐藏子命令 | 替换运行中的 App 必须外部进程 |
 | D11 | 配方 | YAML + JSON Schema，`go:embed` 内置；P1 远程 `farrier-recipes` | — | 离线可用 |
 | D12 | 自更新 | P1 用 **MyGo 自带签名自动更新**；P0 手动 | 自举 | 不自造 |
-| D13 | 分发 | `mygo build -platform darwin/universal` 出 .app/.dmg（arm64 + amd64 合成 universal）；CLI 另打 universal tar.gz；**不公证**（没付费账号） | — | 省一大截打包脚本 |
+| D13 | 分发 | 三平台各出 arm64 / x86_64 两个单文件包：macOS DMG、Windows NSIS 安装 EXE、Linux AppImage；**不公证**（没付费账号） | — | 每个平台/架构只有一个安装包，命名统一为 `farrier-<version>-<os>-<arch>.<ext>` |
 | D14 | 许可证 | **GPL-3.0** | GPL-3.0-only | LICENSE 已在仓库 |
 | D15 | 签名身份 | **免费 Apple Development 证书**（复用 MiscKit 同一身份）+ Secrets `FARRIER_SIGNING_CERT_P12` / `FARRIER_SIGNING_CERT_PASSWORD`；缺失时回退 ad-hoc | ad-hoc（Selected 做法） | 固定证书让 DR 是 `anchor apple generic + leaf CN`，App Management 等 TCC 授权跨版本有效；ad-hoc 的 DR 是 cdhash，每发一版都变，更新一次要重新授权 |
 
@@ -256,9 +256,9 @@ Idle → Checking → UpdateAvailable → Downloading → Verifying → Ready
 ## 10. 编译与分发
 
 - 构建：`CGO_ENABLED=0 go build ./cmd/farrier` → 单文件，秒级；版本通过 `-X github.com/gexiaosen/farrier/internal/cli.version=...` 注入
-- 交叉编译：`GOOS=darwin|windows|linux GOARCH=arm64|amd64 go build`；macOS universal 用两份产物 `lipo -create`
-- 打包（macOS）：`scripts/build-helper.sh` 把 `farrier-helper` lipo 成 universal 放进 `app/resources/darwin/bin/`，同时交叉编译 Linux arm64/amd64 静态 helper 到 `app/resources/linux-*/bin/` → `cd app && go tool mygo build -platform darwin/universal` 出 `Farrier.app`（含 `Contents/Resources/bin/farrier-helper`，一并用证书签）与 `farrier-<version>.dmg`；`scripts/package-cli.sh` 出 CLI universal tar.gz（`farrier` + `farrier-helper`）；`scripts/render-cask.sh` 生成 cask
-- CI：`ci.yml`（gofmt / go mod tidy / go vet / `mygo vet` / `go test ./...` / 三端六架构交叉编译 / macOS universal 打包冒烟并校验 `LSMinimumSystemVersion`）；`release.yml` 在 push `v*.*.*` 时校验 tag == `app/mygo.json` version → 并行构建 macOS（导入证书、`mygo build -sign`、核对双架构/版本/最低系统版本/`codesign`/DR）、Windows（arm64/amd64 PE 架构与 subsystem 10.0 校验、NSIS 安装器 + 便携 ZIP）、Linux（arm64/amd64 GTK 4.14 依赖校验、tar.gz + deb + rpm、amd64 Xvfb 冒烟）→ 汇总 `SHA256SUMS` 上传 draft Release
+- 交叉编译：`GOOS=darwin|windows|linux GOARCH=arm64|amd64 go build`
+- 打包：`scripts/build-helper.sh` 把 `farrier-helper` 按架构放到 `app/resources/darwin-arm64|darwin-amd64/bin/`，同时交叉编译 Linux/Windows arm64/amd64 静态 helper 到 `app/resources/<os>-<arch>/bin/` → `cd app && go tool mygo build -platform <targets>` 产出各平台产物；macOS 出 `farrier-<version>-arm64.dmg` / `-amd64.dmg`（发布时重命名为 `-macos-arm64.dmg` / `-macos-x86_64.dmg`），Windows 出 NSIS 安装器（重命名为 `-windows-arm64.exe` / `-windows-x86_64.exe`），Linux 通过 `linux.formats: ["appimage"]` 出 `farrier-<version>-linux-<arch>.AppImage`（`amd64` 文件名即 `x86_64`）
+- CI：`ci.yml`（gofmt / go mod tidy / go vet / `mygo vet` / `go test ./...` / 三端六架构交叉编译 / macOS arm64+amd64 打包冒烟并校验 `LSMinimumSystemVersion`）；`release.yml` 在 push `v*.*.*` 时校验 tag == `app/mygo.json` version → 并行构建 macOS（导入证书、`mygo build -sign`、核对每包单架构/版本/最低系统版本/`codesign`/DR）、Windows（arm64/amd64 PE 架构与 subsystem 10.0 校验、NSIS 安装器）、Linux（arm64/amd64 AppImage 架构校验、amd64 Xvfb 冒烟）→ 只上传 6 个单文件安装包到 draft Release
 - 发布说明：`docs/releases/v<version>.md`（当前版本 `v0.0.1.md`，含「未公证，首次打开需右键 → 打开」）；Release 发布前人工检查 draft
 - 版本：SemVer；0.x 阶段每 minor 约两周
 - 仓库 `farrier`，LICENSE = GPL-3.0，源文件头 `SPDX-License-Identifier: GPL-3.0-or-later`

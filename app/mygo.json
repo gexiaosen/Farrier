@@ -17,6 +17,9 @@
       "Utility"
     ],
     "webview": false,
-    "command": "farrier"
+    "command": "farrier",
+    "formats": [
+      "appimage"
+    ]
   }
 }
