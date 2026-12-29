@@ -289,6 +289,7 @@ func (a *app) settingsAboutCard() {
 					})
 				})
 			})
+			a.settingsSelfUpdateRow()
 			ui.Show(func() bool { return len(a.settingsIssues()) > 0 }, func() {
 				ui.Column().Style(s.Of(
 					s.Width(s.Fill), s.Padding(10, lucentDensity.ControlGap), s.Gap(9),

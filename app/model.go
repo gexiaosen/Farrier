@@ -68,6 +68,19 @@ type activity struct {
 	CanContinue bool
 }
 
+// selfUpdateState is the last result of checking Farrier's own GitHub
+// release. Checking and installation progress live in selfChecking and the
+// activity map under engine.SelfBundleID.
+type selfUpdateState struct {
+	Checked   bool
+	Available bool
+	Latest    string
+	Size      int64
+	Err       string
+}
+
+func selfStateEqual(a, b selfUpdateState) bool { return a == b }
+
 // page is which of the window's pages shows in the main area.
 type page int
 
@@ -103,6 +116,8 @@ type backend interface {
 	Overrides() ([]model.SourceOverride, error)
 	Check(ctx context.Context) ([]check.Result, error)
 	Upgrade(ctx context.Context, app model.InstalledApp, opts engine.UpgradeOptions) (engine.UpgradeResult, error)
+	CheckSelf(ctx context.Context, current string) (engine.SelfUpdateInfo, error)
+	UpgradeSelf(ctx context.Context, current string, opts engine.UpgradeOptions) (engine.UpgradeResult, error)
 	Skip(bundleID string) (string, error)
 	ClearSkip(bundleID string) error
 	RecipeList() []recipes.Recipe
@@ -169,6 +184,10 @@ type app struct {
 	forceTarget     *ui.Signal[string] // app whose update waits for confirmation
 	pendingContinue string             // app queued to retry after the current busy work
 
+	// Farrier's own update check, shown in Settings → About.
+	selfUpdate   *ui.Signal[selfUpdateState]
+	selfChecking *ui.Signal[bool]
+
 	runMu      sync.Mutex
 	activeRun  *upgradeRun        // current single or batch upgrade, for pause/cancel
 	batch      *batchControl      // active batch queue, nil outside a batch
@@ -230,6 +249,8 @@ func newApp(b backend) *app {
 		forceAsk:       ui.NewSignal(false),
 		forceTarget:    ui.NewSignal(""),
 		batchState:     ui.NewSignal(""),
+		selfUpdate:     ui.NewSignalFunc(selfUpdateState{}, selfStateEqual),
+		selfChecking:   ui.NewSignal(false),
 		iconCache:      map[string]*ui.Bitmap{},
 		md: markdownOptions{
 			PreserveLineBreaks: true,
@@ -703,6 +724,9 @@ func (a *app) findRow(bundleID string) (row, bool) {
 
 // appName maps a bundle ID from history to a name the window knows.
 func (a *app) appName(bundleID string) string {
+	if bundleID == engine.SelfBundleID {
+		return "Farrier"
+	}
 	for _, r := range a.rows.Get() {
 		if r.BundleID == bundleID {
 			return r.Name
@@ -1118,6 +1142,9 @@ func (a *app) actStageText(id string) string {
 	case "verifying":
 		return "校验通过，准备安装…"
 	case "installing":
+		if id == engine.SelfBundleID {
+			return "正在安装，Farrier 即将退出并重新打开…"
+		}
 		return "正在安装（正在运行的 App 会先被退出）…"
 	case "done":
 		return "已更新"

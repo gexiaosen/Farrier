@@ -108,16 +108,25 @@ func (e *Engine) now() time.Time {
 	return time.Now()
 }
 
-// Apps returns the scanned apps as the store last saw them.
-func (e *Engine) Apps() ([]model.InstalledApp, error) { return e.Store.Apps() }
+// Apps returns the scanned apps as the store last saw them. Farrier itself
+// is managed by the self-update path in Settings and never appears here.
+func (e *Engine) Apps() ([]model.InstalledApp, error) {
+	apps, err := e.Store.Apps()
+	if err != nil {
+		return nil, err
+	}
+	return filterSelfApps(apps), nil
+}
 
 // Scan scans the default application folders and syncs the store with what
-// is installed now. It returns the number of apps found.
+// is installed now. Farrier itself is left out of the managed app list. It
+// returns the number of apps found.
 func (e *Engine) Scan() (int, error) {
 	apps, err := scan.Scan()
 	if err != nil {
 		return 0, err
 	}
+	apps = filterSelfApps(apps)
 	if err := e.Store.SyncApps(apps, e.now()); err != nil {
 		return 0, err
 	}
@@ -128,7 +137,7 @@ func (e *Engine) Scan() (int, error) {
 // exists and saves the answers in the store. On a first run, an empty store
 // is scanned first. It returns one result per checked app.
 func (e *Engine) Check(ctx context.Context) ([]check.Result, error) {
-	apps, err := e.Store.Apps()
+	apps, err := e.Apps()
 	if err != nil {
 		return nil, err
 	}
@@ -136,7 +145,7 @@ func (e *Engine) Check(ctx context.Context) ([]check.Result, error) {
 		if _, err := e.Scan(); err != nil {
 			return nil, err
 		}
-		if apps, err = e.Store.Apps(); err != nil {
+		if apps, err = e.Apps(); err != nil {
 			return nil, err
 		}
 	}

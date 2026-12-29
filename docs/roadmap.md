@@ -1,6 +1,6 @@
 # Farrier 开发计划
 
-> 2026-12-29 · 技术栈 Go + MyGo · 当前发版基线：0.0.1（三平台统一构建）
+> 2026-12-29 · 技术栈 Go + MyGo · 当前发版基线：0.0.2（三平台统一构建 + 自更新）
 > 注：此前的 0.1.0 / 0.2.0 发布记录、tag 与旧版发版说明已清除，下文历史条目中的旧版本号仅作开发过程记录。
 > 仓库 github.com/gexiaosen/Farrier（GPL-3.0）· 本机 go1.27.5 ✓ · 签名复用 MiscKit 的 Apple Development 证书（已写入 Farrier Secrets）
 > 之后：P1 增强（0.2–0.3）→ P2 Windows → P3 Linux

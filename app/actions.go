@@ -180,6 +180,10 @@ func (a *app) peekRow(id string) (row, bool) {
 // after the user confirmed installing an ad-hoc app with no verifiable
 // source signature.
 func (a *app) startUpgradeWith(id string, allowUnverifiedIdentity bool) {
+	if id == engine.SelfBundleID {
+		a.startSelfUpgradeWith(allowUnverifiedIdentity)
+		return
+	}
 	if a.b == nil || a.busy.Peek() || a.checking.Peek() {
 		return
 	}

@@ -49,6 +49,7 @@ func (a *app) setupWindow() {
 	a.mygoWin = win
 	a.win = win
 	a.scheduleAutoCheck()
+	a.scheduleSelfCheck()
 }
 
 func main() {

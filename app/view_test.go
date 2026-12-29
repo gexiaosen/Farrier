@@ -41,6 +41,13 @@ type fakeBackend struct {
 	// Upgrade runs upgradeFn when set.
 	upgradeFn func(ctx context.Context, app model.InstalledApp, opts engine.UpgradeOptions) (engine.UpgradeResult, error)
 
+	selfInfo        engine.SelfUpdateInfo
+	selfCheckErr    error
+	selfChecks      int
+	selfUpgradeFn   func(ctx context.Context, current string, opts engine.UpgradeOptions) (engine.UpgradeResult, error)
+	selfUpgrades    int
+	selfUpgradeOpts []engine.UpgradeOptions
+
 	prefs            settings.Settings
 	saveErr          error
 	cacheBytes       int64
@@ -167,6 +174,26 @@ func (f *fakeBackend) Upgrade(ctx context.Context, app model.InstalledApp, opts 
 		return f.upgradeFn(ctx, app, opts)
 	}
 	return engine.UpgradeResult{BundleID: app.BundleID, Name: app.Name, UpToDate: true}, nil
+}
+
+func (f *fakeBackend) CheckSelf(_ context.Context, current string) (engine.SelfUpdateInfo, error) {
+	f.selfChecks++
+	if f.selfCheckErr != nil {
+		return engine.SelfUpdateInfo{Current: current}, f.selfCheckErr
+	}
+	if f.selfInfo.Current == "" {
+		f.selfInfo.Current = current
+	}
+	return f.selfInfo, nil
+}
+
+func (f *fakeBackend) UpgradeSelf(ctx context.Context, current string, opts engine.UpgradeOptions) (engine.UpgradeResult, error) {
+	f.selfUpgrades++
+	f.selfUpgradeOpts = append(f.selfUpgradeOpts, opts)
+	if f.selfUpgradeFn != nil {
+		return f.selfUpgradeFn(ctx, current, opts)
+	}
+	return engine.UpgradeResult{BundleID: engine.SelfBundleID, Name: "Farrier", From: current, To: f.selfInfo.Latest}, nil
 }
 
 func (f *fakeBackend) Skip(bundleID string) (string, error) {

@@ -155,6 +155,11 @@ type UpgradeOptions struct {
 	// place so old copies do not pile up; a failed/rolled-back install
 	// always keeps whatever the helper left for recovery.
 	KeepBackups bool
+
+	// OnHelperStarted runs after farrier-helper has started with the job
+	// and is waiting for the target app to exit. Farrier's self-update uses
+	// it to quit the running app right before the helper replaces it.
+	OnHelperStarted func()
 }
 
 // UpgradeResult is what Upgrade did (or refused to do) for one app.
@@ -405,6 +410,11 @@ func (e *Engine) installPrepared(ctx context.Context, app model.InstalledApp, pr
 	emit(Progress{Stage: StageVerified, From: from, To: to, Prepared: prepared})
 
 	pid := install.RunningPID(app.Path)
+	if isSelfBundleID(app.BundleID) {
+		// RunningPID deliberately excludes the calling process, which is
+		// exactly the one that must exit before the helper replaces it.
+		pid = os.Getpid()
+	}
 	emit(Progress{Stage: StageInstalling, From: from, To: to, PID: pid})
 	installerMode := app.Format == model.FormatWin32 &&
 		(app.InstallKind == model.InstallKindMSI || app.InstallKind == model.InstallKindNSIS)
@@ -417,6 +427,7 @@ func (e *Engine) installPrepared(ctx context.Context, app model.InstalledApp, pr
 		WaitTimeout:      opts.Wait,
 		Relaunch:         opts.Relaunch,
 		HelperPath:       helper,
+		OnStarted:        opts.OnHelperStarted,
 	}
 	if installerMode {
 		req.Mode = "installer"
@@ -436,7 +447,10 @@ func (e *Engine) installPrepared(ctx context.Context, app model.InstalledApp, pr
 	} else if ierr != nil {
 		errMsg = ierr.Error()
 	}
-	_ = e.Store.SaveHistory(app.BundleID, from, to, status, errMsg, now)
+	isSelf := isSelfBundleID(app.BundleID)
+	if !isSelf {
+		_ = e.Store.SaveHistory(app.BundleID, from, to, status, errMsg, now)
+	}
 	ok := jobRes != nil && jobRes.Status == model.JobOK
 	// Once the helper reported a definitive result it no longer needs the
 	// download or staging copy, whether the install succeeded or failed.
@@ -450,47 +464,51 @@ func (e *Engine) installPrepared(ctx context.Context, app model.InstalledApp, pr
 		// Refresh the stored row for this app. An AppImage keeps its old
 		// filename after an in-place swap, so its new version is recorded in
 		// a sidecar metadata file next to it and copied into the row.
-		if app.Format == model.FormatAppImage || app.Format == model.FormatExe {
-			var rerr error
-			if app.Format == model.FormatExe {
-				rerr = scan.RecordExeVersion(app.Path, app.BundleID, to)
-			} else {
-				rerr = scan.RecordAppImageVersion(app.Path, app.BundleID, to)
-			}
-			if rerr != nil {
-				kind := "AppImage"
+		// Farrier's self-update deliberately stays out of the managed-app
+		// store; the Settings page shows its version instead.
+		if !isSelf {
+			if app.Format == model.FormatAppImage || app.Format == model.FormatExe {
+				var rerr error
 				if app.Format == model.FormatExe {
-					kind = "EXE"
+					rerr = scan.RecordExeVersion(app.Path, app.BundleID, to)
+				} else {
+					rerr = scan.RecordAppImageVersion(app.Path, app.BundleID, to)
 				}
-				jobRes.Warning = strings.Trim(jobRes.Warning+"; record "+kind+" version: "+rerr.Error(), "; ")
-			}
-			updated := app
-			updated.ShortVersion = to
-			updated.BuildVersion = ""
-			_ = e.Store.UpsertApp(updated, now)
-		} else if app.Format == model.FormatWin32 {
-			// Registry entries carry the new DisplayVersion only after a
-			// rescan; Start Menu metadata and installer kind are refreshed
-			// at the same time.
-			updated := app
-			found := false
-			if apps, serr := scan.Scan(); serr == nil {
-				for _, a := range apps {
-					if a.BundleID == app.BundleID {
-						updated, found = a, true
-						break
+				if rerr != nil {
+					kind := "AppImage"
+					if app.Format == model.FormatExe {
+						kind = "EXE"
 					}
+					jobRes.Warning = strings.Trim(jobRes.Warning+"; record "+kind+" version: "+rerr.Error(), "; ")
 				}
-			}
-			if !found {
+				updated := app
 				updated.ShortVersion = to
 				updated.BuildVersion = ""
+				_ = e.Store.UpsertApp(updated, now)
+			} else if app.Format == model.FormatWin32 {
+				// Registry entries carry the new DisplayVersion only after a
+				// rescan; Start Menu metadata and installer kind are refreshed
+				// at the same time.
+				updated := app
+				found := false
+				if apps, serr := scan.Scan(); serr == nil {
+					for _, a := range apps {
+						if a.BundleID == app.BundleID {
+							updated, found = a, true
+							break
+						}
+					}
+				}
+				if !found {
+					updated.ShortVersion = to
+					updated.BuildVersion = ""
+				}
+				_ = e.Store.UpsertApp(updated, now)
+			} else if updated, found := scan.InspectBundle(app.Path); found {
+				_ = e.Store.UpsertApp(updated, now)
 			}
-			_ = e.Store.UpsertApp(updated, now)
-		} else if updated, found := scan.InspectBundle(app.Path); found {
-			_ = e.Store.UpsertApp(updated, now)
+			_ = e.Store.ClearLatest(app.BundleID)
 		}
-		_ = e.Store.ClearLatest(app.BundleID)
 		if jobRes.BackupPath != "" {
 			if opts.KeepBackups {
 				// The helper already pruned older backups for this app.

@@ -47,6 +47,10 @@ type Request struct {
 	JobsDir          string // "" = <DataDir>/jobs
 	BackupDir        string // "" = <DataDir>/backups/<bundle id>
 	LogDir           string // "" = config.LogDir()
+	// OnStarted runs once the helper process is running and waiting for the
+	// job. Self-update uses it to quit Farrier at the exact moment the
+	// detached helper can safely replace it.
+	OnStarted func()
 }
 
 // Outcome is a finished job: the job as written and the helper's result.
@@ -104,10 +108,10 @@ func Run(ctx context.Context, req Request) (*Outcome, error) {
 	}
 	// Installer packages (notably NSIS installers made by MyGo) close every
 	// process running from the target install folder before replacing files.
-	// Farrier's helper lives in that folder too, so run a temporary copy;
-	// otherwise a self-update would kill the helper before it can report the
-	// result.
-	if req.Mode == "installer" {
+	// A Linux AppImage helper runs from the old AppImage's FUSE mount, which
+	// disappears when Farrier exits during a self-update. In both cases run
+	// a temporary copy outside the target so the job can finish.
+	if req.Mode == "installer" || swapKind(req.TargetPath) == "appimage" {
 		stagedHelper, tempDir, err := copyHelperToTemp(helper)
 		if err != nil {
 			return nil, fmt.Errorf("install: stage helper: %w", err)
@@ -176,6 +180,9 @@ func Run(ctx context.Context, req Request) (*Outcome, error) {
 		return nil, fmt.Errorf("install: start %s: %w", helper, err)
 	}
 	go func() { _ = cmd.Wait() }()
+	if req.OnStarted != nil {
+		req.OnStarted()
+	}
 
 	wait := req.WaitTimeout
 	if wait <= 0 {

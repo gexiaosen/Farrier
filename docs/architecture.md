@@ -222,6 +222,11 @@ Idle → Checking → UpdateAvailable → Downloading → Verifying → Ready
                         ↘ Failed（自动回滚）
 ```
 
+**Farrier 自更新（self-update）**
+1. `Engine.CheckSelf` 直接请求 GitHub `gexiaosen/Farrier` 的 `releases/latest`（带 ETag 缓存），用 tag 版本与 `mygo.App.Version()` 比较，并按当前 OS/架构精确匹配 6 个规范包名之一（`farrier-<version>-macos-arm64.dmg` / `...-macos-x86_64.dmg` / `-windows-arm64.exe` / `-windows-x86_64.exe` / `-linux-arm64.AppImage` / `-linux-x86_64.AppImage`）。
+2. `Engine.UpgradeSelf` 以当前运行的 Farrier 为 `InstalledApp`（macOS `.app`、Windows NSIS、Linux AppImage），把 GitHub asset 的 `sha256` digest 带入现有 `update.Prepare` 与校验链；安装沿用 `farrier-helper`，`WaitPID` 固定为当前进程 PID。
+3. helper 启动后通过 `UpgradeOptions.OnHelperStarted` 通知 UI 退出 Farrier；helper 等到退出后替换并重新打开，失败回滚。`Engine.Scan` / `Apps` / `Check` 排除 `app.farrier.desktop`，自更新记录不写入受管应用列表和历史；关于卡显示检查状态、发现版本、进度与暂停/继续/取消。
+
 ## 8. 安全模型
 
 - **信任根是已装 App 自己**：`CFBundleIdentifier` + 现有代码签名的 team id + App 自带 `SUPublicEDKey`（在 Info.plist 里）。
@@ -259,7 +264,7 @@ Idle → Checking → UpdateAvailable → Downloading → Verifying → Ready
 - 交叉编译：`GOOS=darwin|windows|linux GOARCH=arm64|amd64 go build`
 - 打包：`scripts/build-helper.sh` 把 `farrier-helper` 按架构放到 `app/resources/darwin-arm64|darwin-amd64/bin/`，同时交叉编译 Linux/Windows arm64/amd64 静态 helper 到 `app/resources/<os>-<arch>/bin/` → `cd app && go tool mygo build -platform <targets>` 产出各平台产物；macOS 出 `farrier-<version>-arm64.dmg` / `-amd64.dmg`（发布时重命名为 `-macos-arm64.dmg` / `-macos-x86_64.dmg`），Windows 出 NSIS 安装器（重命名为 `-windows-arm64.exe` / `-windows-x86_64.exe`），Linux 通过 `linux.formats: ["appimage"]` 出 `farrier-<version>-linux-<arch>.AppImage`（`amd64` 文件名即 `x86_64`）
 - CI：`ci.yml`（gofmt / go mod tidy / go vet / `mygo vet` / `go test ./...` / 三端六架构交叉编译 / macOS arm64+amd64 打包冒烟并校验 `LSMinimumSystemVersion`）；`release.yml` 在 push `v*.*.*` 时校验 tag == `app/mygo.json` version → 并行构建 macOS（导入证书、`mygo build -sign`、核对每包单架构/版本/最低系统版本/`codesign`/DR）、Windows（arm64/amd64 PE 架构与 subsystem 10.0 校验、NSIS 安装器）、Linux（arm64/amd64 AppImage 架构校验、amd64 Xvfb 冒烟）→ 只上传 6 个单文件安装包到 draft Release
-- 发布说明：`docs/releases/v<version>.md`（当前版本 `v0.0.1.md`，含「未公证，首次打开需右键 → 打开」）；Release 发布前人工检查 draft
+- 发布说明：`docs/releases/v<version>.md`（当前版本 `v0.0.2.md`，含「未公证，首次打开需右键 → 打开」）；Release 发布前人工检查 draft
 - 版本：SemVer；0.x 阶段每 minor 约两周
 - 仓库 `farrier`，LICENSE = GPL-3.0，源文件头 `SPDX-License-Identifier: GPL-3.0-or-later`
 

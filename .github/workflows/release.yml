@@ -6,7 +6,7 @@ name: Release
 #   - Windows 10 1809+ arm64 and x86_64 NSIS installers
 #   - Linux with GTK 4.14+ arm64 and x86_64 AppImages
 # Six single-file packages are uploaded to a draft GitHub Release for review.
-#   git tag v0.0.1 && git push origin v0.0.1
+#   git tag v0.0.2 && git push origin v0.0.2
 on:
   push:
     tags: ['v*.*.*']
