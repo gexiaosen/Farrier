@@ -263,7 +263,9 @@ func (a *app) settingsStatusItem(ic *ui.SVG, title string, detail func() string,
 }
 
 // settingsAboutCard holds the version, diagnostics actions and—only when
-// something is wrong—the checks that need attention. There is no full
+// something is wrong—the checks that need attention. Farrier's own update
+// status and action live inline in the header instead of a separate inset
+// card, so the About card stays a single calm surface. There is no full
 // self-check list to expand.
 func (a *app) settingsAboutCard() {
 	settingsCard(icoMark, "关于与诊断", func() {
@@ -271,8 +273,12 @@ func (a *app) settingsAboutCard() {
 			ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(12), s.Align(s.Center))).Children(func() {
 				a.emblem(34)
 				ui.Column().Style(s.Of(s.Grow(1), s.MinWidth(0), s.Gap(2))).Children(func() {
-					ui.Text(a.aboutTitle()).Style(s.Of(s.FontSize(lucentType.Body), s.FontWeight(s.Semibold), s.TextColor(cInkPrimary)))
-					ui.Text("GPL-3.0-or-later").Style(styleCaption)
+					ui.Row().Style(s.Of(s.Gap(8), s.Align(s.Center))).Children(func() {
+						ui.Text(a.aboutTitle()).Style(s.Of(s.FontSize(lucentType.Body), s.FontWeight(s.Semibold), s.TextColor(cInkPrimary)))
+						a.selfUpdateBadge()
+					})
+					ui.Text(func() string { return a.aboutSubtitle() }).
+						Style(s.Of(styleCaption, s.SingleLine(true)))
 				})
 				ui.Row().Style(s.Of(s.Gap(6), s.Align(s.Center))).Children(func() {
 					ui.Button("").Label("复制诊断信息").Style(btnSecondary, s.Height(30)).OnClick(a.copyDiagnostics).Children(func() {
@@ -287,9 +293,10 @@ func (a *app) settingsAboutCard() {
 						ui.Icon(icoExternal).Style(s.Width(13), s.Height(13))
 						ui.Text("GitHub 仓库").Style(s.NoWrap(true))
 					})
+					a.selfUpdateHeaderButton()
 				})
 			})
-			a.settingsSelfUpdateRow()
+			a.selfUpdateStatus()
 			ui.Show(func() bool { return len(a.settingsIssues()) > 0 }, func() {
 				ui.Column().Style(s.Of(
 					s.Width(s.Fill), s.Padding(10, lucentDensity.ControlGap), s.Gap(9),
@@ -346,6 +353,16 @@ func (a *app) aboutTitle() string {
 		return "Farrier 开发构建"
 	}
 	return "Farrier " + a.version
+}
+
+// aboutSubtitle keeps the license and the one-line self-update status on the
+// same caption line, so update feedback never needs a second title row.
+func (a *app) aboutSubtitle() string {
+	line := "GPL-3.0-or-later"
+	if summary := a.selfUpdateSummary(); summary != "" {
+		line += " · " + summary
+	}
+	return line
 }
 
 func (a *app) openSettings() {

@@ -245,136 +245,187 @@ func (a *app) selfUpdateActionAvailable() bool {
 	return a.selfUpdate.Get().Available && strings.TrimSpace(a.version) != ""
 }
 
-func (a *app) selfUpdateDetail() string {
-	id := engine.SelfBundleID
-	st := a.selfUpdate.Get()
+// selfUpdateSummary is the quiet one-line status appended to the About
+// subtitle. Available updates get a compact badge beside the title instead,
+// and errors, failures and active progress have their own inline row below
+// the header so this line stays short.
+func (a *app) selfUpdateSummary() string {
 	if strings.TrimSpace(a.version) == "" {
 		return "开发构建不支持自更新"
 	}
-	if a.selfChecking.Get() {
-		return "正在检查新版本…"
+	if a.selfChecking.Get() || a.selfUpdateActive() || a.selfUpdateFailed() {
+		return ""
 	}
-	if act := a.lookupActValue(id); act.Stage != "" {
-		switch act.Stage {
-		case "installing":
-			return "正在安装，Farrier 即将退出并重新打开…"
-		case "paused":
-			return "下载已暂停"
-		case "downloading", "pausing":
-			return "正在下载新版本…"
-		case "verifying":
-			return "校验通过，准备安装…"
-		case "queued":
-			return "等待更新…"
-		case "canceling", "canceled":
-			return "正在取消…"
-		case "failed":
-			return "更新未完成"
-		}
-	}
-	if st.Err != "" {
-		return "检查失败：" + friendlyError(st.Err)
-	}
-	if st.Available {
-		if st.Size > 0 {
-			return "发现新版本 " + st.Latest + " · " + sizeLabel(st.Size)
-		}
-		return "发现新版本 " + st.Latest
+	st := a.selfUpdate.Get()
+	if st.Err != "" || st.Available {
+		return ""
 	}
 	if st.Checked {
-		return "当前 " + a.version + " · 已是最新"
+		return "已是最新"
 	}
-	return "检查 Farrier 新版本"
+	return ""
 }
 
-// settingsSelfUpdateRow is the compact self-update card inside Settings →
-// About. It reuses the same progress bar, stage names and pause/cancel
-// controls as the managed app detail pane.
-func (a *app) settingsSelfUpdateRow() {
+// selfUpdateBadge marks an available update right beside the version number,
+// leaving the license/status caption short enough never to truncate.
+func (a *app) selfUpdateBadge() {
+	ui.Show(func() bool { return a.selfUpdateIdle() && a.selfUpdateActionAvailable() }, func() {
+		ui.Row().Style(s.Of(
+			s.Height(22), s.Padding(0, 8), s.Radius(999), s.Align(s.Center),
+			s.Background(cPositiveFill), s.TextColor(cPositiveOn),
+		)).Children(func() {
+			ui.Text(func() string { return "可更新 " + a.selfUpdate.Get().Latest }).
+				Style(s.Of(s.FontSize(lucentType.Caption), s.FontWeight(s.Medium), s.NoWrap(true)))
+		})
+	})
+}
+
+// selfUpdateError is the check failure shown below the About header; the
+// header action stays available so the user can retry immediately.
+func (a *app) selfUpdateError() string {
+	st := a.selfUpdate.Get()
+	if a.selfChecking.Get() || st.Err == "" {
+		return ""
+	}
+	return "检查失败：" + friendlyError(st.Err)
+}
+
+// selfUpdateHeaderButton is the last action in the About header: a quiet
+// "检查更新" pill normally, a single primary "立即更新" when a new release is
+// known, and the state placeholder ("更新中…" / "重试") during an upgrade.
+// Keeping the slot filled with one fixed-width pill stops the neighbouring
+// diagnostics buttons from jumping as the state changes.
+func (a *app) selfUpdateHeaderButton() {
+	ui.Show(func() bool { return a.selfUpdateIdle() && a.selfUpdateActionAvailable() }, func() {
+		ui.Button("").Label("立即更新").Tooltip("下载并安装 Farrier 新版本，完成后自动重新打开").
+			Disabled(func() bool { return a.busy.Get() || a.checking.Get() || a.selfChecking.Get() }).
+			Style(btnPrimaryStyle, s.Height(30), s.Width(100)).OnClick(a.startSelfUpgrade).Children(func() {
+			ui.Icon(icoTray).Style(s.Width(13), s.Height(13))
+			ui.Text("立即更新").Style(s.NoWrap(true))
+		})
+	})
+	ui.Show(func() bool { return a.selfUpdateIdle() && !a.selfUpdateActionAvailable() }, func() {
+		ui.Button("").Label(func() string {
+			if a.selfChecking.Get() {
+				return "检查中…"
+			}
+			return "检查更新"
+		}).Tooltip("检查 Farrier 自己的新版本").
+			Disabled(func() bool {
+				return a.selfChecking.Get() || a.busy.Get() || strings.TrimSpace(a.version) == ""
+			}).
+			Style(btnSecondary, s.Height(30), s.Width(100)).
+			OnClick(func() { a.startSelfCheck(true) }).Children(func() {
+			ui.Show(func() bool { return a.selfChecking.Get() },
+				func() { ui.Spinner().Style(s.Width(13), s.Height(13)) },
+				func() { ui.Icon(icoRefresh).Style(s.Width(13), s.Height(13)) })
+			ui.Text(func() string {
+				if a.selfChecking.Get() {
+					return "检查中…"
+				}
+				return "检查更新"
+			}).Style(s.NoWrap(true))
+		})
+	})
+	ui.Show(func() bool { return !a.selfUpdateIdle() }, func() {
+		id := engine.SelfBundleID
+		ui.Button("").Label(func() string { return a.selfUpdateActiveLabel() }).
+			Disabled(func() bool {
+				return !a.selfUpdateFailed() || a.busy.Get() || a.checking.Get() || a.selfChecking.Get()
+			}).
+			Style(btnSecondary, s.Height(30), s.Width(100)).
+			OnClick(a.startSelfUpgrade).Children(func() {
+			ui.Show(func() bool {
+				return !a.selfUpdateFailed() && a.actStage(id) != "paused"
+			}, func() { ui.Spinner().Style(s.Width(13), s.Height(13)) })
+			ui.Show(a.selfUpdateFailed, func() {
+				ui.Icon(icoRefresh).Style(s.Width(13), s.Height(13))
+			})
+			ui.Show(func() bool {
+				return !a.selfUpdateFailed() && a.actStage(id) == "paused"
+			}, func() {
+				ui.Icon(icoPause).Style(s.Width(13), s.Height(13))
+			})
+			ui.Text(func() string { return a.selfUpdateActiveLabel() }).Style(s.NoWrap(true))
+		})
+	})
+}
+
+// selfUpdateActiveLabel names the header pill while an update is running or
+// has failed: paused reads as paused instead of spinning, failed offers retry.
+func (a *app) selfUpdateActiveLabel() string {
+	if a.selfUpdateFailed() {
+		return "重试"
+	}
+	if a.actStage(engine.SelfBundleID) == "paused" {
+		return "已暂停"
+	}
+	return "更新中…"
+}
+
+// selfUpdateStatus is the inline detail beneath the About header. It only
+// appears for real feedback—download progress, a failed check or a failed
+// install—and uses no extra card or title row, so the About surface stays
+// one piece.
+func (a *app) selfUpdateStatus() {
 	id := engine.SelfBundleID
-	ui.Column().Style(s.Of(
-		s.Width(s.Fill), s.Padding(12), s.Gap(10),
-		s.Radius(lucentRadius.Tile), s.Background(cSurfaceSoft),
-		s.BorderWidth(1), s.BorderColor(cHairline),
-	)).Children(func() {
-		ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(12), s.Align(s.Center))).Children(func() {
-			ui.Column().Style(s.Of(s.Grow(1), s.MinWidth(0), s.Gap(2))).Children(func() {
-				ui.Text("Farrier 自更新").Style(s.Of(s.FontSize(lucentType.Body), s.FontWeight(s.Semibold), s.TextColor(cInkPrimary)))
-				ui.Text(func() string { return a.selfUpdateDetail() }).
-					Style(s.Of(s.FontSize(lucentType.Caption), s.TextColor(cInkSecondary)))
-			})
-			ui.Show(a.selfUpdateIdle, func() {
-				ui.Show(a.selfUpdateActionAvailable, func() {
-					ui.Button("立即更新").Tooltip("下载并安装 Farrier 新版本，完成后自动重新打开").
-						Disabled(func() bool { return a.busy.Get() || a.checking.Get() || a.selfChecking.Get() }).
-						Style(btnPrimaryStyle, s.Height(30)).OnClick(a.startSelfUpgrade)
+	ui.Show(a.selfUpdateActive, func() {
+		ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(8))).Children(func() {
+			ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(8), s.Align(s.Center))).Children(func() {
+				ui.Text(func() string { return a.actStageText(id) }).
+					Style(s.Of(s.FontSize(lucentType.Caption), s.TextColor(cInkSecondary), s.Grow(1)))
+				ui.Show(func() bool { return a.actPercentOnly(id) != "" }, func() {
+					ui.Text(func() string { return a.actPercentText(id) }).
+						Style(s.Of(s.FontSize(lucentType.Caption), s.TextColor(cInkSecondary), s.NoWrap(true), s.FontFeatures("tnum")))
 				})
-				ui.Show(func() bool { return !a.selfUpdateActionAvailable() }, func() {
-					ui.Button(func() string {
-						if a.selfChecking.Get() {
-							return "检查中…"
-						}
-						return "检查更新"
-					}).Tooltip("检查 Farrier 自己的新版本").
-						Disabled(func() bool { return a.selfChecking.Get() || a.busy.Get() || strings.TrimSpace(a.version) == "" }).
-						Style(btnSecondary, s.Height(30)).
-						OnClick(func() { a.startSelfCheck(true) })
+			})
+			ui.ProgressBar(func() float64 { return a.actFraction(id) }).
+				Style(s.Of(s.Width(s.Fill), s.Height(6), s.Radius(3), s.Background(cHairline))).
+				Label("Farrier 更新进度")
+			ui.Show(func() bool {
+				switch a.actStage(id) {
+				case "downloading", "paused", "queued", "verifying":
+					return true
+				}
+				return false
+			}, func() {
+				ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(8), s.Align(s.Center))).Children(func() {
+					ui.Show(func() bool { return a.actStage(id) == "downloading" }, func() {
+						ui.Button("暂停").Tooltip("暂停下载，已下载的部分会保留").
+							Style(btnSecondary, s.Height(30)).OnClick(func() { a.pauseUpgrade(id) })
+					})
+					ui.Show(func() bool { return a.actStage(id) == "paused" }, func() {
+						ui.Button("继续下载").Tooltip("从上次停下的位置继续下载").
+							Style(btnSecondary, s.Height(30)).OnClick(func() { a.resumeUpgrade(id) })
+					})
+					ui.Button("取消更新").Tooltip("取消这次更新并清理临时文件").
+						Style(btnSecondary, s.Height(30)).OnClick(func() { a.cancelUpgrade(id) })
+					ui.Spacer()
 				})
 			})
 		})
+	})
 
-		ui.Show(a.selfUpdateActive, func() {
-			ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(8))).Children(func() {
-				ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(8), s.Align(s.Center))).Children(func() {
-					ui.Text(func() string { return a.actStageText(id) }).
-						Style(s.Of(s.FontSize(lucentType.Caption), s.TextColor(cInkSecondary), s.Grow(1)))
-					ui.Show(func() bool { return a.actPercentOnly(id) != "" }, func() {
-						ui.Text(func() string { return a.actPercentText(id) }).
-							Style(s.Of(s.FontSize(lucentType.Caption), s.TextColor(cInkSecondary), s.NoWrap(true), s.FontFeatures("tnum")))
-					})
-				})
-				ui.ProgressBar(func() float64 { return a.actFraction(id) }).
-					Style(s.Of(s.Width(s.Fill), s.Height(8), s.Radius(4), s.Background(cHairline))).
-					Label("Farrier 更新进度")
-				ui.Show(func() bool {
-					switch a.actStage(id) {
-					case "downloading", "paused", "queued", "verifying":
-						return true
-					}
-					return false
-				}, func() {
-					ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(8), s.Align(s.Center))).Children(func() {
-						ui.Show(func() bool { return a.actStage(id) == "downloading" }, func() {
-							ui.Button("暂停").Tooltip("暂停下载，已下载的部分会保留").
-								Style(btnSecondary, s.Height(30)).OnClick(func() { a.pauseUpgrade(id) })
-						})
-						ui.Show(func() bool { return a.actStage(id) == "paused" }, func() {
-							ui.Button("继续下载").Tooltip("从上次停下的位置继续下载").
-								Style(btnSecondary, s.Height(30)).OnClick(func() { a.resumeUpgrade(id) })
-						})
-						ui.Button("取消更新").Tooltip("取消这次更新并清理临时文件").
-							Style(btnSecondary, s.Height(30)).OnClick(func() { a.cancelUpgrade(id) })
-						ui.Spacer()
-					})
-				})
-			})
-		})
+	ui.Show(func() bool {
+		return !a.selfUpdateActive() && !a.selfUpdateFailed() && a.selfUpdateError() != ""
+	}, func() {
+		ui.Text(func() string { return a.selfUpdateError() }).
+			Style(s.Of(s.FontSize(lucentType.Caption), s.TextColor(cNegative)))
+	})
 
-		ui.Show(a.selfUpdateFailed, func() {
-			ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(8))).Children(func() {
-				ui.Text(func() string {
-					msg := friendlyError(a.actErr(id))
-					if msg == "" {
-						msg = "更新没有完成，请稍后重试。"
-					}
-					return msg
-				}).Style(s.Of(s.FontSize(lucentType.Caption), s.TextColor(cNegative)))
+	ui.Show(a.selfUpdateFailed, func() {
+		ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(8))).Children(func() {
+			ui.Text(func() string {
+				msg := friendlyError(a.actErr(id))
+				if msg == "" {
+					msg = "更新没有完成，请稍后重试。"
+				}
+				return msg
+			}).Style(s.Of(s.FontSize(lucentType.Caption), s.TextColor(cNegative)))
+			ui.Show(func() bool { return a.actCanContinue(id) }, func() {
 				ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(8), s.Align(s.Center))).Children(func() {
-					ui.Button("重试").Style(btnSecondary, s.Height(30)).OnClick(a.startSelfUpgrade)
-					ui.Show(func() bool { return a.actCanContinue(id) }, func() {
-						ui.Button("继续安装…").Tooltip("跳过身份连续性检查，继续安装 Farrier 更新").
-							Style(btnSecondary, s.Height(30)).OnClick(func() { a.askContinueUpgrade(id) })
-					})
+					ui.Button("继续安装…").Tooltip("跳过身份连续性检查，继续安装 Farrier 更新").
+						Style(btnSecondary, s.Height(30)).OnClick(func() { a.askContinueUpgrade(id) })
 					ui.Spacer()
 				})
 			})

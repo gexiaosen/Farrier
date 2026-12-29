@@ -93,22 +93,22 @@ func TestSettingsSelfUpdateCheckAndInstall(t *testing.T) {
 	a.version = "0.0.2"
 	tt := newTestTester(a)
 	mustClick(t, tt, "设置")
-	waitFor(t, tt, "about card self-update row", func() bool {
-		return tt.HasText("Farrier 自更新") && tt.HasText("检查 Farrier 新版本") && tt.HasText("检查更新")
+	waitFor(t, tt, "about card self-update action", func() bool {
+		return tt.HasText("GPL-3.0-or-later") && tt.HasText("检查更新") && !tt.HasText("Farrier 自更新")
 	})
 
 	mustClick(t, tt, "检查更新")
 	waitFor(t, tt, "self check result", func() bool {
-		return fb.selfChecks == 1 && tt.HasText("发现新版本 0.0.3 · 12.3 MB") && tt.HasText("立即更新")
+		return fb.selfChecks == 1 && tt.HasText("可更新 0.0.3") && tt.HasText("立即更新")
 	})
 
 	mustClick(t, tt, "立即更新")
 	waitFor(t, tt, "self update downloading", func() bool {
-		return tt.HasText("正在下载新版本…") && tt.HasText("正在下载…") && tt.HasText("40% · 5.0 MB / 12.3 MB")
+		return tt.HasText("正在下载…") && tt.HasText("40% · 5.0 MB / 12.3 MB")
 	})
 	close(release)
 	waitFor(t, tt, "self update finished", func() bool {
-		return fb.selfUpgrades == 1 && !a.busy.Peek() && tt.HasText("当前 0.0.2 · 已是最新")
+		return fb.selfUpgrades == 1 && !a.busy.Peek() && tt.HasText("已是最新")
 	})
 	if quitCalls.Load() != 1 {
 		t.Errorf("quit calls = %d, want 1", quitCalls.Load())
