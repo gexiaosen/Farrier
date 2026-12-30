@@ -196,6 +196,16 @@ func TestNormalizeTag(t *testing.T) {
 		{"vNext", "vNext"},
 		{"", ""},
 		{" v0.8.1 ", "0.8.1"},
+		// Product-prefixed tags: the version is the trailing part.
+		{"spektralab-v2.5.0", "2.5.0"},
+		{"SpektraLab-v2.5.0-beta.1", "2.5.0-beta.1"},
+		{"app_v1.0.2", "1.0.2"},
+		{"tool/1.4", "1.4"},
+		{"release-2.4.1", "2.4.1"},
+		// No trailing dotted version: left alone.
+		{"nightly", "nightly"},
+		{"release-2", "release-2"},
+		{"20261226", "20261226"},
 	} {
 		if got := NormalizeTag(tt.in); got != tt.want {
 			t.Errorf("NormalizeTag(%q) = %q, want %q", tt.in, got, tt.want)

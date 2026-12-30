@@ -140,3 +140,20 @@ func TestNormalizedFixesUnknownAppearance(t *testing.T) {
 		t.Fatalf("appearance = %q, want light", got)
 	}
 }
+
+func TestDownloadConnectionsSnapToOfferedThreads(t *testing.T) {
+	if got := DownloadThreadOptions; len(got) != 7 || got[0] != 1 || got[6] != 64 {
+		t.Fatalf("DownloadThreadOptions = %v, want 1 2 4 8 16 32 64", got)
+	}
+	cases := map[int]int{0: DefaultDownloadConnections, 1: 1, 2: 2, 4: 4, 8: 8, 16: 16, 32: 32, 64: 64, 3: 2, 10: 8, 100: 64}
+	for in, want := range cases {
+		if got := (Settings{DownloadConnections: in}).DownloadThreads(); got != want {
+			t.Errorf("DownloadThreads(%d) = %d, want %d", in, got, want)
+		}
+	}
+	for in, want := range map[int]int{0: 0, 1: 1, 64: 64, 10: 8, 3: 2, -1: 0, 65: 0} {
+		if got := (Settings{DownloadConnections: in}).Normalized().DownloadConnections; got != want {
+			t.Errorf("Normalized(%d).DownloadConnections = %d, want %d", in, got, want)
+		}
+	}
+}

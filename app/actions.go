@@ -4,10 +4,8 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/gexiaosen/farrier/internal/check"
@@ -72,46 +70,6 @@ type upgradeRun struct {
 	cancel context.CancelCauseFunc
 }
 
-// batchControl carries the pause/cancel flags shared by the batch goroutine
-// and the window handlers. wake is a one-slot channel used while paused.
-type batchControl struct {
-	mu       sync.Mutex
-	paused   bool
-	canceled bool
-	wake     chan struct{}
-}
-
-func newBatchControl() *batchControl {
-	return &batchControl{wake: make(chan struct{}, 1)}
-}
-
-func (b *batchControl) setPaused(v bool) {
-	b.mu.Lock()
-	b.paused = v
-	b.mu.Unlock()
-	b.signal()
-}
-
-func (b *batchControl) cancel() {
-	b.mu.Lock()
-	b.canceled = true
-	b.mu.Unlock()
-	b.signal()
-}
-
-func (b *batchControl) signal() {
-	select {
-	case b.wake <- struct{}{}:
-	default:
-	}
-}
-
-func (b *batchControl) snapshot() (paused, canceled bool) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.paused, b.canceled
-}
-
 func (a *app) beginRun(id string) (*upgradeRun, context.Context) {
 	ctx, cancel := context.WithCancelCause(context.Background())
 	run := &upgradeRun{id: id, cancel: cancel}
@@ -149,16 +107,46 @@ func (a *app) cancelActive(id string, cause error) bool {
 	return true
 }
 
-func (a *app) setBatch(bc *batchControl) {
+// setQueue publishes the active batch queue so window handlers can drive it.
+func (a *app) setQueue(q engine.QueueHandle) {
 	a.runMu.Lock()
-	a.batch = bc
+	a.queue = q
 	a.runMu.Unlock()
 }
 
-func (a *app) currentBatch() *batchControl {
+// currentQueue returns the active download queue, nil when none is running.
+func (a *app) currentQueue() engine.QueueHandle {
 	a.runMu.Lock()
 	defer a.runMu.Unlock()
-	return a.batch
+	return a.queue
+}
+
+// queueActive reports whether a download queue is running. An upgrade click
+// may join it from another app; only Farrier's own update (busy without a
+// queue) blocks other apps.
+func (a *app) queueActive() bool { return a.currentQueue() != nil }
+
+// stageInProgress reports whether an activity stage means the app already
+// has work in flight (queued at the start of an upgrade), so its update and
+// skip actions wait for that work to end. failed, canceled and done are
+// resting states.
+func stageInProgress(st string) bool {
+	switch st {
+	case "", "failed", "canceled", "done":
+		return false
+	}
+	return true
+}
+
+// inBatch reports whether the active batch queue owns id. Main thread only.
+func (a *app) inBatch(id string) bool { return a.batchIDs[id] }
+
+// markBatchID records that the active batch queue now owns id. Main thread only.
+func (a *app) markBatchID(id string) {
+	if a.batchIDs == nil {
+		a.batchIDs = map[string]bool{}
+	}
+	a.batchIDs[id] = true
 }
 
 // startUpgrade upgrades one app in the background. Call it on the main
@@ -184,7 +172,7 @@ func (a *app) startUpgradeWith(id string, allowUnverifiedIdentity bool) {
 		a.startSelfUpgradeWith(allowUnverifiedIdentity)
 		return
 	}
-	if a.b == nil || a.busy.Peek() || a.checking.Peek() {
+	if a.b == nil || a.checking.Peek() {
 		return
 	}
 	if r, ok := a.peekRow(id); ok {
@@ -230,33 +218,39 @@ func (a *app) startUpgradeWith(id string, allowUnverifiedIdentity bool) {
 	if !ok {
 		return
 	}
-	a.busy.Set(true)
-	a.notice.Set("")
-	a.setAct(id, activity{Stage: "queued"})
-	run, ctx := a.beginRun(id)
-	go func() {
-		res, err := a.b.Upgrade(ctx, target, engine.UpgradeOptions{
-			Relaunch:                a.relaunchEnabled(),
-			Wait:                    upgradeWait,
-			AllowUnverifiedIdentity: allowUnverifiedIdentity,
-			KeepBackups:             a.keepBackups.Peek(),
-			Progress:                func(p engine.Progress) { a.post(func() { a.applyProgress(id, p) }) },
-		})
-		a.endRun(run)
-		a.post(func() {
-			a.busy.Set(false)
-			a.finishUpgrade(id, target.Name, res, err)
-		})
-	}()
+	// Every upgrade goes through a queue. While one is running, another app
+	// simply joins it: it takes a place at the tail and starts downloading as
+	// soon as a download slot frees up, instead of being refused because
+	// something else is updating.
+	if q := a.currentQueue(); q != nil {
+		if a.batchState.Peek() == "canceling" || a.inBatch(id) {
+			return
+		}
+		if q.Enqueue([]model.InstalledApp{target}) > 0 {
+			a.markBatchID(id)
+			a.setAct(id, activity{Stage: "queued"})
+		}
+		return
+	}
+	if a.busy.Peek() {
+		return // Farrier's own update is running outside the queue
+	}
+	a.runQueue([]model.InstalledApp{target}, false)
 }
 
-// pauseUpgrade pauses a single app's download; the partial file is kept so
-// 「继续下载」 resumes it with a Range request.
+// pauseUpgrade pauses one app's download in the active queue; the partial
+// file is kept so 「继续下载」 resumes it with a Range request. Farrier's own
+// update runs outside the queue and is paused through its run context.
 func (a *app) pauseUpgrade(id string) {
 	if a.b == nil {
 		return
 	}
 	if a.actFor(id).Stage != "downloading" {
+		return
+	}
+	if q := a.currentQueue(); q != nil && id != engine.SelfBundleID {
+		// The queue reports pausing → paused itself through OnChange.
+		q.Pause(id)
 		return
 	}
 	if !a.cancelActive(id, engine.ErrPaused) {
@@ -270,21 +264,36 @@ func (a *app) pauseUpgrade(id string) {
 	})
 }
 
-// resumeUpgrade resumes a paused single-app download.
+// resumeUpgrade resumes a paused download from where it stopped.
 func (a *app) resumeUpgrade(id string) {
-	if a.b == nil || a.busy.Peek() || a.checking.Peek() {
+	if a.b == nil || a.checking.Peek() {
+		return
+	}
+	if q := a.currentQueue(); q != nil && id != engine.SelfBundleID {
+		q.Resume(id)
+		return
+	}
+	if a.busy.Peek() {
 		return
 	}
 	a.startUpgradeWith(id, false)
 }
 
-// cancelUpgrade cancels a running or paused single-app update and removes
-// its cached partial download.
+// cancelUpgrade cancels a running or paused update and removes its cached
+// partial download. Installing is not interruptible.
 func (a *app) cancelUpgrade(id string) {
 	if a.b == nil {
 		return
 	}
 	act := a.actFor(id)
+	if id != engine.SelfBundleID {
+		if q := a.currentQueue(); q != nil {
+			// The queue decides whether the task can still stop and reports
+			// canceling → canceled itself.
+			q.Cancel(id)
+			return
+		}
+	}
 	if act.Stage == "paused" {
 		_, _ = a.b.CleanAppCache(id)
 		a.setAct(id, activity{})
@@ -307,50 +316,11 @@ func (a *app) cancelUpgrade(id string) {
 	}
 }
 
-// finishUpgrade records the outcome of one upgrade on the main thread.
-func (a *app) finishUpgrade(id, name string, res engine.UpgradeResult, err error) {
-	if errors.Is(err, engine.ErrPaused) {
-		prev := a.actFor(id)
-		a.setAct(id, activity{Stage: "paused", Done: prev.Done, Total: prev.Total})
-		a.reload()
-		a.drainPendingContinue()
-		return
-	}
-	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-		a.setAct(id, activity{})
-		a.reload()
-		if a.ctx != nil {
-			a.ctx.Toast("已取消更新 " + name)
-		}
-		a.drainPendingContinue()
-		return
-	}
-	if err != nil {
-		msg := res.Error
-		if msg == "" {
-			msg = err.Error()
-		}
-		canContinue := res.Checks != nil && res.Checks.AdHocIdentityRefusal()
-		a.setAct(id, activity{Stage: "failed", Err: friendlyError(msg), CanContinue: canContinue})
-		a.reload()
-		a.drainPendingContinue()
-		return
-	}
-	a.setAct(id, activity{})
-	a.reload()
-	if a.ctx != nil {
-		if res.UpToDate {
-			a.ctx.Toast(name + " 已是最新")
-		} else {
-			a.ctx.Toast("已更新 " + name + " → " + res.To)
-		}
-	}
-	a.drainPendingContinue()
-}
-
-// startUpgradeAll upgrades every app with a pending update, one after
-// another, in the background. A failure on one app does not stop the rest.
-// The whole queue can be paused, resumed and cancelled.
+// startUpgradeAll upgrades every app with a pending update through one
+// engine queue: up to the configured number of apps download at the same
+// time, verification runs one at a time and installs run strictly one after
+// another in row order. A failure on one app does not stop the rest. The
+// whole queue can be paused, resumed and cancelled.
 func (a *app) startUpgradeAll() {
 	if a.b == nil || a.busy.Peek() || a.checking.Peek() {
 		return
@@ -379,205 +349,227 @@ func (a *app) startUpgradeAll() {
 			apps = append(apps, app)
 		}
 	}
-	relaunch := a.relaunchEnabled()
-	keepBackups := a.keepBackups.Peek()
-	bc := newBatchControl()
-	a.setBatch(bc)
+	a.runQueue(apps, true)
+}
+
+// runQueue creates a fresh download queue, hands it the apps and starts it.
+// batch marks an 「全部更新」 run, which shows the global 暂停全部 / 取消全部
+// controls. A single-app click also runs through a queue (without those
+// header controls) so other apps can join it while it downloads.
+func (a *app) runQueue(apps []model.InstalledApp, batch bool) {
+	st := a.b.Settings()
+	var q engine.QueueHandle
+	q = a.b.NewQueue(engine.QueueOptions{
+		Relaunch:    a.relaunchEnabled(),
+		Wait:        upgradeWait,
+		KeepBackups: a.keepBackups.Peek(),
+		Downloads:   st.ConcurrentDownloads(),
+		Connections: st.DownloadThreads(),
+		OnChange: func(t engine.QueueTask) {
+			a.post(func() { a.applyQueueTask(q, t) })
+		},
+	})
+	if q.Enqueue(apps) == 0 {
+		return
+	}
+	a.actRev = map[string]uint64{}
+	a.batchIDs = map[string]bool{}
+	for _, app := range apps {
+		a.batchIDs[app.BundleID] = true
+	}
+	a.setQueue(q)
 	a.busy.Set(true)
-	a.batchState.Set("running")
+	if batch {
+		a.batchState.Set("running")
+	} else {
+		a.batchState.Set("")
+	}
 	a.notice.Set("")
 	a.updateAct(func(m map[string]activity) {
-		for id := range targets {
-			m[id] = activity{Stage: "queued"}
+		for _, app := range apps {
+			m[app.BundleID] = activity{Stage: "queued"}
 		}
 	})
+	q.Start()
 	go func() {
-		canceled := false
-	outer:
-		for _, target := range apps {
-			if bc.snapshotCanceled() {
-				canceled = true
-				break
-			}
-			if bc.snapshotPaused() {
-				a.post(func() { a.batchState.Set("paused") })
-				if resume, cancelNow := a.waitBatchResume(bc); !resume || cancelNow {
-					canceled = cancelNow
-					break
-				}
-				a.post(func() { a.batchState.Set("running") })
-			}
-			for {
-				if bc.snapshotCanceled() {
-					canceled = true
-					break outer
-				}
-				run, ctx := a.beginRun(target.BundleID)
-				_, err := a.b.Upgrade(ctx, target, engine.UpgradeOptions{
-					Relaunch:    relaunch,
-					Wait:        upgradeWait,
-					KeepBackups: keepBackups,
-					Progress: func(p engine.Progress) {
-						a.post(func() { a.applyProgress(target.BundleID, p) })
-					},
-				})
-				a.endRun(run)
-				if errors.Is(err, engine.ErrPaused) {
-					a.post(func() {
-						prev := a.actFor(target.BundleID)
-						a.setAct(target.BundleID, activity{Stage: "paused", Done: prev.Done, Total: prev.Total})
-						a.batchState.Set("paused")
-					})
-					resume, cancelNow := a.waitBatchResume(bc)
-					if !resume || cancelNow {
-						if cancelNow {
-							_, _ = a.b.CleanAppCache(target.BundleID)
-							a.post(func() { a.setAct(target.BundleID, activity{}) })
-						}
-						canceled = cancelNow
-						break outer
-					}
-					a.post(func() {
-						a.updateAct(func(m map[string]activity) {
-							if x, ok := m[target.BundleID]; ok && x.Stage == "paused" {
-								x.Stage = "queued"
-								m[target.BundleID] = x
-							}
-						})
-						a.batchState.Set("running")
-					})
-					continue // retry the same target and resume its .part
-				}
-				if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-					a.post(func() { a.setAct(target.BundleID, activity{}) })
-					if bc.snapshotCanceled() {
-						canceled = true
-						break outer
-					}
-					break
-				}
-				break
-			}
-		}
-		a.post(func() {
-			a.setBatch(nil)
-			a.batchState.Set("")
-			a.busy.Set(false)
-			var done, failed int
-			a.updateAct(func(m map[string]activity) {
-				for id := range targets {
-					switch m[id].Stage {
-					case "done":
-						done++
-						delete(m, id)
-					case "failed":
-						failed++
-					default:
-						delete(m, id)
-					}
-				}
-			})
-			a.reload()
-			if a.ctx != nil {
-				switch {
-				case canceled && done == 0 && failed == 0:
-					a.ctx.Toast("已取消更新")
-				case canceled:
-					a.ctx.Toast(fmt.Sprintf("已取消更新：%d 个已完成，%d 个失败", done, failed))
-				case failed > 0:
-					a.ctx.Toast(fmt.Sprintf("全部更新完成：%d 个成功，%d 个失败", done, failed))
-				default:
-					a.ctx.Toast(fmt.Sprintf("已更新 %d 个 App", done))
-				}
-			}
-			a.drainPendingContinue()
-		})
+		q.Wait()
+		a.post(func() { a.finishBatch(q) })
 	}()
 }
 
-func (b *batchControl) snapshotPaused() bool {
-	p, _ := b.snapshot()
-	return p
-}
-
-func (b *batchControl) snapshotCanceled() bool {
-	_, c := b.snapshot()
-	return c
-}
-
-func (a *app) waitBatchResume(bc *batchControl) (resume, canceled bool) {
-	for {
-		p, c := bc.snapshot()
-		if c {
-			return false, true
-		}
-		if !p {
-			return true, false
-		}
-		<-bc.wake
+// applyQueueTask folds one queue snapshot into the activity map. It runs on
+// the main thread; snapshots from a queue that is no longer the active one
+// (a late snapshot from a finished batch) and snapshots older than the last
+// applied one for the same app are dropped.
+func (a *app) applyQueueTask(q engine.QueueHandle, t engine.QueueTask) {
+	if a.currentQueue() != q {
+		return
 	}
+	if cur, ok := a.actRev[t.BundleID]; ok && t.Revision != 0 && t.Revision <= cur {
+		return
+	}
+	if a.actRev == nil {
+		a.actRev = map[string]uint64{}
+	}
+	a.actRev[t.BundleID] = t.Revision
+	id := t.BundleID
+	switch t.State {
+	case engine.TaskQueued:
+		a.setAct(id, activity{Stage: "queued"})
+	case engine.TaskChecking:
+		a.setAct(id, activity{Stage: "checking"})
+	case engine.TaskDownloading:
+		a.setAct(id, activity{Stage: "downloading", Done: t.Done, Total: t.Total})
+	case engine.TaskPausing:
+		a.setAct(id, activity{Stage: "pausing", Done: t.Done, Total: t.Total})
+	case engine.TaskPaused:
+		a.setAct(id, activity{Stage: "paused", Done: t.Done, Total: t.Total})
+	case engine.TaskVerifying:
+		a.setAct(id, activity{Stage: "verifying"})
+	case engine.TaskReady:
+		pos := t.Position
+		if a.batchState.Peek() == "" {
+			pos = 0 // a single-app queue has no install line to report
+		}
+		a.setAct(id, activity{Stage: "ready", Position: pos})
+	case engine.TaskWaitingConfirm:
+		// The ad-hoc identity gate stopped the update: reuse the failed
+		// panel with the explicit 「继续安装…」 choice.
+		a.setAct(id, activity{Stage: "failed", Err: friendlyError(t.Error), RawErr: t.Error, CanContinue: true})
+	case engine.TaskInstalling:
+		a.setAct(id, activity{Stage: "installing"})
+	case engine.TaskDone:
+		a.setAct(id, activity{Stage: "done"})
+		// The helper has already recorded the new version and cleared the
+		// pending update in the store; refresh the rows now so the finished
+		// app leaves 「可更新」 right away instead of waiting for the batch.
+		a.reload()
+	case engine.TaskFailed:
+		a.setAct(id, activity{Stage: "failed", Err: friendlyError(t.Error), RawErr: t.Error})
+	case engine.TaskCanceling:
+		a.setAct(id, activity{Stage: "canceling"})
+	case engine.TaskCanceled:
+		a.setAct(id, activity{Stage: "canceled"})
+	case engine.TaskUpToDate, engine.TaskSkipped, engine.TaskHandoff:
+		a.setAct(id, activity{})
+	}
+	a.settleBatchPause()
 }
 
-// pauseUpgradeAll pauses the batch queue: the current download stops at the
-// next byte boundary and later items wait until 「继续全部」.
+// finishBatch records the end of the batch queue on the main thread: successful
+// and cancelled apps leave the activity map, failed ones keep their error,
+// and a toast sums up what happened.
+func (a *app) finishBatch(q engine.QueueHandle) {
+	if a.currentQueue() != q {
+		return
+	}
+	wasBatch := a.batchState.Peek() != ""
+	a.setQueue(nil)
+	a.actRev = nil
+	a.batchIDs = nil
+	a.batchState.Set("")
+	a.busy.Set(false)
+	tasks := q.Tasks()
+	var done, failed, canceled int
+	a.updateAct(func(m map[string]activity) {
+		for _, t := range tasks {
+			switch t.State {
+			case engine.TaskDone:
+				done++
+				delete(m, t.BundleID)
+			case engine.TaskCanceled:
+				canceled++
+				delete(m, t.BundleID)
+			case engine.TaskFailed:
+				failed++
+				m[t.BundleID] = activity{Stage: "failed", Err: friendlyError(t.Error), RawErr: t.Error}
+			default:
+				delete(m, t.BundleID)
+			}
+		}
+	})
+	a.reload()
+	if a.ctx != nil {
+		// A one-app queue keeps the old single-upgrade toasts.
+		if !wasBatch && len(tasks) == 1 {
+			t := tasks[0]
+			switch t.State {
+			case engine.TaskDone:
+				a.ctx.Toast("已更新 " + t.Name + " → " + t.To)
+			case engine.TaskCanceled:
+				a.ctx.Toast("已取消更新 " + t.Name)
+			case engine.TaskUpToDate:
+				a.ctx.Toast(t.Name + " 已是最新")
+			}
+		} else {
+			switch {
+			case canceled > 0 && done == 0 && failed == 0:
+				a.ctx.Toast("已取消更新")
+			case canceled > 0:
+				a.ctx.Toast(fmt.Sprintf("已取消更新：%d 个已完成，%d 个失败", done, failed))
+			case failed > 0:
+				a.ctx.Toast(fmt.Sprintf("全部更新完成：%d 个成功，%d 个失败", done, failed))
+			default:
+				a.ctx.Toast(fmt.Sprintf("已更新 %d 个 App", done))
+			}
+		}
+	}
+	a.drainPendingContinue()
+}
+
+// settleBatchPause switches the header from 暂停中 to 已暂停 once no download
+// is winding down any more.
+func (a *app) settleBatchPause() {
+	if a.batchState.Peek() != "pausing" {
+		return
+	}
+	q := a.currentQueue()
+	if q == nil {
+		return
+	}
+	for _, t := range q.Tasks() {
+		switch t.State {
+		case engine.TaskChecking, engine.TaskDownloading, engine.TaskPausing:
+			return
+		}
+	}
+	a.batchState.Set("paused")
+}
+
+// pauseUpgradeAll pauses the batch queue: downloads stop at the next byte
+// boundary and keep their partial files, while queued apps and ready installs
+// wait for 「继续全部」. An install already handed to the helper completes.
 func (a *app) pauseUpgradeAll() {
-	bc := a.currentBatch()
-	if bc == nil {
+	q := a.currentQueue()
+	if q == nil {
 		return
 	}
-	bc.setPaused(true)
+	q.PauseAll()
 	a.batchState.Set("pausing")
-	run := a.currentRun()
-	if run == nil {
-		return
-	}
-	if act := a.actFor(run.id); act.Stage == "downloading" {
-		if a.cancelActive(run.id, engine.ErrPaused) {
-			a.updateAct(func(m map[string]activity) {
-				if x, ok := m[run.id]; ok && x.Stage == "downloading" {
-					x.Stage = "pausing"
-					m[run.id] = x
-				}
-			})
-		}
-	}
+	a.settleBatchPause()
 }
 
-// resumeUpgradeAll resumes the paused batch queue, including the current
-// item's partial download.
+// resumeUpgradeAll continues everything pauseUpgradeAll paused, including
+// partial downloads from where they stopped.
 func (a *app) resumeUpgradeAll() {
-	bc := a.currentBatch()
-	if bc == nil {
+	q := a.currentQueue()
+	if q == nil {
 		return
 	}
-	bc.setPaused(false)
+	q.ResumeAll()
 	a.batchState.Set("running")
 }
 
-// cancelUpgradeAll cancels the batch queue and the current item if it has
-// not reached the installation step. Installation already handed to the
-// helper is allowed to finish; the remaining queue is cleared.
+// cancelUpgradeAll cancels the batch queue: everything that has not started
+// installing is cancelled and its cached downloads cleaned; an install in
+// flight is allowed to finish.
 func (a *app) cancelUpgradeAll() {
-	bc := a.currentBatch()
-	if bc == nil {
+	q := a.currentQueue()
+	if q == nil {
 		return
 	}
-	bc.cancel()
 	a.batchState.Set("canceling")
-	run := a.currentRun()
-	if run == nil {
-		return
-	}
-	if act := a.actFor(run.id); act.Stage != "installing" && act.Stage != "paused" {
-		if a.cancelActive(run.id, context.Canceled) {
-			a.updateAct(func(m map[string]activity) {
-				if x, ok := m[run.id]; ok && x.Stage != "installing" {
-					x.Stage = "canceling"
-					m[run.id] = x
-				}
-			})
-		}
-	}
+	q.CancelAll()
 }
 
 // applyProgress folds one engine progress report into the activity map.
@@ -604,9 +596,9 @@ func (a *app) applyProgress(id string, p engine.Progress) {
 		a.setAct(id, activity{Stage: "canceled"})
 	case engine.StagePrepareFailed:
 		canContinue := p.Prepared != nil && p.Prepared.Report != nil && p.Prepared.Report.AdHocIdentityRefusal()
-		a.setAct(id, activity{Stage: "failed", Err: friendlyError(p.Error), CanContinue: canContinue})
+		a.setAct(id, activity{Stage: "failed", Err: friendlyError(p.Error), RawErr: p.Error, CanContinue: canContinue})
 	case engine.StageFailed, engine.StageCheckFailed, engine.StageInstallFailed:
-		a.setAct(id, activity{Stage: "failed", Err: friendlyError(p.Error)})
+		a.setAct(id, activity{Stage: "failed", Err: friendlyError(p.Error), RawErr: p.Error})
 	}
 }
 
@@ -630,6 +622,13 @@ func (a *app) confirmContinueUpgrade() {
 	id := a.forceTarget.Peek()
 	a.forceAsk.Set(false)
 	if id == "" {
+		return
+	}
+	// The task is waiting at the ad-hoc gate inside the running batch queue:
+	// it re-verifies with the identity gate downgraded and rejoins the
+	// install line right where it stands.
+	if q := a.currentQueue(); q != nil {
+		q.Confirm(id)
 		return
 	}
 	if a.busy.Peek() || a.checking.Peek() {
@@ -658,9 +657,16 @@ func (a *app) drainPendingContinue() {
 	a.startUpgradeWith(id, true)
 }
 
+// skipBlocked reports whether the skip actions must stay disabled for id: a
+// check is running, or the app itself has work in flight. A busy upgrade of
+// another app does not block skipping.
+func (a *app) skipBlocked(id string) bool {
+	return a.checking.Peek() || stageInProgress(a.actFor(id).Stage)
+}
+
 // skipRow remembers that the pending update of a row is skipped.
 func (a *app) skipRow(r row) {
-	if a.b == nil || a.busy.Peek() {
+	if a.b == nil || a.skipBlocked(r.BundleID) {
 		return
 	}
 	if _, err := a.b.Skip(r.BundleID); err != nil {
@@ -675,7 +681,7 @@ func (a *app) skipRow(r row) {
 
 // clearSkipRow offers the pending update of a skipped row again.
 func (a *app) clearSkipRow(r row) {
-	if a.b == nil || a.busy.Peek() {
+	if a.b == nil || a.skipBlocked(r.BundleID) {
 		return
 	}
 	if err := a.b.ClearSkip(r.BundleID); err != nil {

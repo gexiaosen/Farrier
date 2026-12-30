@@ -4,6 +4,7 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -49,13 +50,16 @@ func (a *app) detailHero(r row) {
 			a.statusBadge(r)
 		})
 
-		// Both version columns keep the same fixed width and centre their
-		// contents; with equal gaps around the arrow it always sits at the
-		// visual midpoint of the two version blocks, and switching apps never
-		// shifts the arrow, the labels or the chips below.
+		// Both version columns share one width and centre their contents;
+		// normal versions keep the compact 120pt columns, while rare long
+		// versions widen both columns (and shrink the value font only when
+		// even the widest column cannot hold them) so the text never runs
+		// into the arrow. Equal widths keep the arrow at the visual midpoint
+		// of the two version blocks and switching apps never shifts it.
+		colW, valueSize := versionLayout(r.Installed, latestOrDash(r.Latest))
 		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Box().Style(s.Of(s.Width(versionColumnWidth), s.Height(versionBlockHeight))).Children(func() {
-				a.versionMetric("已安装", r.Installed)
+			ui.Box().Style(s.Of(s.Width(colW), s.Height(versionBlockHeight))).Children(func() {
+				a.versionMetric("已安装", r.Installed, valueSize)
 			})
 			ui.Box().Style(s.Of(
 				s.Width(versionArrowWidth), s.Height(versionBlockHeight),
@@ -63,8 +67,8 @@ func (a *app) detailHero(r row) {
 			)).Label("版本更新方向").Children(func() {
 				ui.Icon(icoArrow).Style(s.Width(18), s.Height(18), s.TextColor(cInkTertiary))
 			})
-			ui.Box().Style(s.Of(s.Width(versionColumnWidth), s.Height(versionBlockHeight))).Children(func() {
-				a.versionMetric("最新版本", latestOrDash(r.Latest))
+			ui.Box().Style(s.Of(s.Width(colW), s.Height(versionBlockHeight))).Children(func() {
+				a.versionMetric("最新版本", latestOrDash(r.Latest), valueSize)
 			})
 			ui.Spacer()
 		})
@@ -113,8 +117,12 @@ func (a *app) detailHero(r row) {
 					label := updateButtonLabel(r)
 					ui.PrimaryButton("").Label(label).Style(btnPrimaryStyle).
 						Disabled(func() bool {
+							// While a queue runs (batch or single-app), an app
+							// outside it may still join; only its own task or
+							// Farrier's own update running keeps the button off.
 							st := a.actStage(r.BundleID)
-							return a.busy.Get() || a.checking.Get() || (st != "" && st != "failed")
+							return a.checking.Get() || a.inBatch(r.BundleID) || stageInProgress(st) ||
+								(a.busy.Get() && !a.queueActive())
 						}).
 						OnClick(func() { a.startUpgrade(r.BundleID) }).
 						Children(func() {
@@ -135,13 +143,12 @@ func (a *app) detailHero(r row) {
 					}
 					ui.Button("跳过此版本").Style(btnSecondary).
 						Disabled(func() bool {
-							st := a.actStage(r.BundleID)
-							return a.busy.Get() || a.checking.Get() || (st != "" && st != "failed")
+							return a.checking.Get() || stageInProgress(a.actStage(r.BundleID))
 						}).
 						OnClick(func() { a.skipRow(r) })
 				case statusSkipped:
 					ui.Button("取消跳过").Style(btnSecondary).
-						Disabled(func() bool { return a.busy.Get() || a.checking.Get() }).
+						Disabled(func() bool { return a.checking.Get() }).
 						OnClick(func() { a.clearSkipRow(r) })
 					ui.Text("这个版本已被跳过，检查更新时不再提示。").Style(styleCaption)
 				case statusUpToDate:
@@ -154,20 +161,6 @@ func (a *app) detailHero(r row) {
 					}
 				}
 			}
-			ui.Spacer()
-			ui.Show(func() bool { return a.busy.Get() && a.actForOther(r.BundleID) }, func() {
-				ui.Text(func() string {
-					switch a.batchState.Get() {
-					case "paused":
-						return "批量更新已暂停"
-					case "canceling":
-						return "正在取消批量更新…"
-					case "pausing":
-						return "正在暂停批量更新…"
-					}
-					return "正在更新其他 App…"
-				}).Style(styleCaption)
-			})
 		})
 	})
 }
@@ -194,12 +187,56 @@ func (a *app) heroTile(r row, size float32) {
 
 // versionColumnWidth and versionBlockHeight reserve the same box for both
 // version metrics and the arrow between them, so switching apps never shifts
-// the layout and the arrow stays vertically centred.
+// the layout and the arrow stays vertically centred. Long version strings
+// may widen the columns up to versionColumnMaxWidth.
 const (
-	versionColumnWidth float32 = 120
-	versionArrowWidth  float32 = 24
-	versionBlockHeight float32 = 40
+	versionColumnWidth    float32 = 120
+	versionColumnMaxWidth float32 = 220
+	versionArrowWidth     float32 = 24
+	versionBlockHeight    float32 = 40
 )
+
+// versionFontSteps are the font sizes tried, largest first, when even the
+// widest version column cannot hold a version string at full size.
+var versionFontSteps = [...]float32{lucentType.Section, lucentType.CardTitle, lucentType.Body, lucentType.Caption, lucentType.DenseMetadata}
+
+// versionLayout picks the shared column width and value font size that fit
+// both version strings. Ordinary versions return the compact default; long
+// ones widen the columns together, and only an extreme version shrinks the
+// font and finally ellipsizes inside versionColumnMaxWidth.
+func versionLayout(installed, latest string) (width, size float32) {
+	for _, size := range versionFontSteps {
+		need := max(estimateVersionWidth(installed, size), estimateVersionWidth(latest, size)) + 6
+		if need <= versionColumnWidth {
+			return versionColumnWidth, size
+		}
+		if need <= versionColumnMaxWidth {
+			return float32(math.Ceil(float64(need))), size
+		}
+	}
+	return versionColumnMaxWidth, versionFontSteps[len(versionFontSteps)-1]
+}
+
+// estimateVersionWidth approximates the rendered width of a version string
+// in a tabular-numeral font, weighting digits, letters and punctuation.
+func estimateVersionWidth(v string, size float32) float32 {
+	var em float32
+	for _, r := range v {
+		switch {
+		case r >= '0' && r <= '9':
+			em += 0.60
+		case r >= 'A' && r <= 'Z':
+			em += 0.66
+		case r >= 'a' && r <= 'z':
+			em += 0.52
+		case r == '.' || r == ',' || r == ':' || r == '-' || r == '_' || r == '+':
+			em += 0.32
+		default:
+			em += 0.62
+		}
+	}
+	return em * size
+}
 
 // Fixed columns for the download progress meta (percent and sizes), so the
 // numbers update in place without moving the stage title.
@@ -209,7 +246,7 @@ const (
 	progressSizeWidth    float32 = 118
 )
 
-func (a *app) versionMetric(label, value string) {
+func (a *app) versionMetric(label, value string, valueSize float32) {
 	ui.Column().Style(s.Of(
 		s.Width(s.Fill), s.Height(versionBlockHeight),
 		s.Align(s.Center), s.Justify(s.Center), s.Gap(1),
@@ -217,8 +254,8 @@ func (a *app) versionMetric(label, value string) {
 		ui.Text(label).Style(s.Of(s.FontSize(lucentType.Caption), s.TextColor(cInkSecondary), s.TextAlign(s.Center)))
 		ui.Text(value).
 			Style(s.Of(
-				s.FontSize(lucentType.Section), s.FontWeight(lucentWeight.Section),
-				s.TextColor(cInkPrimary), s.TextAlign(s.Center), s.NoWrap(true), s.FontFeatures("tnum"),
+				s.FontSize(valueSize), s.FontWeight(lucentWeight.Section),
+				s.TextColor(cInkPrimary), s.TextAlign(s.Center), s.SingleLine(true), s.FontFeatures("tnum"),
 			)).
 			ContentTransition(contentNumeric)
 	})
@@ -238,17 +275,6 @@ func (a *app) metaChip(ic *ui.SVG, text string) {
 	})
 }
 
-// actForOther reports whether an upgrade other than id is running. Use it
-// inside bindings only.
-func (a *app) actForOther(id string) bool {
-	for k, act := range a.act.Get() {
-		if k != id && act.Stage != "" && act.Stage != "done" && act.Stage != "failed" {
-			return true
-		}
-	}
-	return false
-}
-
 // progressSteps are the four stages of one upgrade, in order.
 var progressSteps = [...]struct {
 	label string
@@ -262,11 +288,11 @@ var progressSteps = [...]struct {
 
 func stepRank(stage string) int {
 	switch stage {
-	case "queued":
+	case "queued", "checking":
 		return 0
 	case "downloading", "pausing", "paused":
 		return 1
-	case "verifying":
+	case "verifying", "ready":
 		return 2
 	case "installing":
 		return 3
@@ -396,13 +422,20 @@ func (a *app) progressArea(r row) {
 			})
 
 			ui.Show(func() bool { return a.actStage(id) == "failed" }, func() {
-				ui.Text(func() string {
-					msg := friendlyError(a.actErr(id))
-					if msg == "" {
-						msg = "升级没有完成，请稍后重试。"
-					}
-					return msg
-				}).Style(s.Of(s.FontSize(lucentType.Body), s.TextColor(cNegative)))
+				ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(10), s.Align(s.Center))).Children(func() {
+					ui.Text(func() string {
+						msg := friendlyError(a.actErr(id))
+						if msg == "" {
+							msg = "升级没有完成，请稍后重试。"
+						}
+						return msg
+					}).Style(s.Of(s.FontSize(lucentType.Body), s.TextColor(cNegative), s.Grow(1), s.MinWidth(0)))
+					ui.Button("").Label("反馈问题").Tooltip("在 GitHub 上预填问题，由你确认后提交").
+						Style(btnSecondary, s.Height(30), s.NoShrink(true)).OnClick(func() { a.reportUpgradeFailure(id) }).Children(func() {
+						ui.Icon(icoExternal).Style(s.Width(13), s.Height(13))
+						ui.Text("反馈问题").Style(s.NoWrap(true))
+					})
+				})
 			})
 
 			ui.Show(func() bool { return a.actStage(id) == "failed" && a.actCanContinue(id) }, func() {
@@ -575,9 +608,16 @@ func (a *app) historyBlock(h store.HistoryEntry) {
 				ui.Text(friendlyError(h.Error)).Style(s.Of(s.FontSize(lucentType.Caption), s.TextColor(cNegative)))
 			}
 		})
-		ui.Column().Style(s.Gap(1), s.Align(s.End)).Children(func() {
+		ui.Column().Style(s.Gap(4), s.Align(s.End)).Children(func() {
 			ui.Text(historyStatus(h.Status)).Style(s.Of(s.FontSize(lucentType.DenseMetadata), s.TextColor(t.text())))
 			ui.Text(formatWhen(h.At)).Style(s.Of(styleMeta, s.FontFeatures("tnum")))
+			if h.Error != "" && h.Status != model.JobOK {
+				ui.Button("").Label("反馈记录").Tooltip("在 GitHub 上预填这条失败记录，由你确认后提交").
+					Style(btnSecondary, s.Height(28), s.Padding(0, 10), s.FontSize(lucentType.Caption)).
+					OnClick(func() { a.reportHistoryFailure(h) }).Children(func() {
+					ui.Text("反馈记录").Style(s.NoWrap(true))
+				})
+			}
 		})
 	})
 }

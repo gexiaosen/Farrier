@@ -9,6 +9,8 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -19,7 +21,6 @@ import (
 	"github.com/gexiaosen/farrier/internal/model"
 	"github.com/gexiaosen/farrier/internal/settings"
 	"github.com/gexiaosen/farrier/internal/store"
-	"github.com/gexiaosen/farrier/internal/update"
 	"github.com/gexiaosen/farrier/internal/verify"
 	"github.com/gexiaosen/farrier/recipes"
 )
@@ -43,7 +44,7 @@ type fakeBackend struct {
 
 	selfInfo        engine.SelfUpdateInfo
 	selfCheckErr    error
-	selfChecks      int
+	selfChecks      atomic.Int64
 	selfUpgradeFn   func(ctx context.Context, current string, opts engine.UpgradeOptions) (engine.UpgradeResult, error)
 	selfUpgrades    int
 	selfUpgradeOpts []engine.UpgradeOptions
@@ -64,6 +65,7 @@ type fakeBackend struct {
 	cleared     []string
 	upgrades    []string
 	upgradeOpts []engine.UpgradeOptions
+	queue       *fakeQueue // queue created by the last NewQueue call
 }
 
 // fakeSys records desktop integration calls without touching the OS.
@@ -176,8 +178,195 @@ func (f *fakeBackend) Upgrade(ctx context.Context, app model.InstalledApp, opts 
 	return engine.UpgradeResult{BundleID: app.BundleID, Name: app.Name, UpToDate: true}, nil
 }
 
+func (f *fakeBackend) NewQueue(opts engine.QueueOptions) engine.QueueHandle {
+	fq := newFakeQueue(opts)
+	f.queue = fq
+	return fq
+}
+
+// fakeQueue is an in-memory engine.QueueHandle: the window creates it with
+// 「全部更新」, the test feeds it snapshots the way the real queue's OnChange
+// reports them, and the control methods record what the window asked for.
+type fakeQueue struct {
+	opts engine.QueueOptions
+
+	mu    sync.Mutex
+	rev   uint64
+	order []string
+	tasks map[string]engine.QueueTask
+	done  chan struct{}
+	ended bool
+
+	started     bool
+	pausedAll   int
+	resumedAll  int
+	canceledAll int
+	confirmed   []string
+	pausedIDs   []string
+	resumedIDs  []string
+	canceledIDs []string
+}
+
+func newFakeQueue(opts engine.QueueOptions) *fakeQueue {
+	return &fakeQueue{opts: opts, tasks: map[string]engine.QueueTask{}, done: make(chan struct{})}
+}
+
+func (fq *fakeQueue) Enqueue(apps []model.InstalledApp) int {
+	fq.mu.Lock()
+	defer fq.mu.Unlock()
+	n := 0
+	for _, app := range apps {
+		if _, dup := fq.tasks[app.BundleID]; dup {
+			continue
+		}
+		fq.rev++
+		fq.tasks[app.BundleID] = engine.QueueTask{BundleID: app.BundleID, Name: app.Name, State: engine.TaskQueued, Revision: fq.rev}
+		fq.order = append(fq.order, app.BundleID)
+		n++
+	}
+	return n
+}
+
+func (fq *fakeQueue) Start() {
+	fq.mu.Lock()
+	fq.started = true
+	fq.mu.Unlock()
+}
+
+func (fq *fakeQueue) Wait() { <-fq.done }
+
+// end finishes the queue so Wait returns, as if every task reached a
+// terminal state.
+func (fq *fakeQueue) end() {
+	fq.mu.Lock()
+	defer fq.mu.Unlock()
+	if !fq.ended {
+		fq.ended = true
+		close(fq.done)
+	}
+}
+
+func (fq *fakeQueue) Tasks() []engine.QueueTask {
+	fq.mu.Lock()
+	defer fq.mu.Unlock()
+	out := make([]engine.QueueTask, 0, len(fq.order))
+	for _, id := range fq.order {
+		out = append(out, fq.tasks[id])
+	}
+	return out
+}
+
+// push stores t as that task's latest snapshot and reports it through
+// OnChange, the way engine.Queue does.
+func (fq *fakeQueue) push(t engine.QueueTask) {
+	fq.mu.Lock()
+	fq.rev++
+	t.Revision = fq.rev
+	fq.tasks[t.BundleID] = t
+	cb := fq.opts.OnChange
+	fq.mu.Unlock()
+	if cb != nil {
+		cb(t)
+	}
+}
+
+// set pushes a snapshot of id with only the state (and extra fields set by
+// the caller) filled in.
+func (fq *fakeQueue) set(t engine.QueueTask) { fq.push(t) }
+
+func (fq *fakeQueue) Pause(id string) bool {
+	fq.mu.Lock()
+	defer fq.mu.Unlock()
+	if _, ok := fq.tasks[id]; !ok {
+		return false
+	}
+	fq.pausedIDs = append(fq.pausedIDs, id)
+	return true
+}
+
+func (fq *fakeQueue) Resume(id string) bool {
+	fq.mu.Lock()
+	defer fq.mu.Unlock()
+	if _, ok := fq.tasks[id]; !ok {
+		return false
+	}
+	fq.resumedIDs = append(fq.resumedIDs, id)
+	return true
+}
+
+func (fq *fakeQueue) Cancel(id string) bool {
+	fq.mu.Lock()
+	defer fq.mu.Unlock()
+	if _, ok := fq.tasks[id]; !ok {
+		return false
+	}
+	fq.canceledIDs = append(fq.canceledIDs, id)
+	return true
+}
+
+func (fq *fakeQueue) pausedTasks() []string {
+	fq.mu.Lock()
+	defer fq.mu.Unlock()
+	return append([]string(nil), fq.pausedIDs...)
+}
+
+func (fq *fakeQueue) resumedTasks() []string {
+	fq.mu.Lock()
+	defer fq.mu.Unlock()
+	return append([]string(nil), fq.resumedIDs...)
+}
+
+func (fq *fakeQueue) canceledTasks() []string {
+	fq.mu.Lock()
+	defer fq.mu.Unlock()
+	return append([]string(nil), fq.canceledIDs...)
+}
+
+func (fq *fakeQueue) confirmedIDs() []string {
+	fq.mu.Lock()
+	defer fq.mu.Unlock()
+	return append([]string(nil), fq.confirmed...)
+}
+
+func (fq *fakeQueue) Confirm(id string) bool {
+	fq.mu.Lock()
+	defer fq.mu.Unlock()
+	fq.confirmed = append(fq.confirmed, id)
+	return true
+}
+
+func (fq *fakeQueue) PauseAll() {
+	fq.mu.Lock()
+	fq.pausedAll++
+	fq.mu.Unlock()
+}
+
+func (fq *fakeQueue) ResumeAll() {
+	fq.mu.Lock()
+	fq.resumedAll++
+	fq.mu.Unlock()
+}
+
+func (fq *fakeQueue) CancelAll() {
+	fq.mu.Lock()
+	fq.canceledAll++
+	fq.mu.Unlock()
+}
+
+func (fq *fakeQueue) counts() (paused, resumed, canceled int, confirmed []string) {
+	fq.mu.Lock()
+	defer fq.mu.Unlock()
+	return fq.pausedAll, fq.resumedAll, fq.canceledAll, append([]string(nil), fq.confirmed...)
+}
+
+func (fq *fakeQueue) enqueued() []string {
+	fq.mu.Lock()
+	defer fq.mu.Unlock()
+	return append([]string(nil), fq.order...)
+}
+
 func (f *fakeBackend) CheckSelf(_ context.Context, current string) (engine.SelfUpdateInfo, error) {
-	f.selfChecks++
+	f.selfChecks.Add(1)
 	if f.selfCheckErr != nil {
 		return engine.SelfUpdateInfo{Current: current}, f.selfCheckErr
 	}
@@ -293,6 +482,13 @@ func newTestTester(a *app) *ui.Tester {
 	return ui.NewTester(a.view, 1000, 700)
 }
 
+// scrollSettingsToBottom scrolls the settings page to its end so the lower
+// cards (权限与助手, 关于与诊断) are inside a 700 DIP tall window.
+func scrollSettingsToBottom(tt *ui.Tester) {
+	tt.Scroll(ui.Point{X: 650, Y: 480}, 0, 2000)
+	tt.Frame()
+}
+
 // waitFor frames the tester until cond holds or a deadline passes.
 func waitFor(t *testing.T, tt *ui.Tester, what string, cond func() bool) {
 	t.Helper()
@@ -366,6 +562,56 @@ func TestVersionArrowCentered(t *testing.T) {
 	}
 	if arrow.W != versionArrowWidth || arrow.H != versionBlockHeight {
 		t.Fatalf("arrow box = %.1f×%.1f, want %.1f×%.1f", arrow.W, arrow.H, versionArrowWidth, versionBlockHeight)
+	}
+}
+
+func TestDetailLongVersionFits(t *testing.T) {
+	const tingo = "io.github.tancheng33.tingo"
+	const long = "5.13.2.46730741"
+	fb := fixture()
+	fb.states[tingo] = store.AppState{LatestVersion: long, LatestSize: 14_600_000, Source: "github", LastCheckedAt: testCheckedAt}
+	a := newApp(fb)
+	tt := newTestTester(a)
+
+	mustClick(t, tt, "Tingo")
+	waitFor(t, tt, "long version shown", func() bool { return tt.HasText(long) })
+	latest, ok := tt.Find(long)
+	if !ok {
+		t.Fatal("long latest version text not found")
+	}
+	installed, ok := tt.Find("0.6.1")
+	if !ok {
+		t.Fatal("installed version text not found")
+	}
+	arrow, ok := tt.Find("版本更新方向")
+	if !ok {
+		t.Fatal("version arrow container not found")
+	}
+	if latest.X < arrow.X+arrow.W {
+		t.Errorf("long version overlaps the arrow: text left %.1f, arrow right %.1f", latest.X, arrow.X+arrow.W)
+	}
+	if wantX := (installed.Center().X + latest.Center().X) / 2; math.Abs(float64(arrow.Center().X-wantX)) > 0.5 {
+		t.Errorf("arrow centre x = %.2f, want midpoint %.2f", arrow.Center().X, wantX)
+	}
+	if arrow.W != versionArrowWidth || arrow.H != versionBlockHeight {
+		t.Errorf("arrow box = %.1f×%.1f, want %.1f×%.1f", arrow.W, arrow.H, versionArrowWidth, versionBlockHeight)
+	}
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("signals read once, outside any binding, at %v", u)
+	}
+}
+
+func TestVersionLayoutFitsLongVersions(t *testing.T) {
+	if w, size := versionLayout("0.6.1", "0.8.1"); w != versionColumnWidth || size != lucentType.Section {
+		t.Errorf("normal versions layout = %.0f/%.0f, want compact default %.0f/%.0f", w, size, versionColumnWidth, lucentType.Section)
+	}
+	if w, size := versionLayout("5.13.2", "5.13.2.46730741"); size != lucentType.Section || w <= versionColumnWidth ||
+		estimateVersionWidth("5.13.2.46730741", size)+6 > w {
+		t.Errorf("long version layout = %.0f/%.0f, want wider column at full size (need %.1f)", w, size, estimateVersionWidth("5.13.2.46730741", size)+6)
+	}
+	extreme := strings.Repeat("9.", 45) + "1"
+	if w, size := versionLayout("1.0", extreme); w > versionColumnMaxWidth || size >= lucentType.Section || w != versionColumnMaxWidth {
+		t.Errorf("extreme version layout = %.0f/%.0f, want capped %.0f with smaller font", w, size, versionColumnMaxWidth)
 	}
 }
 
@@ -454,70 +700,101 @@ func TestSelectSkipAndClear(t *testing.T) {
 
 func TestUpgradeOneWithProgress(t *testing.T) {
 	fb := fixture()
-	started := make(chan struct{})
-	release := make(chan struct{})
-	fb.upgradeFn = func(_ context.Context, app model.InstalledApp, opts engine.UpgradeOptions) (engine.UpgradeResult, error) {
-		opts.Progress(engine.Progress{Stage: engine.StageDownload, From: "0.6.1", To: "0.8.1", Message: "https://example.com/Tingo.dmg", Total: 1000})
-		opts.Progress(engine.Progress{Stage: engine.StageDownload, From: "0.6.1", To: "0.8.1", Done: 500, Total: 1000})
-		started <- struct{}{}
-		<-release
-		opts.Progress(engine.Progress{Stage: engine.StageInstalling, From: "0.6.1", To: "0.8.1"})
-		opts.Progress(engine.Progress{Stage: engine.StageDone, From: "0.6.1", To: "0.8.1", Job: &model.JobResult{Status: model.JobOK}})
-		fb.apps[0].ShortVersion = "0.8.1"
-		fb.states["io.github.tancheng33.tingo"] = store.AppState{Source: "github", LastCheckedAt: testCheckedAt}
-		return engine.UpgradeResult{BundleID: app.BundleID, Name: app.Name, From: "0.6.1", To: "0.8.1"}, nil
-	}
 	a := newApp(fb)
 	tt := newTestTester(a)
 
 	mustClick(t, tt, "更新到 0.8.1")
-	<-started
+	fq := fb.queue
+	if fq == nil || !fq.started {
+		t.Fatal("single upgrade did not create and start a queue")
+	}
+	if got := fq.enqueued(); !slices.Equal(got, []string{"io.github.tancheng33.tingo"}) {
+		t.Errorf("enqueued = %v", got)
+	}
+	if fq.opts.Downloads != settings.DefaultDownloadConcurrency || fq.opts.Connections != settings.DefaultDownloadConnections {
+		t.Errorf("queue concurrency = %d apps / %d connections, want settings defaults", fq.opts.Downloads, fq.opts.Connections)
+	}
+	if !a.busy.Peek() || a.batchState.Peek() != "" {
+		t.Errorf("busy=%v batchState=%q, want busy without batch controls", a.busy.Peek(), a.batchState.Peek())
+	}
+	if tt.HasText("暂停全部") {
+		t.Errorf("a single upgrade must not show batch controls: %q", tt.Texts())
+	}
+
+	const id = "io.github.tancheng33.tingo"
+	fq.push(engine.QueueTask{BundleID: id, Name: "Tingo", From: "0.6.1", To: "0.8.1", State: engine.TaskDownloading, Done: 500, Total: 1000})
 	waitFor(t, tt, "download progress", func() bool { return tt.HasText("50%") })
 	for _, want := range []string{"正在下载…", "下载", "校验", "安装", "完成"} {
 		if !tt.HasText(want) {
 			t.Errorf("progress card missing %q: %q", want, tt.Texts())
 		}
 	}
-	close(release)
-	waitFor(t, tt, "upgrade to finish", func() bool { return a.pendingCount() == 1 && !a.busy.Peek() })
-	if !tt.HasText("1 个更新可用") || !tt.HasText("0.8.1") {
-		t.Errorf("after upgrade: %q", tt.Texts())
-	}
-	if !slices.Equal(fb.upgrades, []string{"io.github.tancheng33.tingo"}) {
-		t.Errorf("upgrades = %v", fb.upgrades)
+	fq.push(engine.QueueTask{BundleID: id, Name: "Tingo", From: "0.6.1", To: "0.8.1", State: engine.TaskInstalling})
+	fq.push(engine.QueueTask{BundleID: id, Name: "Tingo", From: "0.6.1", To: "0.8.1", State: engine.TaskDone, Job: &model.JobResult{Status: model.JobOK}})
+	fq.end()
+	waitFor(t, tt, "upgrade to finish", func() bool { return !a.busy.Peek() && a.actFor(id).Stage == "" })
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("untracked signal reads: %v", u)
 	}
 }
 
 func TestUpgradeAllOneFails(t *testing.T) {
+	const tingo, clash = "io.github.tancheng33.tingo", "com.follow.clash"
 	fb := fixture()
-	fb.upgradeFn = func(_ context.Context, app model.InstalledApp, opts engine.UpgradeOptions) (engine.UpgradeResult, error) {
-		opts.Progress(engine.Progress{Stage: engine.StageDownload, From: "old", To: "new", Total: 100})
-		if app.BundleID == "com.follow.clash" {
-			msg := "helper exited with status 1"
-			opts.Progress(engine.Progress{Stage: engine.StageInstallFailed, Error: msg})
-			return engine.UpgradeResult{BundleID: app.BundleID, Name: app.Name, Error: msg}, errors.New(msg)
-		}
-		opts.Progress(engine.Progress{Stage: engine.StageDone, From: "0.6.1", To: "0.8.1", Job: &model.JobResult{Status: model.JobOK}})
-		for i := range fb.apps {
-			if fb.apps[i].BundleID == app.BundleID {
-				fb.apps[i].ShortVersion = "0.8.1"
-			}
-		}
-		fb.states[app.BundleID] = store.AppState{Source: "github", LastCheckedAt: testCheckedAt}
-		return engine.UpgradeResult{BundleID: app.BundleID, Name: app.Name, From: "0.6.1", To: "0.8.1"}, nil
-	}
 	a := newApp(fb)
 	tt := newTestTester(a)
 
 	mustClick(t, tt, "全部更新 (2)")
-	waitFor(t, tt, "upgrade all to finish", func() bool {
-		return len(fb.upgrades) == 2 && !a.busy.Peek() && a.pendingCount() == 1
-	})
-	if fb.upgrades[0] != "io.github.tancheng33.tingo" || fb.upgrades[1] != "com.follow.clash" {
-		t.Errorf("upgrade order = %v", fb.upgrades)
+	fq := fb.queue
+	if fq == nil || !fq.started {
+		t.Fatal("全部更新 did not create and start a queue")
 	}
+	if got := fq.enqueued(); !slices.Equal(got, []string{tingo, clash}) {
+		t.Errorf("enqueued = %v, want row order", got)
+	}
+	if fq.opts.Downloads != settings.DefaultDownloadConcurrency || fq.opts.Connections != settings.DefaultDownloadConnections {
+		t.Errorf("queue concurrency = %d apps / %d connections, want settings defaults", fq.opts.Downloads, fq.opts.Connections)
+	}
+	if !fq.opts.Relaunch || fq.opts.Wait != upgradeWait || fq.opts.KeepBackups != a.keepBackups.Peek() {
+		t.Errorf("queue options = %+v", fq.opts)
+	}
+	if !a.busy.Peek() || a.batchState.Peek() != "running" {
+		t.Errorf("busy=%v batchState=%q", a.busy.Peek(), a.batchState.Peek())
+	}
+	if !tt.HasText("暂停全部") || !tt.HasText("取消全部") {
+		t.Errorf("batch controls missing: %q", tt.Texts())
+	}
+
+	// Both apps download at the same time.
+	fq.push(engine.QueueTask{BundleID: tingo, Name: "Tingo", From: "0.6.1", To: "0.8.1", State: engine.TaskChecking})
+	fq.push(engine.QueueTask{BundleID: tingo, Name: "Tingo", From: "0.6.1", To: "0.8.1", State: engine.TaskDownloading, Done: 4_000_000, Total: 14_600_000})
+	fq.push(engine.QueueTask{BundleID: clash, Name: "FlClash", From: "0.9.6", To: "0.9.7", State: engine.TaskDownloading, Done: 7_300_000, Total: 14_600_000})
+	waitFor(t, tt, "both downloading", func() bool {
+		return a.actFor(tingo).Stage == "downloading" && a.actFor(tingo).Done == 4_000_000 &&
+			a.actFor(clash).Stage == "downloading" && a.actFor(clash).Total == 14_600_000
+	})
+
+	// Tingo verifies, gets its turn to install and finishes.
+	fq.push(engine.QueueTask{BundleID: tingo, Name: "Tingo", From: "0.6.1", To: "0.8.1", State: engine.TaskVerifying})
+	fq.push(engine.QueueTask{BundleID: tingo, Name: "Tingo", From: "0.6.1", To: "0.8.1", State: engine.TaskReady, Position: 1})
+	waitFor(t, tt, "Tingo ready", func() bool {
+		act := a.actFor(tingo)
+		return act.Stage == "ready" && act.Position == 1 && tt.HasText("校验通过，等待安装 · 第 1 位")
+	})
+	fq.push(engine.QueueTask{BundleID: tingo, Name: "Tingo", From: "0.6.1", To: "0.8.1", State: engine.TaskInstalling})
+	fq.push(engine.QueueTask{BundleID: tingo, Name: "Tingo", From: "0.6.1", To: "0.8.1", State: engine.TaskDone, Job: &model.JobResult{Status: model.JobOK}})
+	// FlClash fails to install.
+	msg := "helper exited with status 1"
+	fq.push(engine.QueueTask{BundleID: clash, Name: "FlClash", From: "0.9.6", To: "0.9.7", State: engine.TaskFailed, Error: msg, Job: &model.JobResult{Status: model.JobRolledBack, Error: msg}})
+	fb.apps[0].ShortVersion = "0.8.1"
+	fb.states[tingo] = store.AppState{Source: "github", LastCheckedAt: testCheckedAt}
+	fq.end()
+	waitFor(t, tt, "upgrade all to finish", func() bool {
+		return !a.busy.Peek() && a.batchState.Peek() == "" && a.pendingCount() == 1 &&
+			a.actFor(tingo).Stage == "" && a.actFor(clash).Stage == "failed"
+	})
 	// FlClash is the only update left and is selected, showing its error.
-	if a.selected.Peek() != "com.follow.clash" {
+	if a.selected.Peek() != clash {
 		t.Errorf("selected = %q", a.selected.Peek())
 	}
 	if !tt.HasText("更新失败") || !tt.HasText("安装助手异常退出") {
@@ -727,6 +1004,7 @@ func TestSettingsPageOnboarding(t *testing.T) {
 			t.Fatalf("settings page missing %q: %q", want, tt.Texts())
 		}
 	}
+	scrollSettingsToBottom(tt)
 	mustClick(t, tt, "打开系统设置")
 	if urls := tt.OpenedURLs(); len(urls) != 1 || urls[0] != appSettingsURL {
 		t.Errorf("opened URLs = %v", urls)
@@ -901,13 +1179,12 @@ func TestSettingsGeneralToggles(t *testing.T) {
 	// The saved relaunch preference reaches the next upgrade.
 	mustClick(t, tt, "返回更新")
 	mustClick(t, tt, "更新到 0.8.1")
-	waitFor(t, tt, "upgrade with relaunch off", func() bool { return len(fb.upgradeOpts) == 1 && !a.busy.Peek() })
-	if fb.upgradeOpts[0].Relaunch {
+	waitFor(t, tt, "upgrade with relaunch off", func() bool { return fb.queue != nil && fb.queue.started })
+	if fb.queue.opts.Relaunch {
 		t.Error("upgrade should honour RelaunchAfterUpgrade=false")
 	}
-	if fb.upgradeOpts[0].AllowUnverifiedIdentity {
-		t.Error("a plain upgrade must not allow unverified identity")
-	}
+	fb.queue.end()
+	waitFor(t, tt, "single queue finished", func() bool { return !a.busy.Peek() })
 
 	// A failed save shows the banner and restores the previous switch.
 	fb.saveErr = errors.New("disk full")
@@ -917,6 +1194,68 @@ func TestSettingsGeneralToggles(t *testing.T) {
 	if a.autoCheck.Peek() {
 		t.Error("switch should revert to the saved value after a failed save")
 	}
+}
+
+func TestSettingsDownloadConcurrency(t *testing.T) {
+	fb := fixture()
+	a := newApp(fb)
+	tt := newTestTester(a)
+	mustClick(t, tt, "设置")
+
+	// The old explanatory caption under the download preferences is gone.
+	if joined := strings.Join(tt.Texts(), "|"); strings.Contains(joined, "总线程数上限") || strings.Contains(joined, "共享这一上限") {
+		t.Fatalf("download settings still show the explanation caption: %q", tt.Texts())
+	}
+	if !tt.HasText("同时下载任务数") || !tt.HasText("下载线程数") {
+		t.Fatalf("download settings labels missing: %q", tt.Texts())
+	}
+
+	// 同时下载任务数 is a dropdown offering 1..5 and shows the saved pick.
+	mustClick(t, tt, "同时下载任务数：3")
+	for _, want := range []string{"1", "2", "3", "4", "5"} {
+		if !tt.HasText(want) {
+			t.Fatalf("task dropdown missing option %q: %q", want, tt.Texts())
+		}
+	}
+	if !tt.Checked("3") {
+		t.Error("task dropdown does not mark the current value as checked")
+	}
+	mustClick(t, tt, "5")
+	waitFor(t, tt, "task count saved", func() bool {
+		return fb.prefs.DownloadConcurrency == 5 && a.dlConcurrency.Peek() == 5
+	})
+
+	// 下载线程数 is a dropdown with the existing 1..64 choices.
+	mustClick(t, tt, "下载线程数：4")
+	for _, want := range []string{"1", "2", "4", "8", "16", "32", "64"} {
+		if !tt.HasText(want) {
+			t.Fatalf("thread dropdown missing option %q: %q", want, tt.Texts())
+		}
+	}
+	mustClick(t, tt, "16")
+	waitFor(t, tt, "threads saved", func() bool {
+		return fb.prefs.DownloadConnections == 16 && a.dlConnections.Peek() == 16
+	})
+
+	// Both dropdown buttons show the newly saved values; re-picking the
+	// same value just closes the menu.
+	mustClick(t, tt, "同时下载任务数：5")
+	mustClick(t, tt, "5")
+	mustClick(t, tt, "下载线程数：16")
+	mustClick(t, tt, "16")
+
+	// The next 全部更新 carries both choices into the queue.
+	mustClick(t, tt, "返回更新")
+	mustClick(t, tt, "全部更新 (2)")
+	fq := fb.queue
+	if fq == nil {
+		t.Fatal("全部更新 did not create a queue")
+	}
+	if fq.opts.Downloads != 5 || fq.opts.Connections != 16 {
+		t.Errorf("queue options = downloads %d connections %d, want 5 / 16", fq.opts.Downloads, fq.opts.Connections)
+	}
+	fq.end()
+	waitFor(t, tt, "batch finished", func() bool { return !a.busy.Peek() && a.batchState.Peek() == "" })
 }
 
 func TestSettingsLaunchAtLogin(t *testing.T) {
@@ -1030,54 +1369,48 @@ func adhocReport() *verify.Report {
 
 func TestContinueAfterAdhocIdentityRefusal(t *testing.T) {
 	fb := fixture()
-	calls := 0
-	fb.upgradeFn = func(_ context.Context, app model.InstalledApp, opts engine.UpgradeOptions) (engine.UpgradeResult, error) {
-		calls++
-		if calls == 1 {
-			rep := adhocReport()
-			msg := "verification failed: identity: " + adhocRefusal
-			opts.Progress(engine.Progress{Stage: engine.StagePrepareFailed, From: "0.6.1", To: "0.8.1", Prepared: &update.Prepared{Report: rep}, Error: msg})
-			return engine.UpgradeResult{BundleID: app.BundleID, Name: app.Name, To: "0.8.1", Checks: rep, Error: msg}, errors.New(msg)
-		}
-		opts.Progress(engine.Progress{Stage: engine.StageDone, From: "0.6.1", To: "0.8.1", Job: &model.JobResult{Status: model.JobOK}})
-		return engine.UpgradeResult{BundleID: app.BundleID, Name: app.Name, From: "0.6.1", To: "0.8.1"}, nil
-	}
 	a := newApp(fb)
 	tt := newTestTester(a)
+	const id = "io.github.tancheng33.tingo"
 
 	mustClick(t, tt, "更新到 0.8.1")
-	waitFor(t, tt, "first upgrade refused", func() bool { return calls == 1 && !a.busy.Peek() && tt.HasText("继续安装…") })
+	fq := fb.queue
+	if fq == nil {
+		t.Fatal("single upgrade did not create a queue")
+	}
+	msg := "verification failed: identity: " + adhocRefusal
+	fq.push(engine.QueueTask{BundleID: id, Name: "Tingo", From: "0.6.1", To: "0.8.1", State: engine.TaskWaitingConfirm, Error: msg, Checks: adhocReport()})
+	waitFor(t, tt, "first upgrade refused", func() bool { return tt.HasText("继续安装…") })
 	if !tt.HasText("更新失败") || !tt.HasText("ad-hoc 签名") {
 		t.Errorf("refusal not explained: %q", tt.Texts())
 	}
-	if fb.upgradeOpts[0].AllowUnverifiedIdentity {
-		t.Error("the first attempt must not allow unverified identity")
-	}
 
-	// Cancelling the alert installs nothing.
+	// Cancelling the alert confirms nothing on the queue.
 	mustClick(t, tt, "继续安装…")
 	if !tt.HasText("仍然继续安装这个更新？") || !tt.HasText("仍然继续安装") {
 		t.Fatalf("confirmation alert not shown: %q", tt.Texts())
 	}
 	mustClick(t, tt, "取消")
-	if calls != 1 {
-		t.Fatalf("cancel still started an upgrade: calls=%d", calls)
+	if ids := fq.confirmedIDs(); len(ids) != 0 {
+		t.Fatalf("cancel still confirmed the queue task: %v", ids)
 	}
 	tt.Frame()
 	if a.forceAsk.Peek() {
 		t.Error("alert should be closed after cancelling")
 	}
 
-	// Confirming retries with AllowUnverifiedIdentity and succeeds.
+	// Confirming asks the queue to re-verify with the identity gate downgraded.
 	mustClick(t, tt, "继续安装…")
 	mustClick(t, tt, "仍然继续安装")
-	waitFor(t, tt, "confirmed upgrade", func() bool { return calls == 2 && !a.busy.Peek() && !tt.HasText("更新失败") })
-	if len(fb.upgradeOpts) != 2 || !fb.upgradeOpts[1].AllowUnverifiedIdentity {
-		t.Errorf("upgrade options = %+v", fb.upgradeOpts)
-	}
-	if !fb.upgradeOpts[1].Relaunch {
-		t.Error("confirmed retry should keep relaunch on by default")
-	}
+	waitFor(t, tt, "confirm sent to the queue", func() bool {
+		ids := fq.confirmedIDs()
+		return len(ids) == 1 && ids[0] == id
+	})
+	fq.push(engine.QueueTask{BundleID: id, Name: "Tingo", From: "0.6.1", To: "0.8.1", State: engine.TaskReady, Position: 1})
+	fq.push(engine.QueueTask{BundleID: id, Name: "Tingo", From: "0.6.1", To: "0.8.1", State: engine.TaskInstalling})
+	fq.push(engine.QueueTask{BundleID: id, Name: "Tingo", From: "0.6.1", To: "0.8.1", State: engine.TaskDone, Job: &model.JobResult{Status: model.JobOK}})
+	fq.end()
+	waitFor(t, tt, "confirmed upgrade finishes", func() bool { return !a.busy.Peek() && a.actFor(id).Stage == "" })
 	if u := tt.Untracked(); len(u) > 0 {
 		t.Errorf("signals read once, outside any binding, at %v", u)
 	}
@@ -1085,19 +1418,14 @@ func TestContinueAfterAdhocIdentityRefusal(t *testing.T) {
 
 func TestOtherFailuresDoNotOfferContinue(t *testing.T) {
 	fb := fixture()
-	fb.upgradeFn = func(_ context.Context, app model.InstalledApp, opts engine.UpgradeOptions) (engine.UpgradeResult, error) {
-		rep := &verify.Report{OK: false, Checks: []verify.Check{
-			{Name: "digest", Status: verify.StatusFail, Detail: "archive sha256 mismatch"},
-			{Name: "identity", Status: verify.StatusFail, Detail: adhocRefusal},
-		}}
-		msg := "verification failed: digest: archive sha256 mismatch; identity: " + adhocRefusal
-		opts.Progress(engine.Progress{Stage: engine.StagePrepareFailed, Prepared: &update.Prepared{Report: rep}, Error: msg})
-		return engine.UpgradeResult{BundleID: app.BundleID, Name: app.Name, Checks: rep, Error: msg}, errors.New(msg)
-	}
 	a := newApp(fb)
 	tt := newTestTester(a)
 
 	mustClick(t, tt, "更新到 0.8.1")
+	fq := fb.queue
+	msg := "verification failed: digest: archive sha256 mismatch"
+	fq.push(engine.QueueTask{BundleID: "io.github.tancheng33.tingo", Name: "Tingo", From: "0.6.1", To: "0.8.1", State: engine.TaskFailed, Error: msg})
+	fq.end()
 	waitFor(t, tt, "hard failure", func() bool { return !a.busy.Peek() && tt.HasText("更新失败") })
 	if tt.HasText("继续安装…") {
 		t.Errorf("a digest failure must not offer the identity override: %q", tt.Texts())
@@ -1203,12 +1531,14 @@ func TestKeyboardShortcuts(t *testing.T) {
 		t.Errorf("scan called %d times, want 1", fb.scanned)
 	}
 
-	// Cmd+Shift+U upgrades every update.
+	// Cmd+Shift+U upgrades every update through the queue.
 	tt.Key(ui.Cmd|ui.Shift, ui.KeyU)
-	waitFor(t, tt, "Cmd+Shift+U upgrade all", func() bool { return len(fb.upgrades) == 2 && !a.busy.Peek() })
-	if !slices.Equal(fb.upgrades, []string{"io.github.tancheng33.tingo", "com.follow.clash"}) {
-		t.Errorf("upgrades = %v", fb.upgrades)
+	waitFor(t, tt, "Cmd+Shift+U upgrade all", func() bool { return fb.queue != nil && fb.queue.started && a.busy.Peek() })
+	if got := fb.queue.enqueued(); !slices.Equal(got, []string{"io.github.tancheng33.tingo", "com.follow.clash"}) {
+		t.Errorf("enqueued = %v", got)
 	}
+	fb.queue.end()
+	waitFor(t, tt, "batch finished", func() bool { return !a.busy.Peek() && a.batchState.Peek() == "" })
 }
 
 func TestKeyboardListNavigation(t *testing.T) {
@@ -1282,10 +1612,12 @@ func TestSettingsBackupsToggleAndClean(t *testing.T) {
 	// Starting an upgrade passes the toggle through to the engine.
 	mustClick(t, tt, "返回更新")
 	mustClick(t, tt, "更新到 0.8.1")
-	waitFor(t, tt, "upgrade option", func() bool { return len(fb.upgradeOpts) == 1 })
-	if !fb.upgradeOpts[0].KeepBackups {
+	waitFor(t, tt, "upgrade option", func() bool { return fb.queue != nil && fb.queue.started })
+	if !fb.queue.opts.KeepBackups {
 		t.Errorf("upgrade KeepBackups = false, want true")
 	}
+	fb.queue.end()
+	waitFor(t, tt, "single queue finished", func() bool { return !a.busy.Peek() })
 }
 
 func TestNotesFormats(t *testing.T) {
@@ -1459,242 +1791,286 @@ func TestSettingsUseSystemProxy(t *testing.T) {
 func TestSingleUpgradePauseResumeAndCancel(t *testing.T) {
 	fb := fixture()
 	const id = "com.follow.clash"
-	var calls int
-	var done, total int64
-	fb.upgradeFn = func(ctx context.Context, app model.InstalledApp, opts engine.UpgradeOptions) (engine.UpgradeResult, error) {
-		calls++
-		if calls == 1 {
-			done, total = 20_000_000, 46_000_000
-			opts.Progress(engine.Progress{Stage: engine.StageDownload, From: "0.9.6", To: "0.9.7", Done: done, Total: total})
-			<-ctx.Done()
-			return engine.UpgradeResult{BundleID: app.BundleID, Name: app.Name, From: "0.9.6", To: "0.9.7"}, context.Cause(ctx)
-		}
-		opts.Progress(engine.Progress{Stage: engine.StageDone, From: "0.9.6", To: "0.9.7", Job: &model.JobResult{Status: model.JobOK}})
-		return engine.UpgradeResult{BundleID: app.BundleID, Name: app.Name, From: "0.9.6", To: "0.9.7"}, nil
-	}
 	a := newApp(fb)
 	tt := newTestTester(a)
 
 	mustClick(t, tt, "FlClash")
 	mustClick(t, tt, "更新到 0.9.7")
+	fq := fb.queue
+	if fq == nil || !fq.started {
+		t.Fatal("single upgrade did not create and start a queue")
+	}
+	fq.push(engine.QueueTask{BundleID: id, Name: "FlClash", From: "0.9.6", To: "0.9.7", State: engine.TaskDownloading, Done: 20_000_000, Total: 46_000_000})
 	waitFor(t, tt, "download progress and controls", func() bool {
-		return calls == 1 && tt.HasText("正在下载…") && tt.HasText("暂停") && tt.HasText("取消更新")
+		return tt.HasText("正在下载…") && tt.HasText("暂停") && tt.HasText("取消更新")
 	})
 	mustClick(t, tt, "暂停")
+	waitFor(t, tt, "pause sent to the queue", func() bool {
+		ids := fq.pausedTasks()
+		return len(ids) == 1 && ids[0] == id
+	})
+	fq.push(engine.QueueTask{BundleID: id, Name: "FlClash", From: "0.9.6", To: "0.9.7", State: engine.TaskPausing, Done: 20_000_000, Total: 46_000_000})
+	fq.push(engine.QueueTask{BundleID: id, Name: "FlClash", From: "0.9.6", To: "0.9.7", State: engine.TaskPaused, Done: 20_000_000, Total: 46_000_000})
 	waitFor(t, tt, "paused state", func() bool {
 		act := a.actFor(id)
-		return act.Stage == "paused" && act.Done == done && act.Total == total &&
-			!a.busy.Peek() && tt.HasText("已暂停") && tt.HasText("继续下载") && tt.HasText("取消更新")
+		return act.Stage == "paused" && act.Done == 20_000_000 && act.Total == 46_000_000 &&
+			a.busy.Peek() && tt.HasText("已暂停") && tt.HasText("继续下载") && tt.HasText("取消更新")
 	})
 
 	mustClick(t, tt, "继续下载")
-	waitFor(t, tt, "resumed upgrade to finish", func() bool {
-		return calls == 2 && !a.busy.Peek() && !tt.HasText("已暂停")
+	waitFor(t, tt, "resume sent to the queue", func() bool {
+		ids := fq.resumedTasks()
+		return len(ids) == 1 && ids[0] == id
 	})
-	if len(fb.upgradeOpts) != 2 || fb.upgradeOpts[1].AllowUnverifiedIdentity {
-		t.Errorf("resume options = %+v", fb.upgradeOpts)
-	}
+	fq.push(engine.QueueTask{BundleID: id, Name: "FlClash", From: "0.9.6", To: "0.9.7", State: engine.TaskDownloading, Done: 30_000_000, Total: 46_000_000})
+	waitFor(t, tt, "downloading again after resume", func() bool { return a.actFor(id).Stage == "downloading" && !tt.HasText("已暂停") })
+	fq.push(engine.QueueTask{BundleID: id, Name: "FlClash", From: "0.9.6", To: "0.9.7", State: engine.TaskDone, Job: &model.JobResult{Status: model.JobOK}})
+	fq.end()
+	waitFor(t, tt, "resumed upgrade to finish", func() bool { return !a.busy.Peek() && a.actFor(id).Stage == "" })
 	if u := tt.Untracked(); len(u) > 0 {
 		t.Errorf("untracked signal reads: %v", u)
 	}
 
-	// A paused download that is cancelled calls CleanAppCache and clears
-	// the activity without starting another backend upgrade.
+	// Cancelling a paused download cancels the queue task and clears the
+	// activity once the empty queue ends.
 	fb2 := fixture()
-	started := make(chan struct{}, 1)
-	fb2.upgradeFn = func(ctx context.Context, app model.InstalledApp, opts engine.UpgradeOptions) (engine.UpgradeResult, error) {
-		opts.Progress(engine.Progress{Stage: engine.StageDownload, Done: 10, Total: 100})
-		started <- struct{}{}
-		<-ctx.Done()
-		return engine.UpgradeResult{BundleID: app.BundleID, Name: app.Name}, context.Cause(ctx)
-	}
 	a2 := newApp(fb2)
 	tt2 := newTestTester(a2)
 	mustClick(t, tt2, "FlClash")
 	mustClick(t, tt2, "更新到 0.9.7")
-	waitFor(t, tt2, "downloading before pause", func() bool {
-		select {
-		case <-started:
-			return true
-		default:
-			return false
-		}
-	})
-	waitFor(t, tt2, "pause button", func() bool { return tt2.HasText("暂停") && a2.actFor(id).Stage == "downloading" })
-	mustClick(t, tt2, "暂停")
-	waitFor(t, tt2, "paused before cancel", func() bool { return a2.actFor(id).Stage == "paused" && !a2.busy.Peek() })
+	fq2 := fb2.queue
+	fq2.push(engine.QueueTask{BundleID: id, Name: "FlClash", From: "0.9.6", To: "0.9.7", State: engine.TaskPaused, Done: 10, Total: 100})
+	waitFor(t, tt2, "paused before cancel", func() bool { return a2.actFor(id).Stage == "paused" && tt2.HasText("取消更新") })
 	mustClick(t, tt2, "取消更新")
-	waitFor(t, tt2, "paused cancel clears state", func() bool {
-		return len(fb2.cleanAppCalls) == 1 && fb2.cleanAppCalls[0] == id && a2.actFor(id).Stage == ""
+	waitFor(t, tt2, "cancel sent to the queue", func() bool {
+		ids := fq2.canceledTasks()
+		return len(ids) == 1 && ids[0] == id
 	})
-	if len(fb2.upgradeOpts) != 1 {
-		t.Errorf("cancel paused started another upgrade: %+v", fb2.upgradeOpts)
-	}
+	fq2.push(engine.QueueTask{BundleID: id, Name: "FlClash", From: "0.9.6", To: "0.9.7", State: engine.TaskCanceled})
+	fq2.end()
+	waitFor(t, tt2, "paused cancel clears state", func() bool {
+		return !a2.busy.Peek() && a2.actFor(id).Stage == ""
+	})
 }
 
 func TestSingleUpgradeCancelWhileDownloading(t *testing.T) {
 	fb := fixture()
-	started := make(chan struct{}, 1)
-	fb.upgradeFn = func(ctx context.Context, app model.InstalledApp, opts engine.UpgradeOptions) (engine.UpgradeResult, error) {
-		opts.Progress(engine.Progress{Stage: engine.StageDownload, Done: 25, Total: 100})
-		started <- struct{}{}
-		<-ctx.Done()
-		return engine.UpgradeResult{BundleID: app.BundleID, Name: app.Name}, context.Cause(ctx)
-	}
 	a := newApp(fb)
 	tt := newTestTester(a)
+	const id = "com.follow.clash"
 	mustClick(t, tt, "FlClash")
 	mustClick(t, tt, "更新到 0.9.7")
-	waitFor(t, tt, "started download", func() bool {
-		select {
-		case <-started:
-			return true
-		default:
-			return false
-		}
-	})
-	waitFor(t, tt, "cancel button", func() bool { return tt.HasText("取消更新") && a.actFor("com.follow.clash").Stage == "downloading" })
+	fq := fb.queue
+	fq.push(engine.QueueTask{BundleID: id, Name: "FlClash", From: "0.9.6", To: "0.9.7", State: engine.TaskDownloading, Done: 25, Total: 100})
+	waitFor(t, tt, "cancel button", func() bool { return tt.HasText("取消更新") && a.actFor(id).Stage == "downloading" })
 	mustClick(t, tt, "取消更新")
+	waitFor(t, tt, "cancel sent to the queue", func() bool {
+		ids := fq.canceledTasks()
+		return len(ids) == 1 && ids[0] == id
+	})
+	fq.push(engine.QueueTask{BundleID: id, Name: "FlClash", From: "0.9.6", To: "0.9.7", State: engine.TaskCanceling})
+	waitFor(t, tt, "canceling shown", func() bool { return a.actFor(id).Stage == "canceling" && tt.HasText("正在取消…") })
+	fq.push(engine.QueueTask{BundleID: id, Name: "FlClash", From: "0.9.6", To: "0.9.7", State: engine.TaskCanceled})
+	fq.end()
 	waitFor(t, tt, "cancelled", func() bool {
-		return !a.busy.Peek() && a.actFor("com.follow.clash").Stage == ""
+		return !a.busy.Peek() && a.actFor(id).Stage == ""
 	})
 }
 
-func TestBatchPauseResumeAndCancelAll(t *testing.T) {
+func TestFinishedAppsLeaveUpdatesWhileBatchStillRuns(t *testing.T) {
+	const tingo, clash = "io.github.tancheng33.tingo", "com.follow.clash"
 	fb := fixture()
-	var calls []string
-	fb.upgradeFn = func(ctx context.Context, app model.InstalledApp, opts engine.UpgradeOptions) (engine.UpgradeResult, error) {
-		calls = append(calls, app.BundleID)
-		if app.BundleID == "io.github.tancheng33.tingo" && len(calls) == 1 {
-			opts.Progress(engine.Progress{Stage: engine.StageDownload, From: "0.6.1", To: "0.8.1", Done: 7_000_000, Total: 14_600_000})
-			<-ctx.Done()
-			return engine.UpgradeResult{BundleID: app.BundleID, Name: app.Name, From: "0.6.1", To: "0.8.1"}, context.Cause(ctx)
-		}
-		opts.Progress(engine.Progress{Stage: engine.StageDone, From: app.ShortVersion, To: "new", Job: &model.JobResult{Status: model.JobOK}})
-		return engine.UpgradeResult{BundleID: app.BundleID, Name: app.Name, To: "new"}, nil
-	}
 	a := newApp(fb)
 	tt := newTestTester(a)
 
 	mustClick(t, tt, "全部更新 (2)")
+	fq := fb.queue
+	if fq == nil {
+		t.Fatal("全部更新 did not create a queue")
+	}
+	fq.push(engine.QueueTask{BundleID: tingo, Name: "Tingo", From: "0.6.1", To: "0.8.1", State: engine.TaskDownloading, Done: 1_000_000, Total: 14_600_000})
+	fq.push(engine.QueueTask{BundleID: clash, Name: "FlClash", From: "0.9.6", To: "0.9.7", State: engine.TaskDownloading, Done: 2_000_000, Total: 14_600_000})
+	waitFor(t, tt, "both downloading", func() bool {
+		return a.actFor(tingo).Stage == "downloading" && a.actFor(clash).Stage == "downloading"
+	})
+
+	// While an app is downloading, its detail page must not claim that some
+	// other app is being updated.
+	if tt.HasText("正在更新其他 App…") {
+		t.Errorf("detail shows the misleading other-app hint: %q", tt.Texts())
+	}
+
+	// Tingo finishes installing while FlClash is still downloading: it must
+	// leave 「可更新」 at once, not wait for the whole batch to end.
+	fb.apps[0].ShortVersion = "0.8.1"
+	fb.states[tingo] = store.AppState{Source: "github", LastCheckedAt: testCheckedAt}
+	fq.push(engine.QueueTask{BundleID: tingo, Name: "Tingo", From: "0.6.1", To: "0.8.1", State: engine.TaskDone, Job: &model.JobResult{Status: model.JobOK}})
+	waitFor(t, tt, "tingo leaves updates right away", func() bool {
+		rows := a.visibleRows()
+		return len(rows) == 1 && rows[0].BundleID == clash && a.pendingCount() == 1 &&
+			tt.HasText("1 个更新可用") && a.busy.Peek() && a.batchState.Peek() == "running" &&
+			a.actFor(clash).Stage == "downloading"
+	})
+	if a.selected.Peek() != clash {
+		t.Errorf("selected = %q, want FlClash, the only update left", a.selected.Peek())
+	}
+	if tt.HasText("正在更新其他 App…") {
+		t.Errorf("detail shows the misleading other-app hint after one app finished: %q", tt.Texts())
+	}
+
+	fb.apps[1].ShortVersion = "0.9.7"
+	fb.states[clash] = store.AppState{Source: "github", LastCheckedAt: testCheckedAt}
+	fq.push(engine.QueueTask{BundleID: clash, Name: "FlClash", From: "0.9.6", To: "0.9.7", State: engine.TaskDone, Job: &model.JobResult{Status: model.JobOK}})
+	fq.end()
+	waitFor(t, tt, "batch finished", func() bool {
+		return !a.busy.Peek() && a.batchState.Peek() == "" && a.pendingCount() == 0
+	})
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("signals read once, outside any binding, at %v", u)
+	}
+}
+
+func TestBatchPauseResumeAndCancelAll(t *testing.T) {
+	const tingo, clash = "io.github.tancheng33.tingo", "com.follow.clash"
+	fb := fixture()
+	a := newApp(fb)
+	tt := newTestTester(a)
+
+	mustClick(t, tt, "全部更新 (2)")
+	fq := fb.queue
+	if fq == nil {
+		t.Fatal("全部更新 did not create a queue")
+	}
 	waitFor(t, tt, "batch running", func() bool {
 		return a.busy.Peek() && a.batchState.Peek() == "running" && tt.HasText("暂停全部") && tt.HasText("取消全部")
 	})
-	waitFor(t, tt, "first item downloading", func() bool { return a.actFor("io.github.tancheng33.tingo").Stage == "downloading" })
-	mustClick(t, tt, "暂停全部")
-	waitFor(t, tt, "batch paused", func() bool {
-		act := a.actFor("io.github.tancheng33.tingo")
-		return a.batchState.Peek() == "paused" && act.Stage == "paused" && act.Done == 7_000_000 &&
-			tt.HasText("继续全部") && tt.HasText("取消全部")
-	})
-	mustClick(t, tt, "继续全部")
-	waitFor(t, tt, "batch resumed and finished", func() bool {
-		return len(calls) == 3 && calls[0] == "io.github.tancheng33.tingo" && calls[1] == "io.github.tancheng33.tingo" &&
-			!a.busy.Peek() && a.batchState.Peek() == ""
+	fq.push(engine.QueueTask{BundleID: tingo, Name: "Tingo", From: "0.6.1", To: "0.8.1", State: engine.TaskDownloading, Done: 7_000_000, Total: 14_600_000})
+	waitFor(t, tt, "first item downloading", func() bool {
+		act := a.actFor(tingo)
+		return act.Stage == "downloading" && act.Done == 7_000_000 && act.Total == 14_600_000
 	})
 
-	// Pausing and then cancelling all clears the paused partial via
-	// CleanAppCache and never starts the queued second app.
-	fb2 := fixture()
-	var calls2 []string
-	fb2.upgradeFn = func(ctx context.Context, app model.InstalledApp, opts engine.UpgradeOptions) (engine.UpgradeResult, error) {
-		calls2 = append(calls2, app.BundleID)
-		opts.Progress(engine.Progress{Stage: engine.StageDownload, Done: 1, Total: 2})
-		<-ctx.Done()
-		return engine.UpgradeResult{BundleID: app.BundleID, Name: app.Name}, context.Cause(ctx)
+	mustClick(t, tt, "暂停全部")
+	if paused, _, _, _ := fq.counts(); paused != 1 {
+		t.Fatalf("PauseAll calls = %d, want 1", paused)
 	}
+	// Downloads wind down asynchronously: the header still says 暂停中 until
+	// the queue reports the task paused.
+	waitFor(t, tt, "pausing", func() bool { return a.batchState.Peek() == "pausing" })
+	fq.push(engine.QueueTask{BundleID: tingo, Name: "Tingo", From: "0.6.1", To: "0.8.1", State: engine.TaskPaused, Done: 7_000_000, Total: 14_600_000})
+	fq.push(engine.QueueTask{BundleID: clash, Name: "FlClash", From: "0.9.6", To: "0.9.7", State: engine.TaskPaused})
+	waitFor(t, tt, "batch paused", func() bool {
+		act := a.actFor(tingo)
+		return a.batchState.Peek() == "paused" && act.Stage == "paused" && act.Done == 7_000_000 &&
+			act.Total == 14_600_000 && tt.HasText("继续全部") && tt.HasText("取消全部")
+	})
+
+	mustClick(t, tt, "继续全部")
+	waitFor(t, tt, "batch resumed", func() bool {
+		_, resumed, _, _ := fq.counts()
+		return resumed == 1 && a.batchState.Peek() == "running" && !tt.HasText("继续全部")
+	})
+	fq.push(engine.QueueTask{BundleID: tingo, Name: "Tingo", From: "0.6.1", To: "0.8.1", State: engine.TaskDone, Job: &model.JobResult{Status: model.JobOK}})
+	fq.push(engine.QueueTask{BundleID: clash, Name: "FlClash", From: "0.9.6", To: "0.9.7", State: engine.TaskDone, Job: &model.JobResult{Status: model.JobOK}})
+	fq.end()
+	waitFor(t, tt, "batch finished", func() bool {
+		return !a.busy.Peek() && a.batchState.Peek() == "" && a.actFor(tingo).Stage == "" && a.actFor(clash).Stage == ""
+	})
+
+	// Pausing and then cancelling all drops both paused tasks.
+	fb2 := fixture()
 	a2 := newApp(fb2)
 	tt2 := newTestTester(a2)
 	mustClick(t, tt2, "全部更新 (2)")
-	waitFor(t, tt2, "batch2 running", func() bool { return a2.busy.Peek() && a2.actFor("io.github.tancheng33.tingo").Stage == "downloading" })
+	fq2 := fb2.queue
+	fq2.push(engine.QueueTask{BundleID: tingo, Name: "Tingo", From: "0.6.1", To: "0.8.1", State: engine.TaskDownloading, Done: 1, Total: 2})
+	waitFor(t, tt2, "batch2 downloading", func() bool { return a2.busy.Peek() && a2.actFor(tingo).Stage == "downloading" })
 	mustClick(t, tt2, "暂停全部")
+	fq2.push(engine.QueueTask{BundleID: tingo, Name: "Tingo", From: "0.6.1", To: "0.8.1", State: engine.TaskPaused, Done: 1, Total: 2})
+	fq2.push(engine.QueueTask{BundleID: clash, Name: "FlClash", From: "0.9.6", To: "0.9.7", State: engine.TaskPaused})
 	waitFor(t, tt2, "batch2 paused", func() bool { return a2.batchState.Peek() == "paused" && tt2.HasText("取消全部") })
 	mustClick(t, tt2, "取消全部")
-	waitFor(t, tt2, "batch2 cancelled", func() bool {
-		return !a2.busy.Peek() && a2.batchState.Peek() == "" && a2.actFor("io.github.tancheng33.tingo").Stage == ""
+	waitFor(t, tt2, "batch2 canceling", func() bool {
+		_, _, canceled, _ := fq2.counts()
+		return canceled == 1 && a2.batchState.Peek() == "canceling"
 	})
-	if len(calls2) != 1 {
-		t.Errorf("cancelled batch calls = %v, want only the first app", calls2)
-	}
-	if len(fb2.cleanAppCalls) != 1 || fb2.cleanAppCalls[0] != "io.github.tancheng33.tingo" {
-		t.Errorf("clean app cache calls = %v", fb2.cleanAppCalls)
-	}
+	fq2.push(engine.QueueTask{BundleID: tingo, Name: "Tingo", From: "0.6.1", To: "0.8.1", State: engine.TaskCanceled})
+	fq2.push(engine.QueueTask{BundleID: clash, Name: "FlClash", From: "0.9.6", To: "0.9.7", State: engine.TaskCanceled})
+	waitFor(t, tt2, "batch2 tasks canceled", func() bool {
+		return a2.actFor(tingo).Stage == "canceled" && a2.actFor(clash).Stage == "canceled"
+	})
+	fq2.end()
+	waitFor(t, tt2, "batch2 cancelled", func() bool {
+		return !a2.busy.Peek() && a2.batchState.Peek() == "" && a2.actFor(tingo).Stage == "" && a2.actFor(clash).Stage == ""
+	})
 	if a2.pendingCount() != 2 {
 		t.Errorf("pending after cancel = %d, want 2", a2.pendingCount())
 	}
 
-	// Cancelling while the first app downloads also stops the queue.
+	// Cancelling while apps download also stops the queue.
 	fb3 := fixture()
-	var calls3 []string
-	fb3.upgradeFn = func(ctx context.Context, app model.InstalledApp, opts engine.UpgradeOptions) (engine.UpgradeResult, error) {
-		calls3 = append(calls3, app.BundleID)
-		opts.Progress(engine.Progress{Stage: engine.StageDownload, Done: 1, Total: 2})
-		<-ctx.Done()
-		return engine.UpgradeResult{BundleID: app.BundleID, Name: app.Name}, context.Cause(ctx)
-	}
 	a3 := newApp(fb3)
 	tt3 := newTestTester(a3)
 	mustClick(t, tt3, "全部更新 (2)")
-	waitFor(t, tt3, "batch3 running", func() bool { return a3.busy.Peek() && a3.actFor("io.github.tancheng33.tingo").Stage == "downloading" })
+	fq3 := fb3.queue
+	fq3.push(engine.QueueTask{BundleID: tingo, Name: "Tingo", From: "0.6.1", To: "0.8.1", State: engine.TaskDownloading, Done: 1, Total: 2})
+	waitFor(t, tt3, "batch3 downloading", func() bool { return a3.busy.Peek() && a3.actFor(tingo).Stage == "downloading" })
 	mustClick(t, tt3, "取消全部")
-	waitFor(t, tt3, "batch3 cancelled", func() bool { return !a3.busy.Peek() && a3.batchState.Peek() == "" && len(calls3) == 1 })
+	waitFor(t, tt3, "batch3 canceling", func() bool {
+		_, _, canceled, _ := fq3.counts()
+		return canceled == 1 && a3.batchState.Peek() == "canceling"
+	})
+	fq3.push(engine.QueueTask{BundleID: tingo, Name: "Tingo", From: "0.6.1", To: "0.8.1", State: engine.TaskCanceled})
+	fq3.push(engine.QueueTask{BundleID: clash, Name: "FlClash", From: "0.9.6", To: "0.9.7", State: engine.TaskCanceled})
+	fq3.end()
+	waitFor(t, tt3, "batch3 cancelled", func() bool {
+		return !a3.busy.Peek() && a3.batchState.Peek() == "" && a3.actFor(tingo).Stage == "" && a3.actFor(clash).Stage == ""
+	})
 }
 
-func TestContinueAlertDuringRunningBatchIsQueued(t *testing.T) {
+func TestContinueDuringRunningBatchConfirmsQueueTask(t *testing.T) {
+	const tingo, clash = "io.github.tancheng33.tingo", "com.follow.clash"
 	fb := fixture()
-	var calls int
-	var allowThird bool
-	releaseSecond := make(chan struct{})
-	secondStarted := make(chan struct{}, 1)
-	fb.upgradeFn = func(ctx context.Context, app model.InstalledApp, opts engine.UpgradeOptions) (engine.UpgradeResult, error) {
-		calls++
-		switch calls {
-		case 1: // Tingo fails on the ad-hoc identity gate.
-			rep := adhocReport()
-			msg := "verification failed: identity: " + adhocRefusal
-			opts.Progress(engine.Progress{Stage: engine.StagePrepareFailed, Prepared: &update.Prepared{Report: rep}, Error: msg})
-			return engine.UpgradeResult{BundleID: app.BundleID, Name: app.Name, To: "0.8.1", Checks: rep, Error: msg}, errors.New(msg)
-		case 2: // FlClash is still downloading while the user clicks continue.
-			opts.Progress(engine.Progress{Stage: engine.StageDownload, Done: 20_000_000, Total: 46_000_000})
-			secondStarted <- struct{}{}
-			<-releaseSecond
-			opts.Progress(engine.Progress{Stage: engine.StageDone, Job: &model.JobResult{Status: model.JobOK}})
-			return engine.UpgradeResult{BundleID: app.BundleID, Name: app.Name, To: "0.9.7"}, nil
-		default: // queued continue retries Tingo with the override.
-			allowThird = opts.AllowUnverifiedIdentity
-			opts.Progress(engine.Progress{Stage: engine.StageDone, Job: &model.JobResult{Status: model.JobOK}})
-			return engine.UpgradeResult{BundleID: app.BundleID, Name: app.Name, To: "0.8.1"}, nil
-		}
-	}
 	a := newApp(fb)
 	tt := newTestTester(a)
 
 	mustClick(t, tt, "全部更新 (2)")
-	waitFor(t, tt, "batch downloading second app", func() bool {
-		select {
-		case <-secondStarted:
-			return true
-		default:
-			return false
-		}
-	})
+	fq := fb.queue
+	if fq == nil {
+		t.Fatal("全部更新 did not create a queue")
+	}
+	// FlClash downloads in the background while Tingo stops at the ad-hoc
+	// identity gate.
+	fq.push(engine.QueueTask{BundleID: clash, Name: "FlClash", From: "0.9.6", To: "0.9.7", State: engine.TaskDownloading, Done: 20_000_000, Total: 46_000_000})
+	fq.push(engine.QueueTask{BundleID: tingo, Name: "Tingo", From: "0.6.1", To: "0.8.1", State: engine.TaskWaitingConfirm, Error: "verification failed: identity: " + adhocRefusal})
 	mustClick(t, tt, "Tingo")
-	waitFor(t, tt, "failed app detail", func() bool { return tt.HasText("继续安装…") && a.busy.Peek() })
+	waitFor(t, tt, "failed app detail", func() bool { return tt.HasText("继续安装…") && a.busy.Peek() && !a.forceAsk.Peek() })
+	if !tt.HasText("取消全部") {
+		t.Errorf("batch controls should stay while a task waits for confirmation: %q", tt.Texts())
+	}
 	mustClick(t, tt, "继续安装…")
 	if !tt.HasText("仍然继续安装这个更新？") {
 		t.Fatalf("clicking continue during batch did not open the alert: %q", tt.Texts())
 	}
 	mustClick(t, tt, "仍然继续安装")
-	waitFor(t, tt, "queued continue", func() bool {
-		return a.actFor("io.github.tancheng33.tingo").Stage == "queued"
+	waitFor(t, tt, "confirm sent to the queue", func() bool {
+		_, _, _, confirmed := fq.counts()
+		return len(confirmed) == 1 && confirmed[0] == tingo && a.busy.Peek()
 	})
-	close(releaseSecond)
-	waitFor(t, tt, "queued continue runs after batch", func() bool {
-		return calls == 3 && allowThird && !a.busy.Peek()
+	// The confirmed task re-verifies and joins the install line in place.
+	fq.push(engine.QueueTask{BundleID: tingo, Name: "Tingo", From: "0.6.1", To: "0.8.1", State: engine.TaskVerifying})
+	fq.push(engine.QueueTask{BundleID: tingo, Name: "Tingo", From: "0.6.1", To: "0.8.1", State: engine.TaskReady, Position: 1})
+	waitFor(t, tt, "ready in line", func() bool {
+		act := a.actFor(tingo)
+		return act.Stage == "ready" && act.Position == 1 && tt.HasText("校验通过，等待安装 · 第 1 位") && a.busy.Peek()
 	})
-	if len(fb.upgradeOpts) != 3 || fb.upgradeOpts[2].AllowUnverifiedIdentity != true {
-		t.Errorf("upgrade opts = %+v", fb.upgradeOpts)
-	}
+	fq.push(engine.QueueTask{BundleID: tingo, Name: "Tingo", From: "0.6.1", To: "0.8.1", State: engine.TaskInstalling})
+	fq.push(engine.QueueTask{BundleID: tingo, Name: "Tingo", From: "0.6.1", To: "0.8.1", State: engine.TaskDone, Job: &model.JobResult{Status: model.JobOK}})
+	fq.push(engine.QueueTask{BundleID: clash, Name: "FlClash", From: "0.9.6", To: "0.9.7", State: engine.TaskDone, Job: &model.JobResult{Status: model.JobOK}})
+	fq.end()
+	waitFor(t, tt, "batch finished", func() bool {
+		return !a.busy.Peek() && a.batchState.Peek() == "" && a.actFor(tingo).Stage == ""
+	})
 	if u := tt.Untracked(); len(u) > 0 {
 		t.Errorf("untracked signal reads: %v", u)
 	}
@@ -1770,8 +2146,8 @@ func TestAppStoreAndManagedRows(t *testing.T) {
 	}
 	a.startUpgrade("com.example.mas")
 	a.startUpgrade("com.example.setapp")
-	if len(fb.upgrades) != 0 {
-		t.Errorf("handoff/managed apps started upgrades: %v", fb.upgrades)
+	if fb.queue != nil || len(fb.upgrades) != 0 {
+		t.Errorf("handoff/managed apps started upgrades: queue=%v upgrades=%v", fb.queue, fb.upgrades)
 	}
 
 	tt := newTestTester(a)
@@ -1824,4 +2200,62 @@ func TestSourceLabelOnlyWhenRelevant(t *testing.T) {
 			t.Errorf("failed check source chip missing: %q", tt.Texts())
 		}
 	})
+}
+
+func TestOtherAppsCanJoinAndSkipWhileUpgrading(t *testing.T) {
+	const tingo, clash = "io.github.tancheng33.tingo", "com.follow.clash"
+	fb := fixture()
+	a := newApp(fb)
+	tt := newTestTester(a)
+
+	// A single-app upgrade starts its own queue and downloads FlClash.
+	mustClick(t, tt, "FlClash")
+	mustClick(t, tt, "更新到 0.9.7")
+	fq := fb.queue
+	if fq == nil || !fq.started {
+		t.Fatal("single upgrade did not create and start a queue")
+	}
+	fq.push(engine.QueueTask{BundleID: clash, Name: "FlClash", From: "0.9.6", To: "0.9.7", State: engine.TaskDownloading, Done: 1, Total: 2})
+	waitFor(t, tt, "clash downloading", func() bool { return a.actFor(clash).Stage == "downloading" && a.busy.Peek() })
+
+	// While it downloads, another app can still skip its version and undo it.
+	mustClick(t, tt, "Tingo")
+	waitFor(t, tt, "tingo detail", func() bool { return tt.HasText("更新到 0.8.1") && tt.HasText("跳过此版本") })
+	mustClick(t, tt, "跳过此版本")
+	waitFor(t, tt, "tingo skipped while clash downloads", func() bool {
+		return slices.Equal(fb.skipped, []string{tingo}) && a.actFor(clash).Stage == "downloading"
+	})
+	mustClick(t, tt, "已跳过")
+	mustClick(t, tt, "Tingo")
+	waitFor(t, tt, "tingo skipped detail", func() bool { return tt.HasText("取消跳过") && tt.HasText("这个版本已被跳过") })
+	mustClick(t, tt, "取消跳过")
+	waitFor(t, tt, "tingo unskipped", func() bool {
+		return slices.Equal(fb.cleared, []string{tingo}) && a.actFor(clash).Stage == "downloading"
+	})
+
+	// The update button is live too: clicking it joins the running queue and
+	// both apps download side by side.
+	mustClick(t, tt, "可更新")
+	mustClick(t, tt, "Tingo")
+	waitFor(t, tt, "tingo detail again", func() bool { return tt.HasText("更新到 0.8.1") })
+	mustClick(t, tt, "更新到 0.8.1")
+	waitFor(t, tt, "tingo joined the queue", func() bool {
+		return slices.Equal(fq.enqueued(), []string{clash, tingo}) && a.actFor(tingo).Stage == "queued" && a.busy.Peek()
+	})
+	if a.batchState.Peek() != "" {
+		t.Errorf("joined single queue turned into a batch: %q", a.batchState.Peek())
+	}
+	fq.push(engine.QueueTask{BundleID: tingo, Name: "Tingo", From: "0.6.1", To: "0.8.1", State: engine.TaskDownloading, Done: 1, Total: 4})
+	waitFor(t, tt, "both downloading", func() bool {
+		return a.actFor(tingo).Stage == "downloading" && a.actFor(clash).Stage == "downloading"
+	})
+	fq.push(engine.QueueTask{BundleID: tingo, Name: "Tingo", From: "0.6.1", To: "0.8.1", State: engine.TaskDone, Job: &model.JobResult{Status: model.JobOK}})
+	fq.push(engine.QueueTask{BundleID: clash, Name: "FlClash", From: "0.9.6", To: "0.9.7", State: engine.TaskDone, Job: &model.JobResult{Status: model.JobOK}})
+	fq.end()
+	waitFor(t, tt, "both finished", func() bool {
+		return !a.busy.Peek() && a.actFor(tingo).Stage == "" && a.actFor(clash).Stage == ""
+	})
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("untracked signal reads: %v", u)
+	}
 }

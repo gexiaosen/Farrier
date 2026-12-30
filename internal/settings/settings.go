@@ -45,7 +45,27 @@ type Settings struct {
 	// UseSystemProxy routes source checks and downloads through the OS
 	// proxy settings instead of connecting directly.
 	UseSystemProxy bool `json:"use_system_proxy"`
+	// DownloadConcurrency is how many apps download at the same time.
+	// Zero means DefaultDownloadConcurrency.
+	DownloadConcurrency int `json:"download_concurrency,omitempty"`
+	// DownloadConnections is the total number of parallel download
+	// connections (threads) shared by every download running at the same
+	// time. Zero means DefaultDownloadConnections; one disables the
+	// chunked downloader.
+	DownloadConnections int `json:"download_connections,omitempty"`
 }
+
+// Bounds, defaults and choices for the download settings.
+const (
+	DefaultDownloadConcurrency = 3
+	MaxDownloadConcurrency     = 5
+	DefaultDownloadConnections = 4
+	MaxDownloadConnections     = 64
+)
+
+// DownloadThreadOptions are the total thread counts offered in settings:
+// the cap shared by every download running at once, not a per-task count.
+var DownloadThreadOptions = []int{1, 2, 4, 8, 16, 32, 64}
 
 // Default returns the out-of-the-box preferences.
 func Default() Settings {
@@ -55,6 +75,42 @@ func Default() Settings {
 		Appearance:           AppearanceSystem,
 		UseSystemProxy:       true,
 	}
+}
+
+// ConcurrentDownloads is the effective number of apps downloading at once.
+func (s Settings) ConcurrentDownloads() int {
+	if s.DownloadConcurrency <= 0 {
+		return DefaultDownloadConcurrency
+	}
+	if s.DownloadConcurrency > MaxDownloadConcurrency {
+		return MaxDownloadConcurrency
+	}
+	return s.DownloadConcurrency
+}
+
+// DownloadThreads is the effective total number of parallel download
+// connections shared by all downloads running at the same time, always one
+// of DownloadThreadOptions.
+func (s Settings) DownloadThreads() int {
+	if s.DownloadConnections <= 0 {
+		return DefaultDownloadConnections
+	}
+	if s.DownloadConnections > MaxDownloadConnections {
+		return MaxDownloadConnections
+	}
+	return NearestDownloadThreads(s.DownloadConnections)
+}
+
+// NearestDownloadThreads rounds n down to the closest offered thread count
+// (never below 1).
+func NearestDownloadThreads(n int) int {
+	best := DownloadThreadOptions[0]
+	for _, opt := range DownloadThreadOptions {
+		if opt <= n {
+			best = opt
+		}
+	}
+	return best
 }
 
 // Path returns the settings file location under the data directory.
@@ -100,6 +156,15 @@ func (s Settings) Normalized() Settings {
 		} else {
 			s.CacheDir = ""
 		}
+	}
+	if s.DownloadConcurrency < 0 || s.DownloadConcurrency > MaxDownloadConcurrency {
+		s.DownloadConcurrency = 0
+	}
+	if s.DownloadConnections < 0 || s.DownloadConnections > MaxDownloadConnections {
+		s.DownloadConnections = 0
+	} else if s.DownloadConnections != 0 {
+		// Snap a hand-edited or legacy value to the choices the UI offers.
+		s.DownloadConnections = NearestDownloadThreads(s.DownloadConnections)
 	}
 	return s
 }

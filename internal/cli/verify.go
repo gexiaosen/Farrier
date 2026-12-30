@@ -151,11 +151,9 @@ func candidateVersion(c model.UpdateCandidate) string {
 	return c.Version
 }
 
-func printPrepared(w io.Writer, p *update.Prepared) {
-	fmt.Fprintf(w, "\n  archive  %s (%.1f MB)\n", filepath.Base(p.ArchivePath), float64(p.ArchiveSize)/1e6)
-	fmt.Fprintf(w, "  sha256   %s\n", p.ArchiveSHA256)
-	fmt.Fprintf(w, "  staged   %s\n\n", p.StagedPath)
-	for _, c := range p.Report.Checks {
+// printChecks writes the per-check lines of a verification report.
+func printChecks(w io.Writer, report *verify.Report) {
+	for _, c := range report.Checks {
 		mark := "✓"
 		switch c.Status {
 		case verify.StatusFail:
@@ -167,6 +165,13 @@ func printPrepared(w io.Writer, p *update.Prepared) {
 		}
 		fmt.Fprintf(w, "  %s %-15s %s\n", mark, c.Name, c.Detail)
 	}
+}
+
+func printPrepared(w io.Writer, p *update.Prepared) {
+	fmt.Fprintf(w, "\n  archive  %s (%.1f MB)\n", filepath.Base(p.ArchivePath), float64(p.ArchiveSize)/1e6)
+	fmt.Fprintf(w, "  sha256   %s\n", p.ArchiveSHA256)
+	fmt.Fprintf(w, "  staged   %s\n\n", p.StagedPath)
+	printChecks(w, p.Report)
 	if p.Report.OK {
 		fmt.Fprintf(w, "\nverified: all %d checks passed; ready to install (M4)\n", len(p.Report.Checks))
 	} else {

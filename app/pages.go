@@ -6,6 +6,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/gexiaosen/farrier/internal/model"
 	"github.com/gexiaosen/farrier/internal/store"
 )
 
@@ -80,9 +81,16 @@ func (a *app) historyPageRow(h store.HistoryEntry) {
 				ui.Text(h.Error).Style(s.Of(s.FontSize(lucentType.Caption), s.TextColor(cNegative)))
 			}
 		})
-		ui.Column().Style(s.Gap(1), s.Align(s.End)).Children(func() {
+		ui.Column().Style(s.Gap(4), s.Align(s.End)).Children(func() {
 			ui.Text(historyStatus(h.Status)).Style(s.Of(s.FontSize(lucentType.Caption), s.FontWeight(s.Medium), s.TextColor(t.text()), s.NoWrap(true)))
 			ui.Text(formatWhen(h.At)).Style(s.Of(styleMeta, s.FontFeatures("tnum")))
+			if h.Error != "" && h.Status != model.JobOK {
+				ui.Button("").Label("反馈记录").Tooltip("在 GitHub 上预填这条失败记录，由你确认后提交").
+					Style(btnSecondary, s.Height(28), s.Padding(0, 10), s.FontSize(lucentType.Caption)).
+					OnClick(func() { a.reportHistoryFailure(h) }).Children(func() {
+					ui.Text("反馈记录").Style(s.NoWrap(true))
+				})
+			}
 		})
 	})
 }

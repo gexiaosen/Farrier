@@ -45,6 +45,8 @@ type row struct {
 	Latest      string
 	LatestURL   string // release / store handoff URL of the pending update
 	Size        int64
+	Format      string           // installed app format: "" for macOS app bundle, "appimage", "exe", "win32"
+	InstallKind string           // Windows installer kind: "msi", "nsis", "inno"
 	Kind        model.SourceKind // effective source kind, "" when none
 	Source      string           // display name: "Sparkle", "GitHub", "App Store", ...
 	Overridden  bool             // a manual source override wins for this app
@@ -58,11 +60,15 @@ type row struct {
 
 // activity is what an upgrade of one app is doing right now.
 type activity struct {
-	Stage  string // "queued", "downloading", "pausing", "paused", "verifying", "installing", "canceling", "canceled", "done", "failed"
+	Stage  string // "queued", "checking", "downloading", "pausing", "paused", "verifying", "ready", "installing", "canceling", "canceled", "done", "failed"
 	Detail string
 	Done   int64
 	Total  int64
-	Err    string
+	// Position is the 1-based place in the batch install line while Stage is
+	// "ready"; zero otherwise.
+	Position int
+	Err      string
+	RawErr   string // original engine error, used only for a local issue draft
 	// CanContinue marks an ad-hoc identity refusal the user may explicitly
 	// override to install this update anyway.
 	CanContinue bool
@@ -116,6 +122,7 @@ type backend interface {
 	Overrides() ([]model.SourceOverride, error)
 	Check(ctx context.Context) ([]check.Result, error)
 	Upgrade(ctx context.Context, app model.InstalledApp, opts engine.UpgradeOptions) (engine.UpgradeResult, error)
+	NewQueue(opts engine.QueueOptions) engine.QueueHandle
 	CheckSelf(ctx context.Context, current string) (engine.SelfUpdateInfo, error)
 	UpgradeSelf(ctx context.Context, current string, opts engine.UpgradeOptions) (engine.UpgradeResult, error)
 	Skip(bundleID string) (string, error)
@@ -177,8 +184,15 @@ type app struct {
 	cacheDir        *ui.Signal[string] // custom override; "" means default
 	cachePath       *ui.Signal[string] // effective directory shown to the user
 	cacheBytes      *ui.Signal[int64]
-	keepBackups     *ui.Signal[bool] // keep the last previous-version backup
-	backupCount     *ui.Signal[int]  // previous-version backups on disk
+	keepBackups     *ui.Signal[bool]   // keep the last previous-version backup
+	dlConcurrency   *ui.Signal[int]    // effective apps downloading at the same time
+	dlConnections   *ui.Signal[int]    // effective total download threads shared by all tasks
+	dlTasksOpen     *ui.Signal[bool]   // 同时下载任务数 dropdown open
+	dlThreadsOpen   *ui.Signal[bool]   // 下载线程数 dropdown open
+	actRev          map[string]uint64  // last queue snapshot revision applied per app
+	queue           engine.QueueHandle // active batch queue, nil outside a batch
+	batchIDs        map[string]bool    // apps owned by the active batch queue (main thread only)
+	backupCount     *ui.Signal[int]    // previous-version backups on disk
 	backupBytes     *ui.Signal[int64]
 	forceAsk        *ui.Signal[bool]   // ad-hoc override confirmation dialog
 	forceTarget     *ui.Signal[string] // app whose update waits for confirmation
@@ -189,8 +203,7 @@ type app struct {
 	selfChecking *ui.Signal[bool]
 
 	runMu      sync.Mutex
-	activeRun  *upgradeRun        // current single or batch upgrade, for pause/cancel
-	batch      *batchControl      // active batch queue, nil outside a batch
+	activeRun  *upgradeRun        // current single upgrade, for pause/cancel
 	batchState *ui.Signal[string] // "", "running", "pausing", "paused", "canceling"
 
 	md markdownOptions
@@ -244,6 +257,10 @@ func newApp(b backend) *app {
 		cachePath:      ui.NewSignal(config.CacheDir()),
 		cacheBytes:     ui.NewSignal(int64(0)),
 		keepBackups:    ui.NewSignal(false),
+		dlConcurrency:  ui.NewSignal(settings.DefaultDownloadConcurrency),
+		dlConnections:  ui.NewSignal(settings.DefaultDownloadConnections),
+		dlTasksOpen:    ui.NewSignal(false),
+		dlThreadsOpen:  ui.NewSignal(false),
 		backupCount:    ui.NewSignal(0),
 		backupBytes:    ui.NewSignal(int64(0)),
 		forceAsk:       ui.NewSignal(false),
@@ -279,12 +296,14 @@ func buildRows(apps []model.InstalledApp, states map[string]store.AppState, list
 	rows := make([]row, 0, len(apps))
 	for _, a := range apps {
 		r := row{
-			BundleID:  a.BundleID,
-			Name:      a.Name,
-			Path:      a.Path,
-			IconPath:  a.IconPath,
-			Installed: installedLabel(a),
-			ManagedBy: a.ManagedBy,
+			BundleID:    a.BundleID,
+			Name:        a.Name,
+			Path:        a.Path,
+			IconPath:    a.IconPath,
+			Installed:   installedLabel(a),
+			ManagedBy:   a.ManagedBy,
+			Format:      a.Format,
+			InstallKind: a.InstallKind,
 			AutoInstall: a.Format != model.FormatWin32 ||
 				a.InstallKind == model.InstallKindMSI || a.InstallKind == model.InstallKindNSIS,
 		}
@@ -1047,6 +1066,8 @@ func (a *app) rowTrail(r row) (string, bool) {
 		switch act.Stage {
 		case "queued":
 			return "排队中", false
+		case "checking":
+			return "检查中", false
 		case "downloading":
 			if act.Total > 0 && act.Done > 0 {
 				return fmt.Sprintf("下载 %d%%", act.Done*100/act.Total), false
@@ -1062,6 +1083,8 @@ func (a *app) rowTrail(r row) (string, bool) {
 			return "已取消", false
 		case "verifying":
 			return "校验中", false
+		case "ready":
+			return "待安装", false
 		case "installing":
 			return "安装中", false
 		case "done":
@@ -1126,6 +1149,8 @@ func (a *app) actStageText(id string) string {
 	switch act.Stage {
 	case "queued":
 		return "等待更新…"
+	case "checking":
+		return "正在检查更新…"
 	case "downloading":
 		if act.Total > 0 && act.Done >= act.Total {
 			return "下载完成，正在校验…"
@@ -1140,6 +1165,11 @@ func (a *app) actStageText(id string) string {
 	case "canceled":
 		return "已取消"
 	case "verifying":
+		return "正在校验…"
+	case "ready":
+		if act.Position > 0 {
+			return fmt.Sprintf("校验通过，等待安装 · 第 %d 位", act.Position)
+		}
 		return "校验通过，准备安装…"
 	case "installing":
 		if id == engine.SelfBundleID {

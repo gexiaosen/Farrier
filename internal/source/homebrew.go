@@ -149,10 +149,11 @@ func bundleIDsFromText(s string) []string {
 // ("2.3.1,25428", "7.0.0_260812_01,9.9.33,..."); only the leading version is
 // comparable with the installed CFBundleShortVersionString.
 func (c *Cask) CompareVersion() string {
-	v := NormalizeTag(strings.TrimSpace(c.Version))
+	v := strings.TrimSpace(c.Version)
 	if i := strings.IndexAny(v, ",_- "); i > 0 {
 		v = v[:i]
 	}
+	v = NormalizeTag(v)
 	return strings.TrimRight(strings.TrimSpace(v), ".")
 }
 

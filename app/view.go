@@ -300,12 +300,13 @@ func (a *app) appRow(r row, lr ui.ListRow) {
 		}
 	}).ContextMenu(func(m *ui.Menu) {
 		if r.Status == statusUpdate {
-			item := m.Item(updateButtonLabel(r)).Disabled(a.busy.Peek() || a.checking.Peek())
+			item := m.Item(updateButtonLabel(r)).Disabled(a.checking.Peek() || a.inBatch(r.BundleID) ||
+				stageInProgress(a.actFor(r.BundleID).Stage) || (a.busy.Peek() && a.currentQueue() == nil))
 			item.OnClick(func() { a.startUpgrade(r.BundleID) })
-			m.Item("跳过此版本").Disabled(a.busy.Peek()).OnClick(func() { a.skipRow(r) })
+			m.Item("跳过此版本").Disabled(a.skipBlocked(r.BundleID)).OnClick(func() { a.skipRow(r) })
 			m.Separator()
 		} else if r.Status == statusSkipped {
-			m.Item("取消跳过").Disabled(a.busy.Peek()).OnClick(func() { a.clearSkipRow(r) })
+			m.Item("取消跳过").Disabled(a.skipBlocked(r.BundleID)).OnClick(func() { a.clearSkipRow(r) })
 			m.Separator()
 		}
 		if r.CheckedAt > 0 {

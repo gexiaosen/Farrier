@@ -46,7 +46,7 @@ func TestScheduleSelfCheckOncePerDay(t *testing.T) {
 	tt := newTestTester(a)
 	a.scheduleSelfCheck()
 	waitFor(t, tt, "first automatic self check", func() bool {
-		return fb.selfChecks == 1 && !a.selfChecking.Peek()
+		return fb.selfChecks.Load() == 1 && !a.selfChecking.Peek()
 	})
 
 	fb2 := fixture()
@@ -60,8 +60,8 @@ func TestScheduleSelfCheckOncePerDay(t *testing.T) {
 		tt2.Frame()
 		time.Sleep(2 * time.Millisecond)
 	}
-	if fb2.selfChecks != 0 {
-		t.Errorf("second launch the same day ran %d self checks, want 0", fb2.selfChecks)
+	if fb2.selfChecks.Load() != 0 {
+		t.Errorf("second launch the same day ran %d self checks, want 0", fb2.selfChecks.Load())
 	}
 }
 
@@ -96,10 +96,11 @@ func TestSettingsSelfUpdateCheckAndInstall(t *testing.T) {
 	waitFor(t, tt, "about card self-update action", func() bool {
 		return tt.HasText("GPL-3.0-or-later") && tt.HasText("检查更新") && !tt.HasText("Farrier 自更新")
 	})
+	scrollSettingsToBottom(tt)
 
 	mustClick(t, tt, "检查更新")
 	waitFor(t, tt, "self check result", func() bool {
-		return fb.selfChecks == 1 && tt.HasText("可更新 0.0.3") && tt.HasText("立即更新")
+		return fb.selfChecks.Load() == 1 && tt.HasText("可更新 0.0.3") && tt.HasText("立即更新")
 	})
 
 	mustClick(t, tt, "立即更新")
@@ -131,8 +132,9 @@ func TestSelfUpdateFailureShowsErrorInAbout(t *testing.T) {
 	a.version = "0.0.2"
 	tt := newTestTester(a)
 	mustClick(t, tt, "设置")
+	scrollSettingsToBottom(tt)
 	mustClick(t, tt, "检查更新")
 	waitFor(t, tt, "self check failure", func() bool {
-		return fb.selfChecks == 1 && tt.HasText("检查失败") && tt.HasText("检查更新")
+		return fb.selfChecks.Load() == 1 && tt.HasText("检查失败") && tt.HasText("检查更新")
 	})
 }

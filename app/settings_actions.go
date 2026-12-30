@@ -46,6 +46,8 @@ func (a *app) applyPrefs(p settings.Settings) {
 	a.cacheDir.Set(p.CacheDir)
 	a.cachePath.Set(p.EffectiveCacheDir())
 	a.keepBackups.Set(p.KeepBackups)
+	a.dlConcurrency.Set(p.ConcurrentDownloads())
+	a.dlConnections.Set(p.DownloadThreads())
 	a.appearance.Set(appearanceIndex(p.Appearance))
 	a.useSystemProxy.Set(p.UseSystemProxy)
 	a.appearanceMode = p.Appearance
@@ -144,6 +146,8 @@ func (a *app) savePreferenceToggle() {
 	p.AutoCheckOnLaunch = a.autoCheck.Peek()
 	p.RelaunchAfterUpgrade = a.relaunch.Peek()
 	p.KeepBackups = a.keepBackups.Peek()
+	p.DownloadConcurrency = a.dlConcurrency.Peek()
+	p.DownloadConnections = a.dlConnections.Peek()
 	p.Appearance = appearanceFromIndex(a.appearance.Peek())
 	p.UseSystemProxy = a.useSystemProxy.Peek()
 	if err := a.b.SaveSettings(p); err != nil {
@@ -162,7 +166,27 @@ func (a *app) clearSettingsNotice() {
 	}
 }
 
-func (a *app) onAutoCheckChange()   { a.savePreferenceToggle() }
+func (a *app) onAutoCheckChange() { a.savePreferenceToggle() }
+
+// onDownloadTasksPick saves the concurrent-download count picked from the
+// dropdown (1..MaxDownloadConcurrency).
+func (a *app) onDownloadTasksPick(n int) {
+	if n < 1 || n > settings.MaxDownloadConcurrency || n == a.dlConcurrency.Peek() {
+		return
+	}
+	a.dlConcurrency.Set(n)
+	a.savePreferenceToggle()
+}
+
+// onDownloadThreadsPick saves the total thread count picked from the
+// dropdown: the cap shared by all downloads running at once.
+func (a *app) onDownloadThreadsPick(n int) {
+	if n == a.dlConnections.Peek() {
+		return
+	}
+	a.dlConnections.Set(n)
+	a.savePreferenceToggle()
+}
 func (a *app) onRelaunchChange()    { a.savePreferenceToggle() }
 func (a *app) onKeepBackupsChange() { a.savePreferenceToggle() }
 func (a *app) onLaunchAtLoginChange() {

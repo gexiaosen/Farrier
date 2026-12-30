@@ -191,7 +191,7 @@ func (e *Engine) UpgradeSelf(ctx context.Context, current string, opts UpgradeOp
 		return out, err
 	}
 	emit(Progress{Stage: StageDownload, From: current, To: info.Latest, Message: cand.DownloadURL, Total: cand.Size})
-	var dlOpts download.Options
+	dlOpts := download.Options{Connections: e.Settings().DownloadThreads()}
 	if opts.Progress != nil {
 		dlOpts.Progress = func(done, total int64) {
 			emit(Progress{Stage: StageDownload, From: current, To: info.Latest, Message: cand.DownloadURL, Done: done, Total: total})

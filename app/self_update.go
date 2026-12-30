@@ -193,7 +193,7 @@ func (a *app) finishSelfUpgrade(res engine.UpgradeResult, err error) {
 			msg = err.Error()
 		}
 		canContinue := res.Checks != nil && res.Checks.AdHocIdentityRefusal()
-		a.setAct(id, activity{Stage: "failed", Err: friendlyError(msg), CanContinue: canContinue})
+		a.setAct(id, activity{Stage: "failed", Err: friendlyError(msg), RawErr: msg, CanContinue: canContinue})
 		a.drainPendingContinue()
 		return
 	}

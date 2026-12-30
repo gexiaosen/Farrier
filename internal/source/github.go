@@ -53,12 +53,19 @@ type GitHubOptions struct {
 	APIBase  string       // "" = DefaultGitHubAPI (tests point it at an httptest server)
 }
 
+// versionSuffixRE matches a version at the end of a release tag, either the
+// whole tag ("v1.2.3", "1.2.3-rc.1") or after a product prefix such as
+// "spektralab-v2.5.0" or "app/1.2.3". The version must carry at least one
+// dot so date-like or single-number tags are left alone.
+var versionSuffixRE = regexp.MustCompile(`(?i)(?:^|[-_/ ])v?(\d+(?:\.\d+)+(?:[-+._][0-9A-Za-z.-]+)?)$`)
+
 // NormalizeTag turns a release tag into the version people compare:
-// "v1.2.3" → "1.2.3"; anything else is returned trimmed.
+// "v1.2.3" → "1.2.3", "spektralab-v2.5.0" → "2.5.0"; a tag without a
+// trailing version (like "vNext") is returned trimmed.
 func NormalizeTag(tag string) string {
 	t := strings.TrimSpace(tag)
-	if len(t) > 1 && (t[0] == 'v' || t[0] == 'V') && t[1] >= '0' && t[1] <= '9' {
-		return t[1:]
+	if m := versionSuffixRE.FindStringSubmatch(t); m != nil {
+		return m[1]
 	}
 	return t
 }

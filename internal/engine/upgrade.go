@@ -344,7 +344,7 @@ func (e *Engine) Upgrade(ctx context.Context, app model.InstalledApp, opts Upgra
 	}
 
 	emit(Progress{Stage: StageDownload, From: from, To: to, Message: cand.DownloadURL, Total: cand.Size})
-	var dlOpts download.Options
+	dlOpts := download.Options{Connections: e.Settings().DownloadThreads()}
 	if opts.Progress != nil {
 		dlOpts.Progress = func(done, total int64) {
 			emit(Progress{Stage: StageDownload, From: from, To: to, Message: cand.DownloadURL, Done: done, Total: total})
@@ -416,8 +416,22 @@ func (e *Engine) installPrepared(ctx context.Context, app model.InstalledApp, pr
 		pid = os.Getpid()
 	}
 	emit(Progress{Stage: StageInstalling, From: from, To: to, PID: pid})
-	installerMode := app.Format == model.FormatWin32 &&
-		(app.InstallKind == model.InstallKindMSI || app.InstallKind == model.InstallKindNSIS)
+	req := buildInstallRequest(app, prepared, helper, opts, pid, from)
+	outcome, ierr := upgradeInstall(ctx, req)
+
+	jobRes, errMsg, ok := e.finishInstall(app, prepared, from, to, opts.KeepBackups, outcome, ierr)
+	out.Job = jobRes
+	if !ok {
+		out.Error = errMsg
+		emit(Progress{Stage: StageInstallFailed, From: from, To: to, Job: jobRes, Error: errMsg})
+		return out, fmt.Errorf("upgrade %s: %s", app.Name, errMsg)
+	}
+	emit(Progress{Stage: StageDone, From: from, To: to, Job: jobRes})
+	return out, nil
+}
+
+// buildInstallRequest turns a verified preparation into the helper's job.
+func buildInstallRequest(app model.InstalledApp, prepared *update.Prepared, helper string, opts UpgradeOptions, pid int, from string) install.Request {
 	req := install.Request{
 		BundleID:         app.BundleID,
 		TargetPath:       app.Path,
@@ -429,12 +443,19 @@ func (e *Engine) installPrepared(ctx context.Context, app model.InstalledApp, pr
 		HelperPath:       helper,
 		OnStarted:        opts.OnHelperStarted,
 	}
+	installerMode := app.Format == model.FormatWin32 &&
+		(app.InstallKind == model.InstallKindMSI || app.InstallKind == model.InstallKindNSIS)
 	if installerMode {
 		req.Mode = "installer"
 		req.InstallerKind = app.InstallKind
 	}
-	outcome, ierr := upgradeInstall(ctx, req)
+	return req
+}
 
+// finishInstall records the outcome of one helper run: the history row, the
+// stored row, cleanup and the backup policy. Both the single upgrade path and
+// the install lane of the queue end here.
+func (e *Engine) finishInstall(app model.InstalledApp, prepared *update.Prepared, from, to string, keepBackups bool, outcome *install.Outcome, ierr error) (*model.JobResult, string, bool) {
 	now := e.now()
 	status, errMsg := model.JobFailed, ""
 	var jobRes *model.JobResult
@@ -510,7 +531,7 @@ func (e *Engine) installPrepared(ctx context.Context, app model.InstalledApp, pr
 			_ = e.Store.ClearLatest(app.BundleID)
 		}
 		if jobRes.BackupPath != "" {
-			if opts.KeepBackups {
+			if keepBackups {
 				// The helper already pruned older backups for this app.
 			} else {
 				if rerr := removeBackup(jobRes.BackupPath); rerr != nil {
@@ -521,14 +542,7 @@ func (e *Engine) installPrepared(ctx context.Context, app model.InstalledApp, pr
 			}
 		}
 	}
-	out.Job = jobRes
-	if !ok {
-		out.Error = errMsg
-		emit(Progress{Stage: StageInstallFailed, From: from, To: to, Job: jobRes, Error: errMsg})
-		return out, fmt.Errorf("upgrade %s: %s", app.Name, errMsg)
-	}
-	emit(Progress{Stage: StageDone, From: from, To: to, Job: jobRes})
-	return out, nil
+	return jobRes, errMsg, ok
 }
 
 // upgradeInterrupted checks whether ctx was paused or cancelled.

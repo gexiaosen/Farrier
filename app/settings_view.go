@@ -3,11 +3,15 @@
 package main
 
 import (
+	"fmt"
+	"runtime"
+	"strconv"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"runtime"
 
 	"github.com/gexiaosen/farrier/internal/engine"
+	"github.com/gexiaosen/farrier/internal/settings"
 )
 
 // settingsPage lays preferences out as a calm dashboard: General and
@@ -70,7 +74,105 @@ func (a *app) settingsGeneralCard() {
 				a.settingsToggleRow("更新完成后重新打开 App", a.relaunch, "更新完成后重新打开 App", a.onRelaunchChange)
 				a.settingsToggleRow("使用系统代理", a.useSystemProxy, "使用系统代理", a.onUseSystemProxyChange)
 			})
+			// Download preferences: how many apps fetch at once and the
+			// total threads shared by all downloads.
+			a.settingsDownloadTile()
 		})
+	})
+}
+
+// settingsSelectStyle is the compact dropdown trigger used inside settings
+// tiles: the current value and a chevron in a small rounded field.
+var settingsSelectStyle = s.Of(
+	btnBase,
+	s.Width(64), s.Height(30), s.Padding(0, 8), s.Radius(8), s.Gap(4),
+	s.Justify(s.Center), s.Background(cSurface), s.BorderWidth(1), s.BorderColor(cHairline),
+	s.TextColor(cInkPrimary),
+	s.Hover(s.Background(cHover), s.BorderColor(cStroke)),
+	s.Pressed(s.Background(cPressed), s.Y(0), s.Scale(0.97)),
+)
+
+// settingsMenuStyle is the floating panel of the download dropdowns: a
+// compact rounded card that lines up with the trigger it opens from.
+var settingsMenuStyle = s.Of(
+	s.Width(64), s.Padding(4), s.Gap(2),
+	s.Radius(10), s.Background(cSurface), s.BorderWidth(1), s.BorderColor(cHairline),
+	s.Shadow(s.BoxShadow{Y: 6, Blur: 18, Color: cShadow.Alpha(0.16)}),
+)
+
+// settingsMenuOptionStyle is one row of a settings dropdown: a compact
+// rounded item whose focused (also hovered) row takes the soft hover fill.
+var settingsMenuOptionStyle = s.Of(
+	s.Width(s.Fill), s.Height(28), s.Padding(0, 6), s.Radius(6), s.Gap(5),
+	s.Justify(s.Center), s.Align(s.Center), s.Background(s.Transparent),
+	s.TextColor(cInkPrimary),
+	s.Focused(s.Background(cHover)),
+	s.Pressed(s.Background(cPressed)),
+)
+
+// settingsDownloadTile holds the two download preferences in one soft tile:
+// 同时下载任务数 (1..5) and 下载线程数 (1..64), each chosen from a dropdown.
+// The thread count is one total cap shared by every download running at
+// once.
+func (a *app) settingsDownloadTile() {
+	ui.Column().Style(s.Of(
+		s.Width(s.Fill), s.Padding(lucentDensity.ControlGap), s.Gap(lucentDensity.ControlGap),
+		s.Radius(lucentRadius.Tile), s.Background(cSurfaceSoft),
+	)).Children(func() {
+		a.settingsSelectRow("同时下载任务数", a.dlConcurrency, a.dlTasksOpen, countOptions(settings.MaxDownloadConcurrency), a.onDownloadTasksPick)
+		a.settingsSelectRow("下载线程数", a.dlConnections, a.dlThreadsOpen, settings.DownloadThreadOptions, a.onDownloadThreadsPick)
+	})
+}
+
+// countOptions returns 1..max, the choices of the task-count dropdown.
+func countOptions(max int) []int {
+	out := make([]int, 0, max)
+	for n := 1; n <= max; n++ {
+		out = append(out, n)
+	}
+	return out
+}
+
+// settingsSelectRow is a tile row with its label on the left and a compact
+// dropdown showing the current value on the right. Its menu is drawn in the
+// window with the tile's own compact panel and option styles instead of the
+// large default menu skin.
+func (a *app) settingsSelectRow(title string, value *ui.Signal[int], open *ui.Signal[bool], options []int, onPick func(int)) {
+	ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(36), s.Gap(lucentDensity.ControlGap), s.Align(s.Center))).Children(func() {
+		ui.Text(title).Style(s.Of(s.Grow(1), settingsRowLabel))
+		m := ui.MenuBase(open)
+		m.Trigger.
+			Label(func() string { return fmt.Sprintf("%s：%d", title, value.Get()) }).
+			Style(settingsSelectStyle).
+			Children(func() {
+				ui.Text(func() string { return strconv.Itoa(value.Get()) }).Style(s.Of(
+					s.FontSize(lucentType.Body), s.FontWeight(s.Medium), s.TextColor(cInkPrimary),
+					s.FontFeatures("tnum"), s.NoWrap(true),
+				))
+				ui.Icon(icoChevronDown).Style(s.Width(11), s.Height(11), s.TextColor(cInkSecondary))
+			})
+		m.Popup(func(panel ui.Element) {
+			panel.Style(settingsMenuStyle)
+			for _, n := range options {
+				n := n
+				m.Item().
+					Label(strconv.Itoa(n)).
+					Checked(func() bool { return value.Get() == n }).
+					Style(settingsMenuOptionStyle).
+					OnClick(func() { onPick(n) }).
+					Children(func() {
+						ui.Box().Style(s.Width(12), s.Height(12), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+							ui.Show(func() bool { return value.Get() == n }, func() {
+								ui.Icon(icoCheck).Style(s.Width(11), s.Height(11), s.TextColor(cInkPrimary))
+							})
+						})
+						ui.Text(strconv.Itoa(n)).Style(s.Of(
+							s.FontSize(lucentType.Body), s.FontWeight(s.Medium),
+							s.TextColor(cInkPrimary), s.FontFeatures("tnum"),
+						))
+					})
+			}
+		}, ui.Placement{Align: s.End, Offset: 6})
 	})
 }
 
@@ -280,7 +382,12 @@ func (a *app) settingsAboutCard() {
 					ui.Text(func() string { return a.aboutSubtitle() }).
 						Style(s.Of(styleCaption, s.SingleLine(true)))
 				})
-				ui.Row().Style(s.Of(s.Gap(6), s.Align(s.Center))).Children(func() {
+				ui.Row().Style(s.Of(s.Gap(6), s.Align(s.Center), s.Wrap(true), s.Justify(s.End))).Children(func() {
+					ui.Button("").Label("反馈问题").Tooltip("在 GitHub 上预填问题，由你确认后提交").
+						Style(btnSecondary, s.Height(30)).OnClick(a.reportGeneralIssue).Children(func() {
+						ui.Icon(icoExternal).Style(s.Width(13), s.Height(13))
+						ui.Text("反馈问题").Style(s.NoWrap(true))
+					})
 					ui.Button("").Label("复制诊断信息").Style(btnSecondary, s.Height(30)).OnClick(a.copyDiagnostics).Children(func() {
 						ui.Icon(icoCopy).Style(s.Width(13), s.Height(13))
 						ui.Text("复制诊断信息").Style(s.NoWrap(true))

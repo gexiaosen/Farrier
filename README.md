@@ -2,7 +2,7 @@
 
 Farrier（蹄铁匠）是一个开源的跨平台本机软件更新器：扫描本机已安装的 App，从多个更新渠道检查新版本，校验签名后完成下载与替换；App Store 应用交回 App Store 更新。
 
-当前版本：**0.0.2** · [Releases](https://github.com/gexiaosen/Farrier/releases) · [更新说明](docs/releases/v0.0.2.md)
+当前版本：**0.0.3** · [Releases](https://github.com/gexiaosen/Farrier/releases) · [更新说明](docs/releases/v0.0.3.md)
 
 ## 功能
 
@@ -10,7 +10,7 @@ Farrier（蹄铁匠）是一个开源的跨平台本机软件更新器：扫描�
 - **校验与安全替换**：检查 Bundle ID、版本、最低系统版本与代码签名；无法确认发布者身份的更新默认拒绝，确认后才继续。由独立 helper 等待应用退出后原子替换，失败自动回滚。
 - **Farrier 自更新**：设置 → 关于可直接检查并更新 Farrier 自己，复用下载校验与替换链路，退出后自动重新打开；Release 仍保持 6 个单文件安装包。
 - **三端支持**：macOS 完整更新链；Windows 支持便携 EXE、MSI、NSIS 更新与 winget 兜底检查；Linux 支持 AppImage 自更新，并可检测 dpkg、rpm、Flatpak、Snap 管理状态。
-- **桌面界面**：明暗主题、搜索与排序、下载与安装进度（支持暂停、继续、取消）、更新记录、更新说明渲染、设置与诊断。
+- **桌面界面**：明暗主题、搜索与排序、多任务下载与断点续传、排队安装（支持暂停、继续、取消）、更新记录、更新说明渲染、设置与诊断。
 - **CLI**：`list`、`check`、`verify`、`upgrade`、`skip`、`source`、`info`、`doctor`，全部支持 `--json`。
 
 ## 系统要求
